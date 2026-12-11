@@ -24,6 +24,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch }: Pr
   const petH = Math.round(menuBar * 2.1);
 
   useEffect(() => { host.setRunActive(acting); }, [acting]);
+  // Only the island is clickable; the cat and the marble never block the desktop.
+  useEffect(() => { host.setRects([[left, 0, islandW, islandH]]); }, [left, islandW, islandH]);
 
   const suggestion = view.suggestion;
   const run = view.run;

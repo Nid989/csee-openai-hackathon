@@ -35,14 +35,16 @@ function createWindow() {
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
       resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
-      skipTaskbar: true, alwaysOnTop: true, enableLargerThanScreen: true, roundedCorners: false,
+      skipTaskbar: true, alwaysOnTop: true, focusable: false, show: false, enableLargerThanScreen: true, roundedCorners: false,
       ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
       webPreferences: { preload: path.join(root, 'dist/preload/preload.cjs'), contextIsolation: true, sandbox: true },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     win.setIgnoreMouseEvents(true, { forward: true });
     win.setBounds(bounds);
+    win.once('ready-to-show', () => win?.showInactive());
+    startHitPoll();
   }
 
   win.on('closed', () => { win = null; });
@@ -99,8 +101,27 @@ function buildTray() {
 }
 
 // The renderer tells us when the pointer is over something clickable, so the rest stays click-through.
+// Renderer pointer events get lost after Space switches or sleep, so main also polls the cursor
+// against the clickable rects the renderer reports (the openpets pattern).
+let rects: number[][] = [];
+let ignoring = true;
+function setIgnore(ignore: boolean) {
+  if (ignore === ignoring || !win) return;
+  ignoring = ignore;
+  win.setIgnoreMouseEvents(ignore, { forward: true });
+}
+function startHitPoll() {
+  const timer = setInterval(() => {
+    if (!win || win.isDestroyed()) return clearInterval(timer);
+    const p = screen.getCursorScreenPoint();
+    const b = win.getBounds();
+    const x = p.x - b.x, y = p.y - b.y;
+    setIgnore(!rects.some(([rx, ry, rw, rh]) => x >= rx && x <= rx + rw && y >= ry && y <= ry + rh));
+  }, 50);
+}
+ipcMain.on('overlay:rects', (_e, r: number[][]) => { rects = r; });
 ipcMain.on('overlay:hit', (_e, hit: boolean) => {
-  if (mode === 'overlay') win?.setIgnoreMouseEvents(!hit, { forward: true });
+  if (mode === 'overlay') setIgnore(!hit);
 });
 
 // Esc stops the pet, but only while it is acting or asking, so Esc keeps working in other apps otherwise.

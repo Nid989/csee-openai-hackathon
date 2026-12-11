@@ -2,6 +2,8 @@
 type Off = () => void;
 export interface PetHost {
   setHit(hit: boolean): void;
+  /** Clickable areas as [x, y, w, h] in window pixels; main polls the cursor against them. */
+  setRects(rects: number[][]): void;
   setRunActive(active: boolean): void;
   setPet(pet: string): void;
   watchChanged(watching: boolean): void;
@@ -13,7 +15,7 @@ export interface PetHost {
 
 const noop = () => () => {};
 export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
-  setHit() {}, setRunActive() {}, setPet() {}, watchChanged() {},
+  setHit() {}, setRects() {}, setRunActive() {}, setPet() {}, watchChanged() {},
   onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop,
 };
 

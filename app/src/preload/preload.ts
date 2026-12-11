@@ -10,6 +10,7 @@ const on = (channel: string) => (fn: Listener) => {
 
 contextBridge.exposeInMainWorld('petHost', {
   setHit: (hit: boolean) => ipcRenderer.send('overlay:hit', hit),
+  setRects: (rects: number[][]) => ipcRenderer.send('overlay:rects', rects),
   setRunActive: (active: boolean) => ipcRenderer.send('run:active', active),
   setPet: (pet: string) => ipcRenderer.send('pet:set', pet),
   watchChanged: (watching: boolean) => ipcRenderer.send('watch:changed', watching),
