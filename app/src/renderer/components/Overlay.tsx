@@ -5,27 +5,33 @@ import type { PetKind, PetMsg } from '../../shared/protocol';
 import { Pet } from '../pets/Pet';
 import { Marble } from '../pets/Marble';
 import { GlassButton } from './Glass';
-import { host } from '../lib/host';
+import { host, launch } from '../lib/host';
 import { moodOf, type View } from '../lib/state';
 
 interface Props { view: View; pet: PetKind; width: number; height: number; menuBar: number; send: (m: PetMsg) => void; onWatch: (on: boolean) => void }
 
-const NOTCH = 200;   // close to the hardware notch, so the idle island disappears into it
-const EARS = 330;    // room for the status on the right
+const NOTCH = launch.notch; // the idle island hides inside the hardware notch
+const EAR = 72;              // visible black beside the notch, for the one control
 const PANEL = 400;
 
 export function Overlay({ view, pet, width, height, menuBar, send, onWatch }: Props) {
   const { phase } = view;
   const acting = phase === 'working' || phase === 'ask';
   const panel = phase === 'offer' || phase === 'ask';
-  const islandW = panel ? PANEL : phase === 'off' ? NOTCH : EARS;
-  const islandH = panel ? menuBar + (phase === 'offer' ? 100 : 60) : menuBar;
+  const ears = phase === 'off' || phase === 'working' || phase === 'done';
+  const islandW = panel ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  const islandH = panel ? menuBar + 60 : menuBar;
   const left = (width - islandW) / 2;
-  const petH = Math.round(menuBar * 2.1);
+  const petH = Math.round(menuBar * (pet === 'felix' ? 2.1 : 1.7));
+  const overlap = panel ? 0.12 : pet === 'felix' ? 0.5 : 0.3;
+  const petRight = width - left - petH * overlap;
+  const petW = petH * (pet === 'felix' ? 1.4 : 2.2);
 
-  useEffect(() => { host.setRunActive(acting); }, [acting]);
-  // Only the island is clickable; the cat and the marble never block the desktop.
-  useEffect(() => { host.setRects([[left, 0, islandW, islandH]]); }, [left, islandW, islandH]);
+  useEffect(() => { host.setRunActive(acting || phase === 'offer'); }, [acting, phase]);
+  // Clickable: the island and the cat (clicking the cat toggles watching). The marble never blocks the desktop.
+  useEffect(() => {
+    host.setRects([[left, 0, islandW, islandH], [width - petRight - petW, 2, petW, petH]]);
+  }, [left, islandW, islandH, petRight, petW, petH, width]);
 
   const suggestion = view.suggestion;
   const run = view.run;
@@ -35,29 +41,18 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch }: Pr
     <div className="overlay" style={{ width, height }}>
       {acting && <div className="edge-glow" aria-hidden="true" />}
 
-      <div
-        className={`island ${acting ? 'island-live' : ''}`}
-        style={{ left, width: islandW, height: islandH, borderRadius: panel ? '0 0 30px 30px' : `0 0 ${menuBar * 0.42}px ${menuBar * 0.42}px` }}
+      <div className="island-wrap" style={{ left, width: islandW, height: islandH }}
         onPointerEnter={() => host.setHit(true)}
-        onPointerLeave={() => host.setHit(false)}
-      >
+        onPointerLeave={() => host.setHit(false)}>
+      <div className="island" style={{ borderRadius: panel ? '0 0 30px 30px' : '0 0 10px 10px' }}>
         <div className="ear ear-right" style={{ height: menuBar }}>
-          {(phase === 'watching' || phase === 'muted' || phase === 'off') && (
-            <>
-              <span className={`dot ${phase === 'watching' ? 'dot-rec' : ''}`} aria-hidden="true" />
-              <GlassButton
-                size={Math.min(26, menuBar - 6)}
-                icon={phase === 'off' ? 'play' : 'x'}
-                tone={phase === 'off' ? 'go' : 'plain'}
-                label={phase === 'off' ? 'Start watching' : 'Stop watching'}
-                onClick={() => onWatch(phase === 'off')}
-              />
-            </>
+          {phase === 'off' && (
+            <GlassButton size={Math.min(28, menuBar - 6)} icon="play" tone="go" label="Start watching" onClick={() => onWatch(true)} />
           )}
           {phase === 'working' && run && (
             <>
               <span className="count">{run.done}/{run.total}</span>
-              <GlassButton size={Math.min(26, menuBar - 6)} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
+              <GlassButton size={Math.min(28, menuBar - 6)} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
             </>
           )}
           {phase === 'done' && view.result && (
@@ -70,11 +65,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch }: Pr
 
         {phase === 'offer' && suggestion && (
           <div className="panel" style={{ top: menuBar }}>
-            <div className="chips">
-              {suggestion.steps.map((s, i) => (
-                <span key={s} className="chip-row">{i > 0 && <span className="arrow" aria-hidden="true">›</span>}<span className="chip">{s}</span></span>
-              ))}
-            </div>
             <div className="panel-foot">
               <span className="ask">Finish the other {suggestion.remaining}?</span>
               <div className="actions">
@@ -99,8 +89,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch }: Pr
 
         {phase === 'working' && run && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}
       </div>
+      </div>
 
-      <div className={`pet-seat ${phase === 'off' ? 'pet-off' : ''}`} style={{ right: width - left - petH * (pet === 'felix' ? 0.5 : 0.3), top: 2, height: petH }}>
+      <div className={`pet-seat ${phase === 'off' ? 'pet-off' : ''}`} style={{ right: petRight, top: 2, height: petH }}
+        role="button" aria-label={phase === 'off' ? 'Start watching' : 'Stop watching'}
+        onClick={() => (phase === 'watching' || phase === 'muted' || phase === 'off') && onWatch(phase === 'off')}
+        onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
         <Pet kind={pet} mood={moodOf(phase)} height={petH} holdsMarble={!acting} />
       </div>
 
@@ -117,8 +111,8 @@ function MarbleCursor(props: { pet: PetKind; start: { x: number; y: number }; ta
     return () => cancelAnimationFrame(id);
   }, [props.target?.x, props.target?.y]);
   return (
-    <div className={`marble-cursor ${props.paused ? 'is-paused' : ''}`} style={{ transform: `translate(${pos.x - 17}px, ${pos.y - 17}px)` }} aria-hidden="true">
-      <Marble size={34} theme={props.pet} spinning={!props.paused} />
+    <div className={`marble-cursor ${props.paused ? 'is-paused' : ''}`} style={{ transform: `translate(${pos.x + 4}px, ${pos.y + 4}px)` }} aria-hidden="true">
+      <Marble size={26} theme={props.pet} spinning={!props.paused} />
     </div>
   );
 }

@@ -24,6 +24,8 @@ export const launch = {
   mode: params.get('mode') === 'stage' ? 'stage' as const : 'overlay' as const,
   pet: params.get('pet') === 'marble-cat' ? 'marble-cat' as const : 'felix' as const,
   menuBar: Number(params.get('menuBar')) || 34,
+  /** Hardware notch width in px; Electron cannot read it, so --notch= overrides the 200px default. */
+  notch: Number(params.get('notch')) || 200,
   useBrain: params.get('brain') !== 'off',
   preview: params.get('preview'),
 };

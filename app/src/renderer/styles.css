@@ -29,11 +29,15 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
   animation: breathe 2.2s ease-in-out infinite;
 }
 
-.island {
-  position: absolute; top: 0; z-index: 10; background: var(--island); overflow: hidden;
-  transition: left 0.45s var(--spring), width 0.45s var(--spring), height 0.45s var(--spring), border-radius 0.45s var(--spring), box-shadow 0.3s;
+.island-wrap {
+  position: absolute; top: 0; z-index: 10;
+  transition: left 0.45s var(--spring), width 0.45s var(--spring), height 0.45s var(--spring);
 }
-.island-live { box-shadow: 0 0 0 1.5px var(--live), 0 0 24px var(--live-soft); }
+/* Concave shoulders where the island meets the top edge, like the hardware notch. */
+.island-wrap::before, .island-wrap::after { content: ""; position: absolute; top: 0; width: 8px; height: 8px; }
+.island-wrap::before { left: -8px; background: radial-gradient(circle at 0 100%, transparent 8px, #000 8.5px); }
+.island-wrap::after { right: -8px; background: radial-gradient(circle at 100% 100%, transparent 8px, #000 8.5px); }
+.island { position: absolute; inset: 0; background: var(--island); overflow: hidden; transition: border-radius 0.45s var(--spring); }
 
 .ear { position: absolute; top: 0; display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; }
 .ear-right { right: 12px; }
@@ -61,15 +65,16 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .glass-btn {
   position: relative; border: 0; padding: 0; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; flex: none;
   background:
-    radial-gradient(120% 90% at 50% 120%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 60%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.06));
+    radial-gradient(90% 70% at 50% 115%, rgba(255, 255, 255, 0.36), transparent 62%),
+    radial-gradient(70% 50% at 50% -10%, rgba(255, 255, 255, 0.3), transparent 70%),
+    var(--tint, rgba(255, 255, 255, 0.1));
   backdrop-filter: blur(12px) saturate(1.8);
   -webkit-backdrop-filter: blur(12px) saturate(1.8);
   box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.65),
-    inset 0 -1px 0.5px rgba(255, 255, 255, 0.18),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-    inset 0 -6px 12px rgba(255, 255, 255, 0.06),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.5),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.8),
+    inset 0 -1.5px 1px rgba(255, 255, 255, 0.3),
+    inset 0 -8px 14px rgba(255, 255, 255, 0.1),
     0 4px 14px rgba(0, 0, 0, 0.45);
   transition: transform 0.18s var(--spring), background 0.2s;
 }
@@ -80,11 +85,11 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 }
 .glass-btn:hover { transform: scale(1.08); }
 .glass-btn:active { transform: scale(0.94); }
-.glass-btn.tone-go { color: #fff; background: radial-gradient(120% 90% at 50% 120%, rgba(120, 200, 255, 0.35), rgba(120, 200, 255, 0) 60%), linear-gradient(180deg, rgba(150, 200, 255, 0.4), rgba(90, 150, 255, 0.18)); }
-.glass-btn.tone-stop { color: #fff; }
+.glass-btn.tone-go { --tint: rgba(48, 209, 88, 0.55); }
+.glass-btn.tone-stop { --tint: rgba(255, 69, 58, 0.55); }
 .glass-btn svg { position: relative; }
 
-.pet-seat { position: absolute; z-index: 11; transition: opacity 0.4s; }
+.pet-seat { position: absolute; z-index: 11; cursor: pointer; transition: right 0.45s var(--spring), opacity 0.4s; }
 .pet-off { opacity: 0.55; filter: saturate(0.6); }
 
 .marble-cursor {
@@ -92,6 +97,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
   transition: transform 0.75s cubic-bezier(0.45, 0, 0.2, 1);
   filter: drop-shadow(0 6px 10px rgba(10, 20, 60, 0.4));
 }
+.marble-cursor::before { content: ""; position: absolute; left: -10px; top: -10px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--live); }
 .marble-cursor.is-paused { animation: hover-bob 1.8s ease-in-out infinite; }
 
 @keyframes breathe { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
@@ -99,7 +105,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 @keyframes hover-bob { 0%, 100% { margin-top: 0; } 50% { margin-top: -4px; } }
 @media (prefers-reduced-motion: reduce) {
   .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel { animation: none; }
-  .island, .marble-cursor { transition-duration: 0.01s; }
+  .island, .island-wrap, .pet-seat, .marble-cursor { transition-duration: 0.01s; }
 }
 
 /* ---------- stage (test view) ---------- */

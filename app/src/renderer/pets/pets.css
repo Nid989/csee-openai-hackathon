@@ -101,3 +101,6 @@
   .pets-wand,
   .pets-roll--rolling { animation: none !important; }
 }
+
+/* The marble has left to become the cursor: punch it out of the sprite. */
+.pets-felix__sprite--no-marble { mask-image: radial-gradient(circle at 33% 88%, transparent 9%, #000 10%); -webkit-mask-image: radial-gradient(circle at 33% 88%, transparent 9%, #000 10%); }

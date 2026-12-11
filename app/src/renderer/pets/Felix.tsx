@@ -55,13 +55,13 @@ function useCell(mood: Mood): Cell {
 }
 
 /** Felix the tabby, from the sprite sheet. Box is height*1.4 wide, the cat stands on its bottom edge. */
-export function Felix({ mood, height = 64 }: { mood: Mood; height?: number }) {
+export function Felix({ mood, height = 64, holdsMarble = true }: { mood: Mood; height?: number; holdsMarble?: boolean }) {
   const [row, col] = useCell(mood);
   const w = (height * CELL_W) / CELL_H;
   return (
     <div className="pets-felix" role="img" aria-label="Felix the cat" style={{ width: height * 1.4, height }}>
       <div
-        className="pets-felix__sprite"
+        className={`pets-felix__sprite ${holdsMarble ? '' : 'pets-felix__sprite--no-marble'}`}
         style={{
           backgroundImage: SHEET,
           width: w,

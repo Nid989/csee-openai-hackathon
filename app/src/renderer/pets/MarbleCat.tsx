@@ -50,7 +50,6 @@ function CatSvg({ id, mood }: { id: string; mood: Mood }) {
           <stop offset="0" stopColor="#281932" stopOpacity=".4" /><stop offset="1" stopColor="#281932" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <ellipse cx="62" cy="73" rx="56" ry="7" fill={`url(#${id}-shade)`} />
       <path d="M22 64 Q4 62 7 46 Q10 34 21 37" fill="none" stroke="#ecc4cc" strokeWidth="9" strokeLinecap="round" />
       <path d="M9 48 Q10 38 21 37" fill="none" stroke="#a0729e" strokeOpacity=".55" strokeWidth="9" strokeLinecap="round" />
       <path d="M18 68 Q14 40 48 36 Q78 32 96 46 Q106 56 102 68 Z" fill={fur} />

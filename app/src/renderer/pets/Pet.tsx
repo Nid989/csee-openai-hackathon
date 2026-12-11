@@ -19,6 +19,6 @@ export function Pet({
   holdsMarble?: boolean;
 }) {
   return kind === 'felix'
-    ? <Felix mood={mood} height={height} />
+    ? <Felix mood={mood} height={height} holdsMarble={holdsMarble} />
     : <MarbleCat mood={mood} height={height} holdsMarble={holdsMarble} />;
 }

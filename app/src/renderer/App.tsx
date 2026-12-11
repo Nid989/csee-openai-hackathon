@@ -28,7 +28,9 @@ export function App() {
     brain.current = b;
     const cancel = () => {
       const run = viewRef.current.run;
-      if (run && (viewRef.current.phase === 'working' || viewRef.current.phase === 'ask')) b.send({ type: 'run:cancel', runId: run.id });
+      const v = viewRef.current;
+      if (run && (v.phase === 'working' || v.phase === 'ask')) b.send({ type: 'run:cancel', runId: run.id });
+      else if (v.phase === 'offer' && v.suggestion) b.send({ type: 'pet:choice', suggestionId: v.suggestion.id, traceId: v.suggestion.traceId, choice: 'not_now' });
     };
     const offs = [
       host.onPet((p) => setPet(p === 'marble-cat' ? 'marble-cat' : 'felix')),
