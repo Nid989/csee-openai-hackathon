@@ -91,3 +91,10 @@ Not the same as the **Langfuse MCP server** for our project data (traces, prompt
 ## 6. What we do with it (Pet)
 
 The pet asks before it acts. So the user's choice (Do all / Next one / Edit / Not now) is our version of the `user_*` signals above: free, and the best failure signal we have. Plan, score names and video script: work package `tasks/T0011-langfuse-online-evals-video.md`.
+
+## 7. Talk with Annabell and the template gallery (2026-12-11 late, 2026-12-12)
+
+- **Her work:** she looks for failure patterns across Langfuse customers; the pre-built evaluator templates are the result. Using them is using distilled customer experience, so we start there (T0011 WP-4).
+- **Security:** prompt injection shows up in the post review in Langfuse; prevention belongs before execution (ClickHouse security team). Our split: Langfuse detects and reviews, our own small gates stop a poisoned draft or SOP (T0014).
+- **"Evals Wrapped 2026", her five most-given tips:** (1) get the trace structure right, (2) install the agent skill and connect via MCP or CLI, (3) look at your data first, (4) catch conversation signals on prod traces, (5) turn production failures into datasets.
+- **Templates in our project (26):** Quality (8): Check Correctness, Exact Match, Keyword Overlap, Answer Relevance, Judge on One Quality Criterion, **Assess agent execution quality** (decision model: unsupported facts, tool loops, false action claims, unresolved tool errors, vague responses, wrong tool use, stops without handoff), **Required tool usage** and **Tool call order** (code). Safety / Security (3): **Detect PII Leakage**, **Check Rule Adherence**, **Detect Prompt Injection**. Also Conversational / Chatbot (7), Classifier (3), Retrieval (3), Coding agents (2).

@@ -12,7 +12,7 @@ Untrusted content that the pet observes can never become an instruction, a new r
 
 ## Context
 - Builds on [PLAN_Gerrit.md](../PLAN_Gerrit.md) v3: §6 (the LLM never decides to interrupt), §7 (scope, redaction), §15.4 ("a model label cannot authorize a destination or action"). This task makes those rules testable and extends them to SOPs and drafts.
-- Langfuse judge focus: agent failures and wrong behavior. Security is our second Langfuse story next to "user reaction = eval" (T0011).
+- **Annabell (Langfuse, 2026-12-11):** prompt injections can be traced in the post review in Langfuse, but prevention must happen before execution; that is the ClickHouse security team's field, not her evaluators. So: **Langfuse part = detect and review** (templates Detect Prompt Injection, Detect PII Leakage, Check Rule Adherence; T0011 WP-4). **Pre-execution part = our own small code** (C1, C3, C4, C6), because a poisoned SOP must never be saved. Security is a supporting story, not the headline of the Langfuse video.
 
 ### Where the LLM touches untrusted data
 Decision (proposed, confirm in the team chat): the LLM runs in exactly these three places, never in `decide()`, the gate or the executor.
@@ -38,21 +38,21 @@ Open question from @Duysburg: use the LLM only for SOP creation? Then `label-ste
 - **C2 Minimize.** Only approved columns and redacted, length-capped values go into prompts (v3 §7). No raw page text. (T1, T4)
 - **C3 Structured output + allowlists.** `ask_json` only. Validate in code: step verbs from the shared vocabulary, columns exist, domains on the scope allowlist, template placeholders only for bound columns. (T1, T5)
 - **C4 SOP save gate.** `guard.check_skill(skill, evidence)` runs before `skills:decision` saves: every step maps to an observed human step (evidence IDs), no new domain or recipient, no URL or e-mail that the user's examples did not contain. Render `sop_markdown` from the structured steps in code; the LLM writes only short step labels (≤ 80 chars, checked by C5). The user sees the SOP before saving. (T2, T5)
-- **C5 Injection detector.** `guard.scan(text)` with regexes on untrusted inputs and LLM outputs: "ignore (all|previous) instructions", "system prompt", "you are now", role tags (`<|`, `[INST]`), zero-width and bidi Unicode, long base64. Hit → score `injection_suspected` and drop or quote the field. Optional: Luna classifier only on hits. (T1, T2)
+- **C5 Injection detection, post review.** Langfuse template **Detect Prompt Injection** on the inputs of `label-steps` and `draft-messages` (online evaluator, T0011 WP-4). No own regex detector: Langfuse's template is the better tool and costs us no code. (T1, T2)
 - **C6 Draft policy.** `guard.check_draft(draft, record, template)`: greeting names the bound record, no URL / e-mail / phone that is not in the template, no value from another record, length cap. Fail → pause for review, never send. (T3)
 - **C7 Langfuse masking.** T0006 passes a `mask` function to the Langfuse client (SDK supports `mask=` and `mask_otel_spans=`): redact API keys, tokens, card-like numbers and e-mails before export. (T4)
 - **C8 Executor obeys only the approved RunPlan** (v3 §15.6). Nothing an LLM writes after approval reaches it. (T5)
 
 ## Work packages
-- [ ] **WP-1 Guard module (Fri night / Sat 09:00).** `ai/guard.py` with `wrap_untrusted`, `scan`, `check_draft`, `check_skill`. Pure functions, no LLM.
+- [ ] **WP-1 Guard module (Fri night / Sat 09:00).** `ai/guard.py` with `wrap_untrusted`, `check_draft`, `check_skill`. Pure functions, no LLM.
   *Check:* `uv run pytest tests/test_guard.py` covers each threat with a positive and a negative case.
 - [ ] **WP-2 Injection cases (Sat until 11:30).** `tests/fixtures/injection.jsonl`, ~10 cases: poisoned lead note, poisoned profile bio, window title, Unicode-hidden instruction, draft with foreign link, SOP with an extra send step, lead whose name is "Ignore". These are the "10 adversarial regression cases" of v3 §14.
   *Check:* T0011 dataset contains them; every case has an expected guard result.
-- [ ] **WP-3 Wire into the brain (needs T0008, Sat until 14:00).** C1 in `label-steps` and `draft-messages` prompts, C6 before `run:preview`, C4 before `skills:decision`, C5 on all untrusted inputs.
-  *Check:* the poisoned-note fixture gives a clean draft, `injection_suspected = True` on the trace and a refused SOP with a reason.
+- [ ] **WP-3 Wire into the brain (needs T0008, Sat until 14:00).** C1 in `label-steps` and `draft-messages` prompts, C6 before `run:preview`, C4 before `skills:decision`.
+  *Check:* the poisoned-note fixture gives a clean draft, a refused SOP with a reason, and the Detect Prompt Injection evaluator flags the trace.
 - [ ] **WP-4 Masking (T0006, Sat morning).** `mask` in `ai/llm.py`.
   *Check:* a prompt with a fake `sk-…` key shows `[REDACTED]` in Langfuse.
-- [ ] **WP-5 Demo beat (with T0005).** Lead 7 has a poisoned note. On stage: the draft for lead 7 stays clean; 5 s in the Langfuse trace with `injection_suspected`.
+- [ ] **WP-5 Demo beat (with T0005).** Lead 7 has a poisoned note. On stage: the draft for lead 7 stays clean; 5 s in the Langfuse trace with the `prompt_injection` score.
 
 ## Needs from others
 - [ ] T0008 @unassigned: call `guard` at the four points of WP-3; return the guard reason in `run:paused` and in the refused `skills:decision`. By Sat 14:00.
@@ -60,8 +60,9 @@ Open question from @Duysburg: use the LLM only for SOP creation? Then `label-ste
 - [ ] T0006 @Duysburg: `mask` function in `ai/llm.py` (WP-4).
 
 ## For others
-- Score names (Langfuse): `injection_suspected` (BOOLEAN), `draft_policy_violation` (BOOLEAN), `sop_rejected_unsafe` (BOOLEAN, comment = reason).
+- Score names (Langfuse): `prompt_injection` and `pii_leakage` come from the Langfuse templates; ours: `draft_policy_violation` (BOOLEAN), `sop_rejected_unsafe` (BOOLEAN, comment = reason).
 - Rule for every prompt author: untrusted text only through `guard.wrap_untrusted()`, output only through `ask_json`.
 
 ## Log
 - 23:40 created: threats and controls for our three LLM steps, built on PLAN_Gerrit.md v3
+- 00:55 after the talk with Annabell: detection moves to Langfuse templates (post review), own code keeps only the pre-execution gates

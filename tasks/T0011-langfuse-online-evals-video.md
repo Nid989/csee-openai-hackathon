@@ -13,6 +13,7 @@ Every pet suggestion is one Langfuse trace in a session, with cheap code scores 
 ## Context
 - Learnings, judge's getting-started steps, Docs MCP setup: `docs/langfuse-learnings.md`. Slides: `docs/Langfuse at the CSEE × OpenAI hackathon.pdf`.
 - Judged on (1) fit to our problem, (2) real improvement of the app or UX. Judge focus: agent failures (false success claims, wrong tool use, loops).
+- Annabell (conversation 2026-12-11): her evaluator templates are the result of failure patterns across Langfuse customers; prompt injection is a post-review finding in Langfuse, prevention happens before execution (ClickHouse security team). Her slide tip 4 "catch conversation signals on prod traces" and tip 5 "turn production failures into datasets" are WP-3 and WP-5.
 - Core idea from Annabell's example trace: an output judge said 0.95, but the user's next reaction showed the answer was wrong. **For the pet, the user's choice (Do all / Next one / Edit / Not now) is that reaction.** It costs nothing and it is the best failure signal we have.
 - Base: T0006 (tracing in `ai/llm.py`, skill in `.claude/skills/langfuse/`). Brain steps come from T0008: `detect-pattern`, `draft-messages`, `explain-run`.
 - Annabell on site Sat ~10:00–12:00: bring WP-4 to her.
@@ -35,12 +36,13 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
   - `run_success_rate` (numeric, sent / planned rows) and `executor_step_failed` (boolean) on the explain trace, from the `RunReport`.
   - `secret_in_prompt` (boolean): regex for keys, emails, card-like numbers on the prompt text before the call.
   *Check:* clicking each pet button shows the score on the right trace.
-- [ ] **WP-4 Online LLM judges (Sat 10:00–14:00, with Annabell).** Hand the agent her prompt: "Install the Langfuse Agent Skill from github.com/langfuse/skills and use it to set up online evaluation for this application with Langfuse." Judge model `gpt-6-luna`. Two evaluators, targeted by observation name:
-  - `false_success_claim` on `explain-run`: input = RunReport, output = summary. 1 if the summary claims rows that the report marks failed or skipped.
-  - `message_personalised` on `draft-messages`: 0–1, uses the lead's name, company and note, no placeholders like `{name}`.
-  Also try her pre-built template for agent execution quality (Evaluators → New evaluator → template).
-  *Check:* both scores appear on new traces within a minute; 5 traces checked by hand agree.
-- [ ] **WP-5 50 cases (optional, Sat afternoon).** Dataset of 50 leads incl. hard ones (same name twice, no profile, umlauts, empty note) in `evals/`. Run `draft-messages` as an experiment, compare two prompt versions by `message_personalised`, plus security scores from T0014 (`injection_suspected`, `draft_policy_violation`, `sop_rejected_unsafe`) and review scores from T0015 (`sop_accepted`, `sop_edited`).
+- [ ] **WP-4 Online evaluators from Langfuse templates (Sat 10:00–14:00, with Annabell).** Her templates are distilled from failure patterns across Langfuse customers, so we use them first and write our own judge only for gaps. Hand the agent her prompt: "Install the Langfuse Agent Skill from github.com/langfuse/skills and use it to set up online evaluation for this application with Langfuse." Judge model `gpt-6-luna` where the template lets us choose.
+  - **Assess agent execution quality** (decision model, 7 flags incl. tool loops, false action claims, wrong tool use, stops without handoff) on the run trace (`explain-run` with the RunReport). Covers our `false_success_claim`; keep the custom judge only if the template misses it.
+  - **Tool call order** + **Required tool usage** (code, free) on the executor run: steps of the approved RunPlan, in order, none missing.
+  - **Detect Prompt Injection** on the inputs of `label-steps` / `draft-messages`, **Detect PII Leakage** on the output of `draft-messages` (T0014, post review).
+  - **Judge on One Quality Criterion** for `message_personalised` on `draft-messages`.
+  *Check:* each evaluator scores new traces within a minute; 5 traces per evaluator checked by hand agree. Show Annabell one session Sat 10–12 and ask which template she would add.
+- [ ] **WP-5 50 cases (optional, Sat afternoon).** Dataset of 50 leads incl. hard ones (same name twice, no profile, umlauts, empty note) in `evals/`. Run `draft-messages` as an experiment, compare two prompt versions by `message_personalised`, plus security scores from T0014 (`prompt_injection`, `pii_leakage`, `draft_policy_violation`, `sop_rejected_unsafe`) and review scores from T0015 (`sop_accepted`, `sop_edited`).
   *Check:* experiment comparison view shows both runs.
 - [ ] **WP-6 Failure → fix → video (Sat 18:00–20:00, feature freeze).** Pick a session where the judge or `user_choice` shows a failure (e.g. `edit_message` after a generic draft, or a summary that claims 8/8 when one lead paused). Fix the prompt. Re-run the fixture. Record 60 s:
   1. 0–10 s: pet suggestion on stage, "every suggestion is a trace".
@@ -58,7 +60,7 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
 ## For others
 - Learnings and setup: `docs/langfuse-learnings.md`.
 - **Reading traces by script:** `GET /api/public/traces` and the SDK's `api.trace.list` are gone (HTTP 410 since 2026-11-16). Use `GET /api/public/v2/observations?fields=core,basic,usage&fromStartTime=…&toStartTime=…` with Basic auth (public:secret key), group rows by `traceId`, sum `totalCost` per trace. Scores: `GET /api/public/v3/scores?traceId=…` (v2 also 410; the v3 list rows carry no `traceId` field, filter by it instead).
-- Score names are fixed (dashboards and evaluators target them): `user_choice`, `message_edited`, `edit_ratio`, `run_success_rate`, `executor_step_failed`, `secret_in_prompt`, `false_success_claim`, `message_personalised`; security (T0014): `injection_suspected`, `draft_policy_violation`, `sop_rejected_unsafe`; review (T0015): `sop_accepted`, `sop_edited`.
+- Score names are fixed (dashboards and evaluators target them): `user_choice`, `message_edited`, `edit_ratio`, `run_success_rate`, `executor_step_failed`, `secret_in_prompt`, `false_success_claim`, `message_personalised`; security (T0014): `prompt_injection`, `pii_leakage` (templates), `draft_policy_violation`, `sop_rejected_unsafe`; review (T0015): `sop_accepted`, `sop_edited`.
 
 ## Log
 - 22:10 created from Annabell's Discord getting-started post, her example trace and the Langfuse slides
@@ -66,3 +68,4 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
 - 23:00 WP-1 done: first trace verified via the v2 observations API; project MCP left to @Duysburg (needs keys)
 - 23:20 WP-2: T0006 helpers done and verified live; brain wrapping waits for a T0008 owner
 - 23:50 aligned with PLAN_Gerrit.md v3 (WebSocket feedback, `never` choice, v3 step names); T0007 need dropped (no IPC in v3); security in T0014, after-review in T0015
+- 00:55 WP-4 switched to Langfuse evaluator templates after the talk with Annabell
