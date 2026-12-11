@@ -34,6 +34,7 @@
 
 ## Log
 - _(HH:MM, @who, what changed for the team)_
+- 23:50, @Duysburg, T0014 security plan (prompt injection in drafts and SOPs, guard module, 10 adversarial cases for v3 §14) and T0015 after-review plan (breadcrumbs → routines → suggested SOPs as skills). Open decisions for the team by Sat 12:00: D1 screen recording, D2 Langfuse as store, D3 priority of T0015 (see T0015). Needs to T0008/T0009/T0010 in both files
 - 22:10, @Duysburg, T0011 Langfuse online evals + video planned. Needs from T0007/T0008/T0009: `traceId` through to the pet and `POST /feedback` for the user's choice (by Sat 12:00). Learnings: `docs/langfuse-learnings.md`
 - 22:45, @Duysburg, T0013 Discord bot: one message per task, no 🔥; ticked needs leave their message, empty messages are deleted. Old messages: delete by hand.
 

@@ -26,11 +26,11 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
   ```bash
   set -a && source .env && set +a && claude mcp add --transport http langfuse https://cloud.langfuse.com/api/public/mcp --scope local --header "Authorization: Basic $(printf '%s:%s' "$LANGFUSE_PUBLIC_KEY" "$LANGFUSE_SECRET_KEY" | base64)"
   ```
-- [ ] **WP-2 Trace shape (with M0/M1, until Sat 10:00).** T0006 adds two helpers in `ai/llm.py`: set `session_id` / `user_id` for a request, and `score(name, value, trace_id)`. T0008 wraps one brain request as one trace: root `pet-suggestion` → `detect-pattern` → `draft-messages`; `explain-run` gets its own trace in the same session. `session_id` = capture `sessionId` (one watch period), `user_id` = `demo-user`.
+- [ ] **WP-2 Trace shape (with M0/M1, until Sat 10:00).** T0006 adds two helpers in `ai/llm.py`: set `session_id` / `user_id` for a request, and `score(name, value, trace_id)`. T0008 wraps one decision as one trace, names from PLAN_Gerrit.md v3 §14: root `pet-suggestion` → `segment-tasks`, `label-steps`, `detect-pattern`, `gate` (quiet decisions traced too, with the reason); `draft-messages` and `explain-run` are own traces in the same session. `session_id` = capture `sessionId` (one watch period), `user_id` = `demo-user`.
   *Status 23:20:* T0006 half done (helpers live-tested). Open: T0008 wraps the brain requests (unassigned).
   *Check:* a fixture run (`demo/fixtures/two-leads.jsonl`) gives one session with suggestion + explain traces, stable names.
 - [ ] **WP-3 Code scores (Sat until 12:00).** No LLM, zero cost:
-  - `user_choice` (categorical: `do_all` / `next_one` / `edit_message` / `not_now`) on the suggestion trace. Pet → IPC → main → brain `POST /feedback {traceId, choice}` → `score()`.
+  - `user_choice` (categorical: `do_all` / `next_one` / `edit_message` / `not_now` / `never`) on the suggestion trace. Pet → WebSocket `pet:choice {traceId, choice, editedTemplate?}` → T0008 feedback handler → `score()` (v3 §5, §14).
   - `message_edited` (boolean) when the user changes the first draft before approving; plus the edit distance as numeric `edit_ratio`.
   - `run_success_rate` (numeric, sent / planned rows) and `executor_step_failed` (boolean) on the explain trace, from the `RunReport`.
   - `secret_in_prompt` (boolean): regex for keys, emails, card-like numbers on the prompt text before the call.
@@ -40,7 +40,7 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
   - `message_personalised` on `draft-messages`: 0–1, uses the lead's name, company and note, no placeholders like `{name}`.
   Also try her pre-built template for agent execution quality (Evaluators → New evaluator → template).
   *Check:* both scores appear on new traces within a minute; 5 traces checked by hand agree.
-- [ ] **WP-5 50 cases (optional, Sat afternoon).** Dataset of 50 leads incl. hard ones (same name twice, no profile, umlauts, empty note) in `evals/`. Run `draft-messages` as an experiment, compare two prompt versions by `message_personalised`.
+- [ ] **WP-5 50 cases (optional, Sat afternoon).** Dataset of 50 leads incl. hard ones (same name twice, no profile, umlauts, empty note) in `evals/`. Run `draft-messages` as an experiment, compare two prompt versions by `message_personalised`, plus security scores from T0014 (`injection_suspected`, `draft_policy_violation`, `sop_rejected_unsafe`) and review scores from T0015 (`sop_accepted`, `sop_edited`).
   *Check:* experiment comparison view shows both runs.
 - [ ] **WP-6 Failure → fix → video (Sat 18:00–20:00, feature freeze).** Pick a session where the judge or `user_choice` shows a failure (e.g. `edit_message` after a generic draft, or a summary that claims 8/8 when one lead paused). Fix the prompt. Re-run the fixture. Record 60 s:
   1. 0–10 s: pet suggestion on stage, "every suggestion is a trace".
@@ -51,18 +51,18 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
   *Check:* video ≤ 60 s, file in the submission, link in `DEMO.md` (ask T0005).
 
 ## Needs from others
-- [ ] T0008 @unassigned: wrap requests as in WP-2 (root `pet-suggestion`, `explain-run`), set the session per request with the T0006 helper, add `POST /feedback {traceId, choice, editedText?}`; return `traceId` in `/detect` and `/explain` responses. By Sat 12:00.
-- [ ] T0009 @unassigned: on every choice button and on approve-after-edit, send `{traceId, choice, editedText?}` over IPC. By Sat 12:00.
-- [ ] T0007 @unassigned: forward that IPC message to brain `POST /feedback`; put `traceId` from the brain into `pet:suggest`. By Sat 12:00.
+- [ ] T0008 @unassigned: trace names and sessions as in WP-2; `traceId` in `pet:suggest`; forward `pet:shown` / `pet:choice` to the feedback handler that calls `score()` (v3 §14). By Sat 12:00.
+- [ ] T0009 @unassigned: send `pet:shown` and `pet:choice` with `traceId` (v3 §5). By Sat 12:00.
 - [x] T0006 @Duysburg: session + score helpers in `ai/llm.py` (WP-2). Done 23:20, usage in T0006 "For others".
 
 ## For others
 - Learnings and setup: `docs/langfuse-learnings.md`.
 - **Reading traces by script:** `GET /api/public/traces` and the SDK's `api.trace.list` are gone (HTTP 410 since 2026-11-16). Use `GET /api/public/v2/observations?fields=core,basic,usage&fromStartTime=…&toStartTime=…` with Basic auth (public:secret key), group rows by `traceId`, sum `totalCost` per trace. Scores: `GET /api/public/v3/scores?traceId=…` (v2 also 410; the v3 list rows carry no `traceId` field, filter by it instead).
-- Score names are fixed (dashboards and evaluators target them): `user_choice`, `message_edited`, `edit_ratio`, `run_success_rate`, `executor_step_failed`, `secret_in_prompt`, `false_success_claim`, `message_personalised`.
+- Score names are fixed (dashboards and evaluators target them): `user_choice`, `message_edited`, `edit_ratio`, `run_success_rate`, `executor_step_failed`, `secret_in_prompt`, `false_success_claim`, `message_personalised`; security (T0014): `injection_suspected`, `draft_policy_violation`, `sop_rejected_unsafe`; review (T0015): `sop_accepted`, `sop_edited`.
 
 ## Log
 - 22:10 created from Annabell's Discord getting-started post, her example trace and the Langfuse slides
 - 22:20 WP-1: Docs MCP added and tested; smoke test blocked on `.env` (OpenAI key empty, Langfuse keys malformed → 401)
 - 23:00 WP-1 done: first trace verified via the v2 observations API; project MCP left to @Duysburg (needs keys)
 - 23:20 WP-2: T0006 helpers done and verified live; brain wrapping waits for a T0008 owner
+- 23:50 aligned with PLAN_Gerrit.md v3 (WebSocket feedback, `never` choice, v3 step names); T0007 need dropped (no IPC in v3); security in T0014, after-review in T0015
