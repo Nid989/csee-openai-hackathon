@@ -18,6 +18,7 @@
 | **Preflight card + Parked non-blocking questions with evidence ticks + Per-skill rule learning (`/sop/patch`)** | `nidhir/PLAN.md` | High-impact coworker UX: surfaces missing inputs early, parks ambiguous rows without halting the batch, and learns a scoped rule to auto-resolve the second namesake. |
 | **DOM outcome verification + local action ledger** | `PLAN_Gerrit.md` | Never infers success from a click; verifies outgoing message before Excel `"Sent"` write-back and prevents duplicate sends on resume/retry. |
 | **Bounded computer-use recovery (`gpt-6.3-astra`)** | `nidhir/PLAN.md` | P1 fallback lane on failed checks only (never the happy path), capped at 15 actions, isolated so `LLM_CACHE=on` still covers the main flow. |
+| **Tool-agnostic SOP + Pluggable Drivers** | Reconciled | SOPs speak in semantic capabilities (`read_field`, `write_field`, `click`, `input`, `submit`) and generic `Target`s; `sensor/` uses a 2-tier observer (Universal OS base + pluggable enrichers) and `executor/` resolves drivers dynamically (Structured → OS AX → Vision). Zero Excel/Chrome hardcoding in `brain/`. |
 | **Strict alignment with shipped [T0006](tasks/T0006-langfuse-tracing-evals.md) / [T0011](tasks/T0011-langfuse-online-evals-video.md)** | `T0011` (`@Duysburg`) | Keeps shipped `ai/llm.py` helpers, trace names (`pet-suggestion`, `explain-run`), and 8 fixed score names. Resolves task ID collisions (`T0011` stays Langfuse, `T0012` stays Plan). |
 | **Cut from scope** | Both | Swift `petwatch` binary (use Python adapters + optional PyObjC probes instead), 4-level trust ladder, `nut.js` real-mouse hijacking, Electron browser tab for LinkedIn. |
 
@@ -48,7 +49,8 @@ While watching is on, the pet observes work in allowlisted apps with **plain cod
 |---|---|---|
 | **Sensor, Brain, Executor** | **Python** (single `uv` project) | One language for schemas, Playwright (`connect_over_cdp`), Excel AppleScript (`osascript`/xlwings), optional PyObjC probes, optional Cua Driver, and `ai/llm.py`. |
 | **Pet Window** | **Electron + TypeScript + React** (`app/`) | Frameless, always-on-top window (`showInactive` — never steals keyboard focus), tray icon, global shortcut `Cmd+Shift+.`. Thin UI talking JSON over localhost WebSocket. |
-| **Observation & Execution Lanes** | **Lane 1:** AppleScript (Excel) · **Lane 2:** Playwright CDP (Chrome) · **Lane 3 (P2):** Cua Driver (generic macOS AX) · **Lane 4 (P1):** OpenAI Computer Use (`/act`, `gpt-6.3-astra`) | Most precise tool first. Lanes 1–3 cost 0 tokens and do not hijack the user's mouse; Lane 4 runs only on failed checks or explicit `uncertain` steps. |
+| **Observation (2-tier `sensor/`)** | **Base:** Universal OS Observer (PyObjC: `NSWorkspace`, `Quartz`, `AX`, `NSPasteboard` `clip_hash`) · **Enrichers:** Generic Browser CDP (any web app) + `SourceAdapter` (Excel AppleScript, web table, CSV/Sheets) | Works on any allowlisted macOS app or website with 0 tokens. Opaque apps with missing AX labels trigger a single click-crop only when needed. |
+| **Execution (`ExecutorDriver` registry)** | **Tier 1:** Structured Drivers (Playwright CDP for any web app, AppleScript for Excel/Mail) · **Tier 2:** OS Accessibility Driver (PyObjC AX / Cua Driver) · **Tier 3 (P1):** Vision Fallback (`/act`, `gpt-6.3-astra`) | SOP stays tool-agnostic; `executor/` picks the most precise driver at runtime (`can_handle(app, node)`). Tiers 1–2 cost 0 tokens and never hijack the mouse. |
 | **LLM Layer** | **`ai/llm.py`** (all calls traced in Langfuse, cacheable via `LLM_CACHE=on`) | Single entry point per `AGENTS.md`. No OpenAI SDK clients in TypeScript. |
 
 ### Model Routing (via `ai/llm.py`)
@@ -68,19 +70,19 @@ While watching is on, the pet observes work in allowlisted apps with **plain cod
 ## 3. Architecture & State Machine
 
 ```text
- User's Real Apps (allowlisted)                Pet (Electron + React, thin UI)
+ Any Allowlisted Apps (Real Chrome, Excel, …)   Pet (Electron + React, thin UI)
  ┌──────────────────┐  ┌──────────────────┐    ┌────────────────────────────────┐
- │ Real Chrome      │  │ Real Excel       │    │ 🐾 Bubble / Preflight / Parked │
- │ (demo profile,   │  │ (leads.xlsx)     │    │    Questions / Run Log / Skills│
- │  mock site)      │  │                  │    └───────────────▲────────────────┘
- └────────┬─────────┘  └────────┬─────────┘                    │ WebSocket (JSON)
-          │ CDP                 │ AppleScript                  │ ws://127.0.0.1:8787/pet
+ │ Any Web App      │  │ Any Record Source│    │ 🐾 Bubble / Preflight / Parked │
+ │ (Chrome CDP)     │  │ (Excel / Table)  │    │    Questions / Run Log / Skills│
+ └────────┬─────────┘  └────────┬─────────┘    └───────────────▲────────────────┘
+          │ CDP / AX            │ SourceAdapter                │ WebSocket (JSON)
  ┌────────▼─────────────────────▼─────────── sensor/ (Python) ─┼────────────────┐
- │ Scoped Chrome DOM observer + Excel selection/inventory/poll │                │
- │ Optional PyObjC focus/takeover probe → redact → Observation │                │
+ │ Base: Universal OS Observer (PyObjC: app, clicks+AX, keys, clip_hash)        │
+ │ Enrichers: Generic Chrome CDP + Pluggable SourceAdapter (Excel, web table)   │
  └──────────────────────────────┬──────────────────────────────┼────────────────┘
                                 │ in-process queue             │
  ┌──────────────────────────────▼─────────── brain/ (Python) ──┴────────────────┐
+ │ Tool-Agnostic Core (zero Excel/Chrome hardcoding):                           │
  │ L1 Normalize + Value Provenance (code)                                       │
  │ L2 Segment into TaskInstances per record ID (code)                           │
  │ L3 Code Detector & Skill Matcher (0 tokens) → Candidate / Matched Skill      │
@@ -88,11 +90,11 @@ While watching is on, the pet observes work in allowlisted apps with **plain cod
  │ LLM (on candidate/run only): /sop/draft, /plan, /sop/patch, /explain, /act   │
  │ Skill store: skills/<id>/sop.json + SKILL.md + history.jsonl                 │
  └──────────────────────────────┬───────────────────────────────────────────────┘
-                                │ Approved RunPlan (Typed SOP + drafts)
+                                │ Approved RunPlan (Capability-Based Typed SOP)
  ┌──────────────────────────────▼────────── executor/ (Python) ─────────────────┐
- │ Per row × SopNode: EXECUTE (CDP / AppleScript / Cua) | DECIDE | GENERATE     │
- │ Pre/post Check[] → failed check → P1 /act recovery → else park Question      │
- │ DOM outcome verification + action ledger → Excel "Sent" write-back           │
+ │ Per row × SopNode: EXECUTE | DECIDE | GENERATE + Generic Check[]             │
+ │ Driver Registry: Structured (CDP, AppleScript) → OS AX (Cua/PyObjC) → Vision │
+ │ Outcome Verifier + Action Ledger → write_field("Status", "Sent")             │
  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -144,7 +146,7 @@ class Target(BaseModel):
     role: str                          # button, textfield, link, cell, listitem, tab, other
     label: str | None = None           # accessible name / visible text, max 80 chars
     landmark: str | None = None        # enclosing form/pane/heading
-    selector: str | None = None        # CSS selector / AX path (replay hint)
+    hints: dict | None = None          # optional driver hints: {selector?, ax_path?, field?}
     via: Literal["dom", "app", "ax", "vision"]
 
 class Observation(BaseModel):
@@ -153,7 +155,7 @@ class Observation(BaseModel):
     kind: Literal["focus", "click", "text_commit", "key_command", "copy", "paste",
                   "selection", "navigate", "submit", "outcome", "idle"]
     app: AppRef
-    context_id: str                    # session-scoped tab or workbook context
+    context_id: str                    # session-scoped tab, window, or workbook context
     url: str | None = None
     doc_ref: str | None = None
     target: Target | None = None
@@ -161,7 +163,8 @@ class Observation(BaseModel):
     clip_hash: str | None = None       # session-keyed digest linking copy → paste
     value_shape: Literal["name", "email", "url", "number", "text"] | None = None
     key: str | None = None             # commands only: Cmd+C/V/S/Z, Enter, Tab, Esc
-    cell: dict | None = None           # {book, sheet, record_id, row, col, header}
+    record_ref: dict | None = None     # {source_id, record_id, field, row?} from any SourceAdapter
+    click_crop: str | None = None      # optional base64 crop ONLY if AX label is missing on opaque app
     outcome: dict | None = None        # {state: verified|failed|unknown, record_id, evidence}
 
 # ---- brain/schema.py ----
@@ -181,10 +184,10 @@ class Candidate(BaseModel):            # CODE-ONLY detector output
     matched_skill_id: str | None = None
     match_score: float | None = None
 
-class Check(BaseModel):
-    kind: Literal["selector_visible", "cell_equals", "url_contains", "dom_message_sent"]
-    selector: str | None = None
-    col: str | None = None
+class Check(BaseModel):                # Generic checks; each ExecutorDriver translates them
+    kind: Literal["target_visible", "field_equals", "url_contains", "state_changed"]
+    target: Target | None = None
+    field: str | None = None
     value: str | None = None
 
 class Rule(BaseModel):                 # Evaluated in code, never by LLM
@@ -195,13 +198,15 @@ class Rule(BaseModel):                 # Evaluated in code, never by LLM
     added_by: Literal["sop_writer", "user"]
     uses: int = 0; correct: int = 0
 
-class SopNode(BaseModel):
+class SopNode(BaseModel):              # Tool-agnostic capability node (no hardcoded lane)
     id: str; goal: str; evidence_event_ids: list[str]
     type: Literal["EXECUTE", "DECIDE", "GENERATE"]
-    lane: Literal["applescript", "cdp", "cua"] | None = None
-    action: str | None = None          # navigate, click, type, paste, submit, read_cell, write_cell, wait
+    app_class: str | None = None       # "browser" | "spreadsheet" | "mail" | "chat" | "other"
+    domain: str | None = None          # URL host or document/source identifier
+    verb: Literal["read_field", "write_field", "focus_app", "navigate",
+                  "click", "input", "paste", "submit", "wait"] | None = None
     target: Target | None = None
-    cell: dict | None = None           # {header: "Status"}
+    field: str | None = None           # e.g. "Status" (header/field name, never col letter)
     slot: ValueRef | None = None
     expect: list[Check] = []
     risk: Literal["irreversible"] | None = None
@@ -247,10 +252,9 @@ class RunReport(BaseModel):
     summary: str; seconds_saved_estimate: int
 ```
 
-### Source Contract (`T0007`)
-`snapshot(scope) → {revision, columns, records: [{id, row, fields, status}]}`.
-- Uses a unique record ID column (or stable header-mapped key) and workbook/sheet identity; matches columns by **header name** (so reordered columns work).
-- Excludes completed (`Sent`), pending, unresolved, and in-progress records. Never infers unseen rows from clipboard history.
+### SourceAdapter & ExecutorDriver Contracts (`T0007`, `T0010`)
+- **`SourceAdapter` (`T0007`):** `snapshot(scope) → {revision, columns, records: [{id, fields, status}]}` and `observe()`. Implemented first for Excel (AppleScript); swappable for web tables (Marble invoice desk), CSV, or Google Sheets without changing `brain/`. Matches fields by **header name** (so reordered columns work). Excludes completed, pending, unresolved, and in-progress records.
+- **`ExecutorDriver` (`T0010`):** `can_handle(app_class, node) -> bool`, `execute(node, context)`, `verify(check)`. Registered in priority order: **Structured** (Playwright CDP for any web app, AppleScript for Excel/Mail) → **OS AX** (PyObjC/Cua Driver for any native macOS app) → **Vision** (scoped single-window screenshot → `/act`, `gpt-6.3-astra`).
 
 ### WebSocket Contract (`ws://127.0.0.1:8787/pet`, per-launch auth token)
 - **Watch:** `watch:toggle` (scope: workbook, sheet, Chrome profile/origin) ↔ `watch:state`
@@ -305,10 +309,11 @@ Code triggers a `Question` whenever:
 ## 8. Modules in Detail
 
 ### T0007 Notice (`sensor/`)
-- Excel adapter (AppleScript): `snapshot(scope)` (headers, stable IDs, rows, status), lightweight selection/copy/write polling to emit `copy` / `text_commit` with `cell` (`rowRef`) and `clip_hash`.
-- Chrome adapter (Playwright CDP): attach to T0010's demo Chrome profile, inject scoped DOM observer on permitted origins only (`click`, `text_commit`, `paste`, `navigate`, `submit`, `outcome`), deduplicate events, redact before emitting.
-- Route `actor="agent"` observations to verification only.
-- Optional parallel probe: PyObjC frontmost-app / takeover / AX coverage.
+- **Two-tier observer:**
+  - **Enricher 1 — Generic Browser (Playwright CDP):** attaches to T0010's demo Chrome profile and injects one site-agnostic DOM observer on allowlisted origins (`click`, `text_commit`, `paste`, `navigate`, `submit`, `outcome`). Works on mock LinkedIn, Marble's invoice desk, or any web app with zero site-specific code.
+  - **Enricher 2 — `SourceAdapter` (Excel AppleScript first):** `snapshot(scope)` (headers, stable IDs, rows, status) + selection/copy/write polling emitting `copy` / `text_commit` with `record_ref` and `clip_hash`.
+  - **Base — Universal OS Observer (PyObjC):** `NSWorkspace` + `Quartz` + `AXUIElementCopyElementAtPosition` + `NSPasteboard` (`clip_hash`) for focus/takeover and any allowlisted native macOS app; captures a single `click_crop` only if AX returns no label on an opaque app.
+- Route `actor="agent"` observations to verification only; redact passwords and drop out-of-scope tabs.
 - **Done when:** One manual lead across real Excel + real Chrome produces ~12 clean, redacted `Observation`s with `clip_hash` linking copy→paste and a verified `outcome`; switching to another Chrome tab produces zero content.
 
 ### T0008 Recall (`brain/`, `ai/prompts/`, `skills/`, `pyproject.toml`, `uv.lock`)
@@ -328,7 +333,7 @@ Code triggers a `Question` whenever:
 ### T0010 Finish (`executor/`, `demo/`)
 - `demo/mock-linkedin/`: clean custom-styled mock site with stable `data-testid`s, search, results, profile, message dialog, conversation list; hard cases: two namesakes (Jan Weber, Lena Fischer), one missing profile (separate negative fixture), one altered-selector profile (for P1 recovery), optional fake pop-up (P2).
 - `demo/leads.xlsx` (10 fictional leads + unique `LeadID` + `Status` col, 1 missing company) + `demo/leads-fresh-reordered.xlsx` (5 new leads, reordered columns) + Chrome demo-profile launcher + recorded fixtures (`two-leads`, `noisy`, `fresh-sheet-reordered`).
-- Typed SOP executor: Playwright CDP lane, Excel AppleScript lane (`write_cell` `"Sent"` only after DOM verification), `DECIDE` rule evaluator + row parking, local action ledger, `Esc`/Stop/takeover handling, P1 `/act` computer-use recovery client.
+- **Driver Registry + Typed SOP executor:** resolves each semantic `SopNode` via ranked `ExecutorDriver`s — **Structured** (Playwright CDP for any web app, AppleScript for Excel `write_field` `"Sent"` only after outcome verification) → **OS AX** (PyObjC/Cua Driver, P2) → **Vision** (P1 `/act` `gpt-6.3-astra` recovery client). Includes `DECIDE` rule evaluator + row parking, local action ledger, and `Esc`/Stop/takeover handling.
 - **Done when:** Replays an approved SOP on 8 leads in real Chrome + real Excel, parks the first namesake, finishes the rest, resumes the parked row, writes `"Sent"` only for verified deliveries, and prevents duplicate sends on retry/cancel.
 
 ---
