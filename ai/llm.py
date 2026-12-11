@@ -7,10 +7,13 @@ Provider via LLM_PROVIDER (openai | anthropic), model via LLM_MODEL, keys from .
 Every call is traced in Langfuse when LANGFUSE_SECRET_KEY is set; otherwise tracing is off.
 Each call is a `generation` with model, tokens and cost. Wrap a pipeline step in
 `@observe(name="extract-facts")` (imported from here) to nest its calls under that step.
+`trace_context(session_id, user_id)` groups traces into a session; `score()` attaches
+feedback or check results to a trace (`current_trace_id()` gives its id).
 LLM_CACHE=on stores every answer in .llm-cache/ and serves repeats from disk: rehearse the
 demo once with it on, and the stage demo runs offline and returns the same answers.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -32,11 +35,38 @@ CACHE_DIR = Path(".llm-cache")
 TRACING = bool(os.getenv("LANGFUSE_SECRET_KEY"))
 
 if TRACING:
-    from langfuse import get_client, observe
+    from langfuse import get_client, observe, propagate_attributes
 else:
 
     def observe(**_kwargs):
         return lambda fn: fn
+
+
+def trace_context(session_id: str | None = None, user_id: str | None = None):
+    """Context manager: every trace and call inside carries this session and user."""
+    if not TRACING:
+        return contextlib.nullcontext()
+    return propagate_attributes(session_id=session_id, user_id=user_id)
+
+
+def current_trace_id() -> str | None:
+    """Id of the trace we are inside (send it to the UI, so feedback can score it later)."""
+    return get_client().get_current_trace_id() if TRACING else None
+
+
+def score(name: str, value: bool | str | float, trace_id: str, comment: str | None = None):
+    """Attach a score to a trace: bool -> BOOLEAN, str -> CATEGORICAL, number -> NUMERIC."""
+    if not TRACING:
+        return
+    if isinstance(value, bool):
+        value, data_type = float(value), "BOOLEAN"
+    elif isinstance(value, str):
+        data_type = "CATEGORICAL"
+    else:
+        data_type = "NUMERIC"
+    get_client().create_score(
+        name=name, value=value, trace_id=trace_id, data_type=data_type, comment=comment
+    )
 
 
 def _model() -> str:

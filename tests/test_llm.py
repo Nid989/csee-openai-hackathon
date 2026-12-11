@@ -80,3 +80,27 @@ def test_claude_generation_gets_role_labeled_input(monkeypatch):
             "usage_details": {"input": 12, "output": 3},
         }
     ]
+
+
+def test_score_maps_python_types_to_langfuse_types(monkeypatch):
+    sent = []
+    client = SimpleNamespace(create_score=lambda **kw: sent.append(kw))
+    monkeypatch.setattr(llm, "TRACING", True)
+    monkeypatch.setattr(llm, "get_client", lambda: client, raising=False)
+    llm.score("message_edited", True, "t1")
+    llm.score("user_choice", "do_all", "t1", comment="clicked")
+    llm.score("edit_ratio", 0.25, "t1")
+    assert [(s["name"], s["value"], s["data_type"]) for s in sent] == [
+        ("message_edited", 1.0, "BOOLEAN"),
+        ("user_choice", "do_all", "CATEGORICAL"),
+        ("edit_ratio", 0.25, "NUMERIC"),
+    ]
+    assert sent[1]["trace_id"] == "t1" and sent[1]["comment"] == "clicked"
+
+
+def test_tracing_helpers_are_no_ops_without_tracing(monkeypatch):
+    monkeypatch.setattr(llm, "TRACING", False)
+    llm.score("user_choice", "do_all", "t1")  # must not raise or call Langfuse
+    assert llm.current_trace_id() is None
+    with llm.trace_context(session_id="s1", user_id="demo-user"):
+        pass

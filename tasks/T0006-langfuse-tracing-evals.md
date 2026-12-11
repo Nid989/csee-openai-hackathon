@@ -37,6 +37,24 @@ Every LLM call shows up in Langfuse with model, tokens and cost. Then one eval s
   @observe(name="fill-checklist")  # root: one trace per site visit
   def fill_checklist(photos, transcript): ...
   ```
+- **Sessions and scores (T0011 WP-2):** one watch period = one session; user reactions and code checks = scores. All three helpers are no-ops when tracing is off.
+  ```python
+  from ai.llm import current_trace_id, observe, score, trace_context
+
+
+  @observe(name="pet-suggestion")  # root: one trace per suggestion
+  def suggest(events, session_id):
+      with trace_context(session_id=session_id, user_id="demo-user"):
+          ...  # detect-pattern, draft-messages
+          return {"traceId": current_trace_id(), ...}  # pet sends it back with the choice
+
+
+  # later, POST /feedback {traceId, choice}:
+  score("user_choice", "do_all", trace_id)        # str  -> CATEGORICAL
+  score("message_edited", True, trace_id)         # bool -> BOOLEAN
+  score("edit_ratio", 0.25, trace_id)             # num  -> NUMERIC
+  ```
+  Score names are fixed in T0011 "For others". Verified live 23:20: session + user on every observation, scores on the trace.
 - Short scripts must flush before exit: `from langfuse import get_client; get_client().flush()` (see `smoke.py`).
 - **Two Langfuse projects** in our org: `app` (keys in `.env`, see `.env.example`) and `coding-agents` (keys only in your agent's own config, below). Agent transcripts must not mix into the app's dashboards, evaluators and cost.
 - **Trace your coding agent (optional, per person).** Both plugins read the session transcript after each turn, fail open and never block the agent. They capture prompts, tool inputs and **full tool outputs**: if your agent reads a secret, it lands in Langfuse. Do not let agents read `.env`.
@@ -66,3 +84,4 @@ Every LLM call shows up in Langfuse with model, tokens and cost. Then one eval s
 - 18:20 judge focus + security angle recorded; `.env.example` split into app tracing vs coding-agent tracing (own Langfuse project, agent-native config, key files gitignored); took ownership of `.env.example` and `.gitignore` (nobody owned them)
 - 22:10 learnings from the Langfuse talk, Annabell's example trace and Discord steps in `docs/langfuse-learnings.md`; online evals + 1-min video split into T0011
 - 22:40 live check passed: Langfuse auth OK, smoke call traced with model, tokens and cost (fixed a doubled variable name and `LLM_MODEL=openai` in my local `.env`); answered the T0008 need
+- 23:20 `trace_context()`, `current_trace_id()`, `score()` in `ai/llm.py` for T0011 WP-2; 2 offline tests, verified live (session, user, BOOLEAN + CATEGORICAL scores on the trace)
