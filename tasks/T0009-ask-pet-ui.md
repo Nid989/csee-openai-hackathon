@@ -1,8 +1,8 @@
 ---
 id: T0009
 title: Ask — Electron pet, approval and handback
-owner: "@unassigned"
-status: next
+owner: "@NoFunCode"
+status: doing
 priority: high
 paths: [app/]
 ---
@@ -22,5 +22,6 @@ Own Electron, React, tray and watch controls. Start with a fake WebSocket server
 Send pet:shown and pet:choice with traceId via §5. T0008 handles feedback scoring. Provide a scripted dual-flow rehearsal before live integration.
 
 ## Log
+- 00:45 @NoFunCode claimed: build the notch pet from the "Notch pet UI" design as a runnable Electron app in app/, Felix as the default pet, the design cat as an option, scripted fake brain until T0008 is live
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md
