@@ -4,7 +4,7 @@ import { Overlay } from './components/Overlay';
 import { Stage } from './components/Stage';
 import { connectBrain, type Brain, type Source } from './lib/brain';
 import { host, launch } from './lib/host';
-import { initialView, reduce, type View } from './lib/state';
+import { answered, initialView, reduce, type View } from './lib/state';
 import { PREVIEWS } from './lib/previews';
 
 type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View };
@@ -27,10 +27,11 @@ export function App() {
     const b = connectBrain((msg) => dispatch({ kind: 'msg', msg }), setSource, launch.useBrain && launch.mode === 'overlay');
     brain.current = b;
     const cancel = () => {
-      const run = viewRef.current.run;
+      // Esc: pause a run, decline an offer, cancel a preflight. Never ends a paused run by accident.
       const v = viewRef.current;
-      if (run && (v.phase === 'working' || v.phase === 'ask')) b.send({ type: 'run:cancel', runId: run.id });
+      if (v.run && v.phase === 'working') b.send({ type: 'run:cancel', runId: v.run.id });
       else if (v.phase === 'offer' && v.suggestion) b.send({ type: 'pet:choice', suggestionId: v.suggestion.id, traceId: v.suggestion.traceId, choice: 'not_now' });
+      else if (v.phase === 'preflight' && v.preflight) b.send({ type: 'run:cancel', runId: v.preflight.runId });
     };
     const offs = [
       host.onPet((p) => setPet(p === 'marble-cat' ? 'marble-cat' : 'felix')),
@@ -53,13 +54,14 @@ export function App() {
   useEffect(() => { host.watchChanged(view.phase !== 'off'); }, [view.phase === 'off']);
 
   const onWatch = (on: boolean) => send({ type: 'watch:toggle', watching: on });
+  const onAnswered = (what: 'question' | 'rule' | 'save') => dispatch({ kind: 'set', view: answered(viewRef.current, what) });
   const choosePet = (p: PetKind) => { setPet(p); host.setPet(p); };
 
   if (launch.mode === 'stage') {
     return (
-      <Stage view={view} pet={pet} source={source} send={send} onWatch={onWatch} onPet={choosePet}
+      <Stage view={view} pet={pet} source={source} send={send} onWatch={onWatch} onAnswered={onAnswered} onPet={choosePet}
         onRestart={() => brain.current?.restart()} onPreview={(v) => dispatch({ kind: 'set', view: v })} />
     );
   }
-  return <Overlay view={view} pet={pet} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} />;
+  return <Overlay view={view} pet={pet} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} />;
 }

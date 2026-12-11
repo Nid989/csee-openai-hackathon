@@ -1,24 +1,35 @@
-// Pet <-> brain messages over ws://127.0.0.1:8787/pet (JSON, one object per frame).
-// Subset of the WebSocket contract in PLAN_Reconciled_V1.md §5, only what the notch pet shows.
+// Pet <-> brain messages over ws://127.0.0.1:8787/pet?token=<per-launch token> (JSON, one object per frame).
+// Mirrors the WebSocket contract in PLAN_Reconciled_V2.md §5; T0008 owns the Pydantic source of truth.
 // Targets are screen fractions (0..1) so a fake brain works on any display.
 
 export type Mood = 'idle' | 'attentive' | 'working' | 'asking' | 'done' | 'sulk';
 export type PetKind = 'felix' | 'marble-cat';
-export type Phase = 'off' | 'watching' | 'offer' | 'working' | 'ask' | 'done' | 'muted';
+// A parked question or a proposed rule rides on top of working/paused (the run keeps going), see View in lib/state.ts.
+export type Phase = 'off' | 'watching' | 'offer' | 'preflight' | 'working' | 'paused' | 'done' | 'muted';
 export interface Target { fx: number; fy: number }
+
+export interface Draft { rowId: string; name: string; text: string }
+export interface Flag { rowId: string; issue: string }
+export interface Option { id: string; label: string; evidence: string[] }
 
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
-  | { type: 'pet:suggest'; suggestionId: string; traceId?: string | null; steps: string[]; remaining: number }
-  | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target }
-  | { type: 'run:question'; runId: string; questionId: string; remaining: number }
-  | { type: 'run:done'; runId: string; verified: number; failed: number; skipped: number }
-  | { type: 'run:stopped'; runId: string }
+  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'> }
+  | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
+  | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string }
+  | { type: 'run:question'; runId: string; questionId: string; rowId: string; prompt: string; options: Option[] }
+  | { type: 'run:paused'; runId: string; reason: 'esc' | 'stop' | 'takeover' | 'scope' }
+  | { type: 'run:done'; runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean }
+  | { type: 'skill:rule-proposed'; runId: string; ruleId: string; text: string }
   | { type: 'pet:muted'; untilMs: number };
 
 export type PetMsg =
   | { type: 'watch:toggle'; watching: boolean }
   | { type: 'pet:shown'; suggestionId: string; traceId?: string | null }
-  | { type: 'pet:choice'; suggestionId: string; traceId?: string | null; choice: 'take_over' | 'not_now' }
-  | { type: 'run:answer'; runId: string; questionId: string; approve: boolean }
-  | { type: 'run:cancel'; runId: string };
+  | { type: 'pet:choice'; suggestionId: string; traceId?: string | null; choice: 'accept' | 'not_now' | 'never'; editedText?: string }
+  | { type: 'run:approve'; runId: string; draftVersion: number; drafts: Draft[]; skippedIds: string[] }
+  | { type: 'run:answer'; runId: string; questionId: string; pick: string; scope: 'this_row' | 'remember' }
+  | { type: 'run:resume'; runId: string }
+  | { type: 'run:cancel'; runId: string }
+  | { type: 'skill:rule-decision'; runId: string; ruleId: string; decision: 'save' | 'once' }
+  | { type: 'skills:decision'; runId: string; decision: 'save' | 'once' };

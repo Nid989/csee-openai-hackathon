@@ -43,11 +43,12 @@ function createFakeTimers(initialNow = 1_000_000) {
   return { setTimeout, clearTimeout, now, advance, pendingCount: () => pending.size };
 }
 
-function setup(initialNow = 1_000_000) {
+function setup(initialNow = 1_000_000, scenario = SCENARIO) {
   const timers = createFakeTimers(initialNow);
   /** @type {any[]} */
   const sent = [];
   const engine = createEngine({
+    scenario,
     send: (msg) => sent.push(msg),
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
@@ -55,6 +56,8 @@ function setup(initialNow = 1_000_000) {
   });
   return { engine, sent, timers };
 }
+
+const LEAD_MS = SCENARIO.lead.reduce((sum, step) => sum + step.ms, 0);
 
 describe('createEngine', () => {
   it('starts watching, offers after offerAfterMs, and handles watch:toggle', () => {
@@ -68,13 +71,21 @@ describe('createEngine', () => {
 
     timers.advance(1);
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
-    assert.equal(typeof sent[0].suggestionId, 'string');
-    assert.equal(sent[0].traceId, null);
-    assert.deepEqual(sent[0].steps, SCENARIO.steps);
-    assert.equal(sent[0].remaining, SCENARIO.total);
+    const suggest = sent.shift();
+    assert.equal(suggest.type, 'pet:suggest');
+    assert.equal(typeof suggest.suggestionId, 'string');
+    assert.deepEqual(suggest, {
+      type: 'pet:suggest',
+      suggestionId: suggest.suggestionId,
+      origin: 'discovery',
+      skillId: null,
+      sopReady: true,
+      message: SCENARIO.message,
+      eligibleCount: SCENARIO.drafts.length,
+      traceId: null,
+      choices: ['accept', 'not_now', 'never'],
+    });
 
-    sent.length = 0;
     engine.receive({ type: 'watch:toggle', watching: false });
     assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: false }]);
     assert.equal(timers.pendingCount(), 0);
@@ -89,184 +100,7 @@ describe('createEngine', () => {
     assert.equal(sent[0].type, 'pet:suggest');
   });
 
-  it('walks take_over -> firstLead -> question -> approve -> done -> watching -> re-offer', () => {
-    const { engine, sent, timers } = setup();
-    engine.start();
-    timers.advance(SCENARIO.offerAfterMs);
-
-    const suggest = sent.find((m) => m.type === 'pet:suggest');
-    sent.length = 0;
-
-    engine.receive({ type: 'pet:shown', suggestionId: suggest.suggestionId, traceId: null });
-    assert.equal(sent.length, 0);
-
-    engine.receive({
-      type: 'pet:choice',
-      suggestionId: suggest.suggestionId,
-      traceId: null,
-      choice: 'take_over',
-    });
-
-    const leadMs = SCENARIO.firstLead.reduce((sum, item) => sum + item.ms, 0);
-    timers.advance(leadMs);
-
-    const progressMsgs = sent.filter((m) => m.type === 'run:progress');
-    assert.equal(progressMsgs.length, SCENARIO.firstLead.length);
-    const runId = progressMsgs[0].runId;
-    assert.equal(typeof runId, 'string');
-
-    SCENARIO.firstLead.forEach((entry, i) => {
-      assert.deepEqual(progressMsgs[i], {
-        type: 'run:progress',
-        runId,
-        done: 1,
-        total: SCENARIO.total,
-        label: entry.label,
-        target: entry.target,
-      });
-    });
-
-    const question = sent.find((m) => m.type === 'run:question');
-    assert.ok(question);
-    assert.equal(question.runId, runId);
-    assert.equal(typeof question.questionId, 'string');
-    assert.equal(question.remaining, SCENARIO.total - 1);
-
-    sent.length = 0;
-    engine.receive({
-      type: 'run:answer',
-      runId,
-      questionId: question.questionId,
-      approve: true,
-    });
-
-    const remainingCount = SCENARIO.total - 1;
-    timers.advance(remainingCount * SCENARIO.restEveryMs);
-
-    assert.equal(sent.length, remainingCount);
-    const target0 = SCENARIO.firstLead[0].target;
-    const target1 = SCENARIO.firstLead[1].target;
-    for (let i = 0; i < remainingCount; i += 1) {
-      assert.deepEqual(sent[i], {
-        type: 'run:progress',
-        runId,
-        done: i + 2,
-        total: SCENARIO.total,
-        label: 'Sending',
-        target: i % 2 === 0 ? target0 : target1,
-      });
-    }
-
-    sent.length = 0;
-    timers.advance(SCENARIO.restEveryMs);
-    assert.deepEqual(sent.splice(0), [
-      {
-        type: 'run:done',
-        runId,
-        verified: SCENARIO.total,
-        failed: 0,
-        skipped: 0,
-      },
-    ]);
-
-    timers.advance(3999);
-    assert.equal(sent.length, 0);
-
-    timers.advance(1);
-    assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
-
-    timers.advance(SCENARIO.offerAfterMs - 1);
-    assert.equal(sent.length, 0);
-
-    timers.advance(1);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
-    assert.notEqual(sent[0].suggestionId, suggest.suggestionId);
-  });
-
-  it('stops and re-watches when question is denied (approve: false)', () => {
-    const { engine, sent, timers } = setup();
-    engine.start();
-    timers.advance(SCENARIO.offerAfterMs);
-
-    const suggest = sent.find((m) => m.type === 'pet:suggest');
-    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'take_over' });
-    timers.advance(SCENARIO.firstLead.reduce((sum, item) => sum + item.ms, 0));
-
-    const question = sent.find((m) => m.type === 'run:question');
-    sent.length = 0;
-
-    engine.receive({
-      type: 'run:answer',
-      runId: question.runId,
-      questionId: question.questionId,
-      approve: false,
-    });
-
-    assert.deepEqual(sent.splice(0), [
-      { type: 'run:stopped', runId: question.runId },
-      { type: 'watch:state', watching: true },
-    ]);
-
-    timers.advance(SCENARIO.offerAfterMs);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
-  });
-
-  it('cancels mid-run during firstLead and during rest progress', () => {
-    const { engine, sent, timers } = setup();
-    engine.start();
-    timers.advance(SCENARIO.offerAfterMs);
-
-    // Cancel during firstLead
-    const suggest1 = sent.find((m) => m.type === 'pet:suggest');
-    sent.length = 0;
-    engine.receive({ type: 'pet:choice', suggestionId: suggest1.suggestionId, choice: 'take_over' });
-    timers.advance(SCENARIO.firstLead[0].ms);
-    const runId1 = sent[0].runId;
-    sent.length = 0;
-
-    engine.receive({ type: 'run:cancel', runId: runId1 });
-    assert.deepEqual(sent.splice(0), [
-      { type: 'run:stopped', runId: runId1 },
-      { type: 'watch:state', watching: true },
-    ]);
-
-    // Ensure old run's remaining firstLead/question timers were cancelled
-    timers.advance(SCENARIO.offerAfterMs);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
-
-    // Cancel during rest progress
-    const suggest2 = sent[0];
-    sent.length = 0;
-    engine.receive({ type: 'pet:choice', suggestionId: suggest2.suggestionId, choice: 'take_over' });
-    timers.advance(SCENARIO.firstLead.reduce((sum, item) => sum + item.ms, 0));
-    const question2 = sent.find((m) => m.type === 'run:question');
-    sent.length = 0;
-
-    engine.receive({
-      type: 'run:answer',
-      runId: question2.runId,
-      questionId: question2.questionId,
-      approve: true,
-    });
-    timers.advance(SCENARIO.restEveryMs * 3);
-    assert.equal(sent.length, 3);
-    sent.length = 0;
-
-    engine.receive({ type: 'run:cancel', runId: question2.runId });
-    assert.deepEqual(sent.splice(0), [
-      { type: 'run:stopped', runId: question2.runId },
-      { type: 'watch:state', watching: true },
-    ]);
-
-    timers.advance(SCENARIO.offerAfterMs);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
-  });
-
-  it('mutes on not_now, then resumes watching after muteMs and re-offers', () => {
+  it('mutes on not_now, then restarts after muteMs', () => {
     const startNow = 50_000;
     const { engine, sent, timers } = setup(startNow);
     engine.start();
@@ -297,53 +131,556 @@ describe('createEngine', () => {
     timers.advance(1);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].type, 'pet:suggest');
+    assert.notEqual(sent[0].suggestionId, suggest.suggestionId);
   });
 
-  it('ignores stale suggestionId, runId, and questionId messages and stops cleanly', () => {
+  it('stops offering permanently on this engine after never', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    sent.length = 0;
+
+    engine.receive({
+      type: 'pet:choice',
+      suggestionId: suggest.suggestionId,
+      choice: 'never',
+    });
+
+    assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
+    assert.equal(timers.pendingCount(), 0);
+
+    timers.advance(SCENARIO.muteMs * 2);
+    assert.equal(sent.length, 0);
+
+    engine.receive({ type: 'watch:toggle', watching: false });
+    engine.receive({ type: 'watch:toggle', watching: true });
+    assert.deepEqual(sent.splice(0), [
+      { type: 'watch:state', watching: false },
+      { type: 'watch:state', watching: true },
+    ]);
+
+    timers.advance(SCENARIO.offerAfterMs * 2);
+    assert.equal(sent.length, 0);
+  });
+
+  it('walks accept -> preflight -> approve -> park r4 -> remember/save rule -> r6 note -> done -> skills:decision restart', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    sent.length = 0;
+
+    engine.receive({ type: 'pet:shown', suggestionId: suggest.suggestionId, traceId: null });
+    assert.equal(sent.length, 0);
+
+    engine.receive({
+      type: 'pet:choice',
+      suggestionId: suggest.suggestionId,
+      traceId: null,
+      choice: 'accept',
+    });
+
+    assert.equal(sent.length, 1);
+    const preflight = sent.shift();
+    assert.equal(preflight.type, 'run:preflight');
+    assert.equal(typeof preflight.runId, 'string');
+    assert.equal(preflight.draftVersion, 1);
+    assert.deepEqual(preflight.drafts, SCENARIO.drafts);
+    assert.deepEqual(preflight.flagged, SCENARIO.flagged);
+
+    const runId = preflight.runId;
+    const total = SCENARIO.drafts.length - 1; // skip r9
+
+    engine.receive({
+      type: 'run:approve',
+      runId,
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: ['r9'],
+    });
+
+    // Lead 1: r3 Mia Schulz
+    timers.advance(LEAD_MS);
+    const r3Msgs = sent.filter((m) => m.type === 'run:progress');
+    assert.equal(r3Msgs.length, SCENARIO.lead.length);
+    SCENARIO.lead.forEach((step, idx) => {
+      assert.deepEqual(r3Msgs[idx], {
+        type: 'run:progress',
+        runId,
+        done: 0,
+        total,
+        label: `${step.label} · Mia Schulz`,
+        target: step.target,
+        parked: 0,
+      });
+    });
+
+    // r4 Jan Weber is immediately parked; r5 Tom Becker starts
+    const question = sent.find((m) => m.type === 'run:question');
+    assert.deepEqual(question, {
+      type: 'run:question',
+      runId,
+      questionId: question.questionId,
+      rowId: 'r4',
+      prompt: SCENARIO.park.prompt,
+      options: SCENARIO.park.options,
+    });
+    sent.length = 0;
+
+    // Advance first step of r5 while r4 is still parked
+    timers.advance(SCENARIO.lead[0].ms);
+    assert.deepEqual(sent.splice(0), [
+      {
+        type: 'run:progress',
+        runId,
+        done: 1,
+        total,
+        label: `${SCENARIO.lead[0].label} · Tom Becker`,
+        target: SCENARIO.lead[0].target,
+        parked: 1,
+      },
+    ]);
+
+    // Answer r4 with scope 'remember'
+    engine.receive({
+      type: 'run:answer',
+      runId,
+      questionId: question.questionId,
+      pick: 'p1',
+      scope: 'remember',
+    });
+
+    assert.equal(sent.length, 1);
+    const ruleProposed = sent.shift();
+    assert.deepEqual(ruleProposed, {
+      type: 'skill:rule-proposed',
+      runId,
+      ruleId: ruleProposed.ruleId,
+      text: SCENARIO.park.rule,
+    });
+
+    engine.receive({
+      type: 'skill:rule-decision',
+      runId,
+      ruleId: ruleProposed.ruleId,
+      decision: 'save',
+    });
+
+    // Finish r5 (remaining 2 steps) with parked=0
+    timers.advance(SCENARIO.lead[1].ms + SCENARIO.lead[2].ms);
+    assert.deepEqual(sent.splice(0), [
+      {
+        type: 'run:progress',
+        runId,
+        done: 1,
+        total,
+        label: `${SCENARIO.lead[1].label} · Tom Becker`,
+        target: SCENARIO.lead[1].target,
+        parked: 0,
+      },
+      {
+        type: 'run:progress',
+        runId,
+        done: 1,
+        total,
+        label: `${SCENARIO.lead[2].label} · Tom Becker`,
+        target: SCENARIO.lead[2].target,
+        parked: 0,
+      },
+    ]);
+
+    // Next lead must be the parked lead r4 Jan Weber
+    timers.advance(LEAD_MS);
+    const r4Msgs = sent.splice(0);
+    assert.equal(r4Msgs.length, SCENARIO.lead.length);
+    assert.ok(r4Msgs.every((m) => m.done === 2 && m.parked === 0 && m.label.endsWith('Jan Weber')));
+    assert.ok(r4Msgs.every((m) => m.note === undefined));
+
+    // Next lead is r6 Lena Fischer (park.autoRowId), which carries note: 'used your rule'
+    timers.advance(LEAD_MS);
+    const r6Msgs = sent.splice(0);
+    assert.equal(r6Msgs.length, SCENARIO.lead.length);
+    SCENARIO.lead.forEach((step, idx) => {
+      assert.deepEqual(r6Msgs[idx], {
+        type: 'run:progress',
+        runId,
+        done: 3,
+        total,
+        label: `${step.label} · Lena Fischer`,
+        target: step.target,
+        parked: 0,
+        note: 'used your rule',
+      });
+    });
+
+    // Finish r7, r8, r10 (3 remaining leads)
+    timers.advance(LEAD_MS * 3);
+    const doneMsg = sent.pop();
+    assert.equal(sent.length, SCENARIO.lead.length * 3);
+    assert.ok(sent.every((m) => m.note === undefined));
+    assert.deepEqual(doneMsg, {
+      type: 'run:done',
+      runId,
+      verified: 7,
+      failed: 0,
+      skipped: 1,
+      handedBack: 0,
+      canSave: true,
+    });
+    sent.length = 0;
+
+    // skills:decision restarts immediately and cancels doneHoldMs timer
+    engine.receive({ type: 'skills:decision', runId, decision: 'save' });
+    assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
+
+    timers.advance(SCENARIO.doneHoldMs);
+    // Only the new offer after offerAfterMs should have fired (doneHoldMs did not double-restart)
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].type, 'pet:suggest');
+  });
+
+  it('omits note when rule is not saved (this_row or once) and restarts after doneHoldMs', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'accept' });
+    const preflight = sent.find((m) => m.type === 'run:preflight');
+    sent.length = 0;
+
+    engine.receive({
+      type: 'run:approve',
+      runId: preflight.runId,
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: ['r9'],
+    });
+
+    timers.advance(LEAD_MS);
+    const question = sent.find((m) => m.type === 'run:question');
+    sent.length = 0;
+
+    // Answer with scope 'remember' but choose 'once' on the rule
+    engine.receive({
+      type: 'run:answer',
+      runId: preflight.runId,
+      questionId: question.questionId,
+      pick: 'p1',
+      scope: 'remember',
+    });
+    const ruleMsg = sent.find((m) => m.type === 'skill:rule-proposed');
+    assert.ok(ruleMsg);
+    engine.receive({
+      type: 'skill:rule-decision',
+      runId: preflight.runId,
+      ruleId: ruleMsg.ruleId,
+      decision: 'once',
+    });
+    sent.length = 0;
+
+    // Run r5, r4, r6, r7, r8, r10
+    timers.advance(LEAD_MS * 6);
+    const lenaMsgs = sent.filter((m) => m.type === 'run:progress' && m.label.endsWith('Lena Fischer'));
+    assert.equal(lenaMsgs.length, SCENARIO.lead.length);
+    assert.ok(lenaMsgs.every((m) => !('note' in m)));
+
+    const done = sent.find((m) => m.type === 'run:done');
+    assert.equal(done.verified, 7);
+    sent.length = 0;
+
+    timers.advance(SCENARIO.doneHoldMs - 1);
+    assert.equal(sent.length, 0);
+
+    timers.advance(1);
+    assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
+  });
+
+  it('counts an unanswered parked question as handedBack at the end of the run', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'accept' });
+    const preflight = sent.find((m) => m.type === 'run:preflight');
+    sent.length = 0;
+
+    engine.receive({
+      type: 'run:approve',
+      runId: preflight.runId,
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: ['r9'],
+    });
+
+    // Run all 6 non-parked leads without answering r4
+    timers.advance(LEAD_MS * 6);
+
+    const progress = sent.filter((m) => m.type === 'run:progress');
+    assert.equal(progress.length, SCENARIO.lead.length * 6);
+    const afterQuestion = progress.slice(SCENARIO.lead.length);
+    assert.ok(afterQuestion.every((m) => m.parked === 1));
+
+    const done = sent.find((m) => m.type === 'run:done');
+    assert.deepEqual(done, {
+      type: 'run:done',
+      runId: preflight.runId,
+      verified: 6,
+      failed: 0,
+      skipped: 1,
+      handedBack: 1,
+      canSave: true,
+    });
+  });
+
+  it('pauses on run:cancel, resumes on run:resume, and cancels on second run:cancel', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'accept' });
+    const preflight = sent.find((m) => m.type === 'run:preflight');
+    const runId = preflight.runId;
+    sent.length = 0;
+
+    engine.receive({
+      type: 'run:approve',
+      runId,
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: ['r9'],
+    });
+
+    // Finish r3 (verified=1), park r4, run first step of r5
+    timers.advance(LEAD_MS + SCENARIO.lead[0].ms);
+    sent.length = 0;
+
+    // Pause while running r5
+    engine.receive({ type: 'run:cancel', runId });
+    assert.deepEqual(sent.splice(0), [{ type: 'run:paused', runId, reason: 'stop' }]);
+
+    // Timers must be halted while paused
+    timers.advance(LEAD_MS * 5);
+    assert.equal(sent.length, 0);
+
+    // Resume from step 1 of r5
+    engine.receive({ type: 'run:resume', runId });
+    timers.advance(SCENARIO.lead[1].ms);
+    assert.deepEqual(sent.splice(0), [
+      {
+        type: 'run:progress',
+        runId,
+        done: 1,
+        total: 7,
+        label: `${SCENARIO.lead[1].label} · Tom Becker`,
+        target: SCENARIO.lead[1].target,
+        parked: 1,
+      },
+    ]);
+
+    // Finish r5 (verified=2), start r6 step 0
+    timers.advance(SCENARIO.lead[2].ms + SCENARIO.lead[0].ms);
+    assert.equal(sent.length, 2);
+    sent.length = 0;
+
+    // Pause again during r6, then cancel while paused
+    engine.receive({ type: 'run:cancel', runId });
+    assert.deepEqual(sent.splice(0), [{ type: 'run:paused', runId, reason: 'stop' }]);
+
+    engine.receive({ type: 'run:cancel', runId });
+    // Verified: r3, r5 (2). HandedBack: r4 (1). Remaining: r6, r7, r8, r10 (4). Initial skipped: r9 (1).
+    assert.deepEqual(sent.splice(0), [
+      {
+        type: 'run:done',
+        runId,
+        verified: 2,
+        failed: 0,
+        skipped: 5,
+        handedBack: 1,
+        canSave: true,
+      },
+    ]);
+  });
+
+  it('sets canSave false when cancelled before any lead is verified', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'accept' });
+    const preflight = sent.find((m) => m.type === 'run:preflight');
+    const runId = preflight.runId;
+    sent.length = 0;
+
+    engine.receive({
+      type: 'run:approve',
+      runId,
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: [],
+    });
+
+    timers.advance(SCENARIO.lead[0].ms);
+    sent.length = 0;
+
+    engine.receive({ type: 'run:cancel', runId });
+    engine.receive({ type: 'run:cancel', runId });
+
+    assert.deepEqual(sent.splice(0), [
+      { type: 'run:paused', runId, reason: 'stop' },
+      {
+        type: 'run:done',
+        runId,
+        verified: 0,
+        failed: 0,
+        skipped: SCENARIO.drafts.length,
+        handedBack: 0,
+        canSave: false,
+      },
+    ]);
+  });
+
+  it('handles run:cancel during preflight cleanly', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'accept' });
+    const preflight = sent.find((m) => m.type === 'run:preflight');
+    sent.length = 0;
+
+    engine.receive({ type: 'run:cancel', runId: preflight.runId });
+    assert.deepEqual(sent.splice(0), [
+      {
+        type: 'run:done',
+        runId: preflight.runId,
+        verified: 0,
+        failed: 0,
+        skipped: SCENARIO.drafts.length,
+        handedBack: 0,
+        canSave: false,
+      },
+    ]);
+
+    timers.advance(SCENARIO.doneHoldMs);
+    assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
+  });
+
+  it('ignores stale or mismatched ids everywhere and stops cleanly', () => {
     const { engine, sent, timers } = setup();
     engine.start();
 
     // Before offer exists
-    engine.receive({ type: 'pet:choice', suggestionId: 's-999', choice: 'take_over' });
-    assert.equal(sent.length, 1); // only initial watch:state
+    engine.receive({ type: 'pet:choice', suggestionId: 's-999', choice: 'accept' });
+    assert.equal(sent.length, 1);
 
     timers.advance(SCENARIO.offerAfterMs);
     const suggest = sent.find((m) => m.type === 'pet:suggest');
     sent.length = 0;
 
-    // Wrong suggestionId ignored, real suggestionId still active
-    engine.receive({ type: 'pet:choice', suggestionId: 'wrong-s', choice: 'take_over' });
+    // Wrong suggestionId ignored
+    engine.receive({ type: 'pet:choice', suggestionId: 'wrong-s', choice: 'accept' });
     assert.equal(sent.length, 0);
 
-    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'take_over' });
-    // Duplicate suggestionId ignored
+    // Real accept works, duplicate ignored
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'accept' });
     engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'not_now' });
+    assert.equal(sent.length, 1);
+    const preflight = sent.shift();
 
-    timers.advance(SCENARIO.firstLead.reduce((sum, item) => sum + item.ms, 0));
+    // Mismatched runId or draftVersion in run:approve ignored
+    engine.receive({
+      type: 'run:approve',
+      runId: 'wrong-r',
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: [],
+    });
+    engine.receive({
+      type: 'run:approve',
+      runId: preflight.runId,
+      draftVersion: 2,
+      drafts: preflight.drafts,
+      skippedIds: [],
+    });
+    assert.equal(timers.pendingCount(), 0);
+
+    // Approve with matching runId & draftVersion
+    engine.receive({
+      type: 'run:approve',
+      runId: preflight.runId,
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: ['r9'],
+    });
+    timers.advance(LEAD_MS);
     const question = sent.find((m) => m.type === 'run:question');
     sent.length = 0;
 
-    // Stale runId / questionId ignored
-    engine.receive({ type: 'run:answer', runId: 'wrong-r', questionId: question.questionId, approve: true });
-    engine.receive({ type: 'run:answer', runId: question.runId, questionId: 'wrong-q', approve: true });
+    // Stale/wrong ids for answer, cancel, resume, rule-decision, skills:decision
+    engine.receive({
+      type: 'run:answer',
+      runId: 'wrong-r',
+      questionId: question.questionId,
+      pick: 'p1',
+      scope: 'remember',
+    });
+    engine.receive({
+      type: 'run:answer',
+      runId: preflight.runId,
+      questionId: 'wrong-q',
+      pick: 'p1',
+      scope: 'remember',
+    });
     engine.receive({ type: 'run:cancel', runId: 'wrong-r' });
+    engine.receive({ type: 'run:resume', runId: preflight.runId }); // not paused
+    engine.receive({ type: 'skills:decision', runId: preflight.runId, decision: 'save' }); // not done
     assert.equal(sent.length, 0);
 
-    // Real answer succeeds
-    engine.receive({ type: 'run:answer', runId: question.runId, questionId: question.questionId, approve: false });
-    assert.deepEqual(sent.splice(0), [
-      { type: 'run:stopped', runId: question.runId },
-      { type: 'watch:state', watching: true },
-    ]);
+    // Valid answer with remember
+    engine.receive({
+      type: 'run:answer',
+      runId: preflight.runId,
+      questionId: question.questionId,
+      pick: 'p1',
+      scope: 'remember',
+    });
+    const rule = sent.shift();
+    assert.equal(rule.type, 'skill:rule-proposed');
 
-    // Stale answer/cancel after run stopped ignored
-    engine.receive({ type: 'run:answer', runId: question.runId, questionId: question.questionId, approve: true });
-    engine.receive({ type: 'run:cancel', runId: question.runId });
+    // Duplicate answer ignored, wrong ruleId ignored
+    engine.receive({
+      type: 'run:answer',
+      runId: preflight.runId,
+      questionId: question.questionId,
+      pick: 'p2',
+      scope: 'this_row',
+    });
+    engine.receive({
+      type: 'skill:rule-decision',
+      runId: preflight.runId,
+      ruleId: 'wrong-rule',
+      decision: 'save',
+    });
+    engine.receive({
+      type: 'skill:rule-decision',
+      runId: 'wrong-r',
+      ruleId: rule.ruleId,
+      decision: 'save',
+    });
     assert.equal(sent.length, 0);
 
-    // stop() cancels pending timers
+    // stop() cancels all pending timers cleanly
     engine.stop();
-    timers.advance(SCENARIO.offerAfterMs * 2);
+    assert.equal(timers.pendingCount(), 0);
+    timers.advance(SCENARIO.offerAfterMs * 10);
     assert.equal(sent.length, 0);
   });
 });

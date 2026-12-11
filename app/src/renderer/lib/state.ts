@@ -1,12 +1,16 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Mood, Phase, Target } from '../../shared/protocol';
+import type { BrainMsg, Draft, Flag, Mood, Option, Phase, Target } from '../../shared/protocol';
 
 export interface View {
   phase: Phase;
-  suggestion?: { id: string; traceId?: string | null; steps: string[]; remaining: number };
-  run?: { id: string; done: number; total: number; label: string; target?: Target };
-  question?: { id: string; remaining: number };
-  result?: { verified: number; failed: number; skipped: number };
+  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number };
+  preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
+  run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string };
+  /** Names whose Send step ran, for the stage's mock sheet. */
+  sent?: string[];
+  question?: { id: string; rowId: string; prompt: string; options: Option[] };
+  rule?: { id: string; text: string };
+  result?: { runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean; saved?: boolean };
 }
 
 export const initialView: View = { phase: 'off' };
@@ -16,15 +20,26 @@ export function reduce(view: View, msg: BrainMsg): View {
     case 'watch:state':
       return { phase: msg.watching ? 'watching' : 'off' };
     case 'pet:suggest':
-      return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, steps: msg.steps, remaining: msg.remaining } };
-    case 'run:progress':
-      return { ...view, phase: 'working', question: undefined, run: { id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target } };
+      return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount } };
+    case 'run:preflight':
+      return { phase: 'preflight', preflight: { runId: msg.runId, draftVersion: msg.draftVersion, drafts: msg.drafts, flagged: msg.flagged } };
+    case 'run:progress': {
+      const name = msg.label.split(' · ')[1];
+      const sent = view.sent ?? [];
+      return {
+        ...view, phase: 'working',
+        run: { id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note },
+        sent: msg.label.startsWith('Send') && name && !sent.includes(name) ? [...sent, name] : sent,
+      };
+    }
     case 'run:question':
-      return { ...view, phase: 'ask', question: { id: msg.questionId, remaining: msg.remaining }, run: view.run && { ...view.run, id: msg.runId } };
+      return { ...view, question: { id: msg.questionId, rowId: msg.rowId, prompt: msg.prompt, options: msg.options } };
+    case 'skill:rule-proposed':
+      return { ...view, rule: { id: msg.ruleId, text: msg.text } };
+    case 'run:paused':
+      return { ...view, phase: 'paused' };
     case 'run:done':
-      return { ...view, phase: 'done', question: undefined, result: { verified: msg.verified, failed: msg.failed, skipped: msg.skipped } };
-    case 'run:stopped':
-      return { phase: 'watching' };
+      return { ...view, phase: 'done', question: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave } };
     case 'pet:muted':
       return { phase: 'muted' };
     default:
@@ -32,11 +47,19 @@ export function reduce(view: View, msg: BrainMsg): View {
   }
 }
 
-export function moodOf(phase: Phase): Mood {
-  switch (phase) {
-    case 'offer': return 'attentive';
+/** Local answers the brain does not echo: clear the card right away. */
+export function answered(view: View, what: 'question' | 'rule' | 'save'): View {
+  if (what === 'question') return { ...view, question: undefined };
+  if (what === 'rule') return { ...view, rule: undefined };
+  return view.result ? { ...view, result: { ...view.result, canSave: false } } : view;
+}
+
+export function moodOf(view: View): Mood {
+  if (view.question || view.rule) return 'asking';
+  switch (view.phase) {
+    case 'offer': case 'preflight': return 'attentive';
     case 'working': return 'working';
-    case 'ask': return 'asking';
+    case 'paused': return 'asking';
     case 'done': return 'done';
     case 'muted': return 'sulk';
     default: return 'idle';

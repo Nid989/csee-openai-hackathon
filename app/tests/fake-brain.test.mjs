@@ -39,14 +39,14 @@ function startFakeBrainProcess() {
 }
 
 describe('fake-brain CLI', () => {
-  it('runs on a random port with --fast and walks offer -> take_over -> question', async () => {
+  it('runs on a random port with --fast, accepts ?token=, and walks full new protocol flow', async () => {
     const { child, ready } = startFakeBrainProcess();
     /** @type {WebSocket | null} */
     let ws = null;
 
     try {
       const { port } = await ready;
-      ws = new WebSocket(`ws://127.0.0.1:${port}/pet`);
+      ws = new WebSocket(`ws://127.0.0.1:${port}/pet?token=test-launch-token`);
 
       /** @type {any[]} */
       const received = [];
@@ -94,25 +94,97 @@ describe('fake-brain CLI', () => {
       assert.equal(watchMsg.watching, true);
 
       const suggest = await waitFor((m) => m.type === 'pet:suggest');
-      assert.equal(suggest.remaining, 24);
+      assert.equal(suggest.origin, 'discovery');
+      assert.equal(suggest.eligibleCount, 8);
+      assert.deepEqual(suggest.choices, ['accept', 'not_now', 'never']);
 
       ws.send(
         JSON.stringify({
           type: 'pet:choice',
           suggestionId: suggest.suggestionId,
           traceId: null,
-          choice: 'take_over',
+          choice: 'accept',
         }),
       );
 
-      const question = await waitFor((m) => m.type === 'run:question');
-      assert.equal(question.remaining, 23);
+      const preflight = await waitFor((m) => m.type === 'run:preflight');
+      assert.equal(preflight.draftVersion, 1);
+      assert.equal(preflight.drafts.length, 8);
+      assert.equal(preflight.flagged.length, 1);
 
-      const progress = received.filter((m) => m.type === 'run:progress' && m.runId === question.runId);
-      assert.equal(progress.length, 3);
-      assert.deepEqual(
-        progress.map((p) => p.label),
-        ['Copying name', 'Pasting message', 'Ready to send'],
+      ws.send(
+        JSON.stringify({
+          type: 'run:approve',
+          runId: preflight.runId,
+          draftVersion: preflight.draftVersion,
+          drafts: preflight.drafts,
+          skippedIds: ['r9'],
+        }),
+      );
+
+      const question = await waitFor((m) => m.type === 'run:question' && m.runId === preflight.runId);
+      assert.equal(question.rowId, 'r4');
+
+      // Wait for at least one progress message while parked=1, then answer with remember
+      const parkedProgress = await waitFor(
+        (m) => m.type === 'run:progress' && m.runId === preflight.runId && m.parked === 1,
+      );
+      assert.equal(parkedProgress.done, 1);
+
+      ws.send(
+        JSON.stringify({
+          type: 'run:answer',
+          runId: preflight.runId,
+          questionId: question.questionId,
+          pick: 'p1',
+          scope: 'remember',
+        }),
+      );
+
+      const ruleProposed = await waitFor(
+        (m) => m.type === 'skill:rule-proposed' && m.runId === preflight.runId,
+      );
+
+      ws.send(
+        JSON.stringify({
+          type: 'skill:rule-decision',
+          runId: preflight.runId,
+          ruleId: ruleProposed.ruleId,
+          decision: 'save',
+        }),
+      );
+
+      const done = await waitFor((m) => m.type === 'run:done' && m.runId === preflight.runId);
+      assert.deepEqual(done, {
+        type: 'run:done',
+        runId: preflight.runId,
+        verified: 7,
+        failed: 0,
+        skipped: 1,
+        handedBack: 0,
+        canSave: true,
+      });
+
+      const lenaMsgs = received.filter(
+        (m) =>
+          m.type === 'run:progress' &&
+          m.runId === preflight.runId &&
+          m.label.endsWith('Lena Fischer'),
+      );
+      assert.equal(lenaMsgs.length, 3);
+      assert.ok(lenaMsgs.every((m) => m.note === 'used your rule'));
+
+      const watchCountBefore = received.filter((m) => m.type === 'watch:state').length;
+      ws.send(
+        JSON.stringify({
+          type: 'skills:decision',
+          runId: preflight.runId,
+          decision: 'save',
+        }),
+      );
+
+      await waitFor(
+        () => received.filter((m) => m.type === 'watch:state').length > watchCountBefore,
       );
     } finally {
       if (ws && ws.readyState === ws.OPEN) {

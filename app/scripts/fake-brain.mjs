@@ -60,13 +60,12 @@ function scaleScenario(base, factor) {
   return {
     ...base,
     offerAfterMs: scale(base.offerAfterMs),
-    firstLead: base.firstLead.map((entry) => ({
+    lead: base.lead.map((entry) => ({
       ...entry,
       ms: scale(entry.ms),
     })),
-    restEveryMs: scale(base.restEveryMs),
+    doneHoldMs: scale(base.doneHoldMs),
     muteMs: scale(base.muteMs),
-    doneHoldMs: scale(4000),
   };
 }
 
@@ -78,7 +77,8 @@ let connSeq = 0;
 
 wss.on('connection', (ws, req) => {
   const connId = ++connSeq;
-  console.log(`[#${connId}] connected ${req.url ?? PATH}`);
+  const pathname = (req.url ?? PATH).split('?')[0] || PATH;
+  console.log(`[#${connId}] connected ${pathname}`);
 
   const engine = createEngine({
     scenario,

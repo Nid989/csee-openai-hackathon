@@ -3,11 +3,12 @@ import { SCENARIO } from './scenario.js';
 /**
  * @typedef {import('./protocol.ts').BrainMsg} BrainMsg
  * @typedef {import('./protocol.ts').PetMsg} PetMsg
- * @typedef {import('./protocol.ts').Target} Target
- * @typedef {typeof SCENARIO & { doneHoldMs?: number }} Scenario
+ * @typedef {import('./protocol.ts').Draft} Draft
+ * @typedef {typeof SCENARIO} Scenario
+ * @typedef {'off' | 'watching' | 'offer' | 'muted' | 'preflight' | 'running' | 'paused' | 'done'} EnginePhase
  */
 
-const DONE_HOLD_MS = 4000;
+const DEFAULT_DONE_HOLD_MS = 6000;
 
 /**
  * Create a pure, dependency-free scenario engine driving the pet protocol.
@@ -30,12 +31,35 @@ export function createEngine({
   /** @type {Set<unknown>} */
   const timers = new Set();
   let seq = 0;
+  let neverSuppressed = false;
+
+  /** @type {EnginePhase} */
+  let phase = 'off';
   /** @type {string | null} */
   let activeSuggestionId = null;
   /** @type {string | null} */
   let activeRunId = null;
   /** @type {string | null} */
+  let doneRunId = null;
+  let activeDraftVersion = 1;
+  let preflightDraftCount = 0;
+
+  let approvedTotal = 0;
+  let initialSkippedCount = 0;
+  let verifiedCount = 0;
+  /** @type {Draft[]} */
+  let queue = [];
+  /** @type {Draft | null} */
+  let currentLead = null;
+  let currentStepIndex = 0;
+  /** @type {Draft | null} */
+  let parkedLead = null;
+  let hasParked = false;
+  /** @type {string | null} */
   let activeQuestionId = null;
+  /** @type {string | null} */
+  let activeRuleId = null;
+  let ruleSaved = false;
 
   /** @param {string} prefix */
   const nextId = (prefix) => `${prefix}-${++seq}`;
@@ -45,11 +69,29 @@ export function createEngine({
     timers.clear();
   };
 
+  const resetRunState = () => {
+    activeRunId = null;
+    doneRunId = null;
+    activeDraftVersion = 1;
+    preflightDraftCount = 0;
+    approvedTotal = 0;
+    initialSkippedCount = 0;
+    verifiedCount = 0;
+    queue = [];
+    currentLead = null;
+    currentStepIndex = 0;
+    parkedLead = null;
+    hasParked = false;
+    activeQuestionId = null;
+    activeRuleId = null;
+    ruleSaved = false;
+  };
+
   const resetState = () => {
     clearTimers();
+    phase = 'off';
     activeSuggestionId = null;
-    activeRunId = null;
-    activeQuestionId = null;
+    resetRunState();
   };
 
   /**
@@ -68,16 +110,25 @@ export function createEngine({
 
   const start = () => {
     resetState();
+    phase = 'watching';
     send({ type: 'watch:state', watching: true });
+    if (neverSuppressed) return;
+
     schedule(() => {
+      if (phase !== 'watching' || neverSuppressed) return;
       const suggestionId = nextId('s');
       activeSuggestionId = suggestionId;
+      phase = 'offer';
       send({
         type: 'pet:suggest',
         suggestionId,
+        origin: 'discovery',
+        skillId: null,
+        sopReady: true,
+        message: scenario.message,
+        eligibleCount: scenario.drafts.length,
         traceId: null,
-        steps: [...scenario.steps],
-        remaining: scenario.total,
+        choices: ['accept', 'not_now', 'never'],
       });
     }, scenario.offerAfterMs);
   };
@@ -86,84 +137,124 @@ export function createEngine({
     resetState();
   };
 
-  /** @param {string} runId */
-  const playFirstLead = (runId) => {
-    const entries = scenario.firstLead;
+  /**
+   * @param {string} runId
+   * @param {{ cancelled?: boolean }} [opts]
+   */
+  const finishRun = (runId, { cancelled = false } = {}) => {
+    clearTimers();
+    const handedBack = activeQuestionId ? 1 : 0;
+    const remaining = cancelled
+      ? phase === 'preflight'
+        ? preflightDraftCount
+        : Math.max(0, approvedTotal - verifiedCount - handedBack)
+      : 0;
+    const skipped = initialSkippedCount + remaining;
+    const verified = verifiedCount;
 
-    /** @param {number} index */
-    const step = (index) => {
-      if (activeRunId !== runId) return;
-      if (index >= entries.length) {
+    resetRunState();
+    phase = 'done';
+    doneRunId = runId;
+
+    send({
+      type: 'run:done',
+      runId,
+      verified,
+      failed: 0,
+      skipped,
+      handedBack,
+      canSave: verified >= 1,
+    });
+
+    const doneHoldMs = scenario.doneHoldMs ?? DEFAULT_DONE_HOLD_MS;
+    schedule(() => {
+      if (phase !== 'done' || doneRunId !== runId) return;
+      start();
+    }, doneHoldMs);
+  };
+
+  /** @param {string} runId */
+  const scheduleCurrentStep = (runId) => {
+    if (phase !== 'running' || activeRunId !== runId || !currentLead) return;
+
+    const steps = scenario.lead;
+    if (currentStepIndex >= steps.length) {
+      verifiedCount += 1;
+      currentLead = null;
+      currentStepIndex = 0;
+      advanceQueue(runId);
+      return;
+    }
+
+    const step = steps[currentStepIndex];
+    schedule(() => {
+      if (phase !== 'running' || activeRunId !== runId || !currentLead) return;
+
+      const lead = currentLead;
+      const isLastStep = currentStepIndex === steps.length - 1;
+      const isAutoRuleLead = Boolean(
+        scenario.park && lead.rowId === scenario.park.autoRowId && ruleSaved,
+      );
+
+      /** @type {BrainMsg} */
+      const progressMsg = {
+        type: 'run:progress',
+        runId,
+        done: verifiedCount,
+        total: approvedTotal,
+        label: `${step.label} · ${lead.name}`,
+        target: step.target,
+        parked: activeQuestionId ? 1 : 0,
+        ...(isAutoRuleLead ? { note: 'used your rule' } : {}),
+      };
+      send(progressMsg);
+
+      if (isLastStep) {
+        verifiedCount += 1;
+        currentLead = null;
+        currentStepIndex = 0;
+        advanceQueue(runId);
+      } else {
+        currentStepIndex += 1;
+        scheduleCurrentStep(runId);
+      }
+    }, step.ms);
+  };
+
+  /** @param {string} runId */
+  const advanceQueue = (runId) => {
+    if (phase !== 'running' || activeRunId !== runId) return;
+
+    while (queue.length > 0) {
+      const nextLead = queue.shift();
+      if (!nextLead) continue;
+
+      if (scenario.park && !hasParked && nextLead.rowId === scenario.park.rowId) {
+        hasParked = true;
+        parkedLead = nextLead;
         const questionId = nextId('q');
         activeQuestionId = questionId;
         send({
           type: 'run:question',
           runId,
           questionId,
-          remaining: Math.max(0, scenario.total - 1),
+          rowId: nextLead.rowId,
+          prompt: scenario.park.prompt,
+          options: scenario.park.options.map((opt) => ({
+            ...opt,
+            evidence: [...opt.evidence],
+          })),
         });
-        return;
+        continue;
       }
-      const entry = entries[index];
-      schedule(() => {
-        if (activeRunId !== runId) return;
-        send({
-          type: 'run:progress',
-          runId,
-          done: 1,
-          total: scenario.total,
-          label: entry.label,
-          target: entry.target,
-        });
-        step(index + 1);
-      }, entry.ms);
-    };
 
-    step(0);
-  };
+      currentLead = nextLead;
+      currentStepIndex = 0;
+      scheduleCurrentStep(runId);
+      return;
+    }
 
-  /** @param {string} runId */
-  const playRest = (runId) => {
-    const total = scenario.total;
-    /** @type {Target[]} */
-    const targets = scenario.firstLead
-      .slice(0, 2)
-      .map((entry) => entry.target)
-      .filter(Boolean);
-    const doneHoldMs = scenario.doneHoldMs ?? DONE_HOLD_MS;
-
-    /** @param {number} done */
-    const step = (done) => {
-      schedule(() => {
-        if (activeRunId !== runId) return;
-        if (done > total) {
-          activeRunId = null;
-          send({
-            type: 'run:done',
-            runId,
-            verified: total,
-            failed: 0,
-            skipped: 0,
-          });
-          schedule(start, doneHoldMs);
-          return;
-        }
-        const target = targets.length
-          ? targets[(done - 2) % targets.length]
-          : undefined;
-        send({
-          type: 'run:progress',
-          runId,
-          done,
-          total,
-          label: 'Sending',
-          ...(target ? { target } : {}),
-        });
-        step(done + 1);
-      }, scenario.restEveryMs);
-    };
-
-    step(2);
+    finishRun(runId);
   };
 
   /** @param {PetMsg} petMsg */
@@ -183,26 +274,84 @@ export function createEngine({
       case 'pet:shown':
         return;
 
-      case 'pet:choice':
-        if (!activeSuggestionId || petMsg.suggestionId !== activeSuggestionId) {
+      case 'pet:choice': {
+        if (
+          phase !== 'offer' ||
+          !activeSuggestionId ||
+          petMsg.suggestionId !== activeSuggestionId
+        ) {
           return;
         }
-        activeSuggestionId = null;
         if (petMsg.choice === 'not_now') {
+          activeSuggestionId = null;
           clearTimers();
+          phase = 'muted';
           send({ type: 'pet:muted', untilMs: now() + scenario.muteMs });
           schedule(start, scenario.muteMs);
-        } else if (petMsg.choice === 'take_over') {
+        } else if (petMsg.choice === 'never') {
+          activeSuggestionId = null;
+          clearTimers();
+          neverSuppressed = true;
+          phase = 'watching';
+          send({ type: 'watch:state', watching: true });
+        } else if (petMsg.choice === 'accept') {
+          activeSuggestionId = null;
           clearTimers();
           const runId = nextId('r');
           activeRunId = runId;
-          activeQuestionId = null;
-          playFirstLead(runId);
+          activeDraftVersion = 1;
+          preflightDraftCount = scenario.drafts.length;
+          phase = 'preflight';
+          send({
+            type: 'run:preflight',
+            runId,
+            draftVersion: activeDraftVersion,
+            drafts: scenario.drafts.map((d) => ({ ...d })),
+            flagged: scenario.flagged.map((f) => ({ ...f })),
+          });
         }
         return;
+      }
 
-      case 'run:answer':
+      case 'run:approve': {
         if (
+          phase !== 'preflight' ||
+          !activeRunId ||
+          petMsg.runId !== activeRunId ||
+          petMsg.draftVersion !== activeDraftVersion
+        ) {
+          return;
+        }
+        const runId = activeRunId;
+        const drafts = Array.isArray(petMsg.drafts) ? petMsg.drafts : [];
+        const skippedSet = new Set(Array.isArray(petMsg.skippedIds) ? petMsg.skippedIds : []);
+        const approved = drafts.filter((d) => !skippedSet.has(d.rowId));
+
+        initialSkippedCount = skippedSet.size;
+        approvedTotal = approved.length;
+        verifiedCount = 0;
+        queue = approved.map((d) => ({ ...d }));
+        currentLead = null;
+        currentStepIndex = 0;
+        parkedLead = null;
+        hasParked = false;
+        activeQuestionId = null;
+        activeRuleId = null;
+        ruleSaved = false;
+
+        if (approvedTotal === 0) {
+          finishRun(runId);
+          return;
+        }
+
+        phase = 'running';
+        advanceQueue(runId);
+        return;
+      }
+
+      case 'run:answer': {
+        if (
+          (phase !== 'running' && phase !== 'paused') ||
           !activeRunId ||
           !activeQuestionId ||
           petMsg.runId !== activeRunId ||
@@ -210,26 +359,64 @@ export function createEngine({
         ) {
           return;
         }
+        const runId = activeRunId;
         activeQuestionId = null;
-        if (petMsg.approve) {
-          playRest(activeRunId);
-        } else {
-          const runId = activeRunId;
-          resetState();
-          send({ type: 'run:stopped', runId });
-          start();
+        if (parkedLead) {
+          queue.unshift(parkedLead);
+          parkedLead = null;
+        }
+        if (petMsg.scope === 'remember' && scenario.park) {
+          const ruleId = nextId('rule');
+          activeRuleId = ruleId;
+          send({
+            type: 'skill:rule-proposed',
+            runId,
+            ruleId,
+            text: scenario.park.rule,
+          });
         }
         return;
+      }
 
-      case 'run:cancel':
+      case 'skill:rule-decision': {
+        if (
+          (phase !== 'running' && phase !== 'paused') ||
+          !activeRunId ||
+          !activeRuleId ||
+          petMsg.runId !== activeRunId ||
+          petMsg.ruleId !== activeRuleId
+        ) {
+          return;
+        }
+        activeRuleId = null;
+        ruleSaved = petMsg.decision === 'save';
+        return;
+      }
+
+      case 'run:cancel': {
         if (!activeRunId || petMsg.runId !== activeRunId) return;
-        {
-          const runId = activeRunId;
-          resetState();
-          send({ type: 'run:stopped', runId });
-          start();
+        if (phase === 'running') {
+          clearTimers();
+          phase = 'paused';
+          send({ type: 'run:paused', runId: activeRunId, reason: 'stop' });
+        } else if (phase === 'paused' || phase === 'preflight') {
+          finishRun(activeRunId, { cancelled: true });
         }
         return;
+      }
+
+      case 'run:resume': {
+        if (phase !== 'paused' || !activeRunId || petMsg.runId !== activeRunId) return;
+        phase = 'running';
+        scheduleCurrentStep(activeRunId);
+        return;
+      }
+
+      case 'skills:decision': {
+        if (phase !== 'done' || !doneRunId || petMsg.runId !== doneRunId) return;
+        start();
+        return;
+      }
     }
   };
 

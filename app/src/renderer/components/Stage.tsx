@@ -9,26 +9,36 @@ import type { Source } from '../lib/brain';
 
 const W = 1440, H = 900, MENU = 34;
 
+// 10 leads (PLAN_Reconciled_V2 §10): the first two were done by hand, the pet does the other 8.
+const BY_HAND = ['Anna Keller', 'David Roth'];
 const LEADS: [string, string, string][] = [
-  ['Lena Hofmann', 'Hofmann Labs', 'Head of Operations'],
-  ['Jonas Weber', 'Kranich GmbH', 'Founder'],
-  ['Priya Natarajan', 'Northfold', 'VP Sales'],
-  ['Tom Becker', 'Isarwerk', 'COO'],
-  ['Sofia Marino', 'Lumetra', 'Growth Lead'],
-  ['Felix Braun', 'Quartzline', 'CTO'],
-  ['Ana Ribeiro', 'Tidepool AI', 'Head of RevOps'],
-  ['Max Schulz', 'Brezel Data', 'CEO'],
+  ['Anna Keller', 'Vela', 'Head of Operations'],
+  ['David Roth', 'Kranich GmbH', 'Founder'],
+  ['Mia Schulz', 'Northwind', 'VP Sales'],
+  ['Jan Weber', 'Kontor AG', 'COO'],
+  ['Tom Becker', 'Brightlane', 'Growth Lead'],
+  ['Lena Fischer', 'Halden', 'CTO'],
+  ['Paul Wagner', 'Orbit Labs', 'Head of RevOps'],
+  ['Sara Klein', 'Fjord', 'CEO'],
+  ['Ben Hoffmann', '', 'Founder'],
+  ['Nora Wolf', 'Lumen', 'COO'],
 ];
 
 interface Props {
   view: View; pet: PetKind; source: Source;
-  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onPet: (p: PetKind) => void;
+  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save') => void; onPet: (p: PetKind) => void;
   onRestart: () => void; onPreview: (v: View) => void;
 }
 
-export function Stage({ view, pet, source, send, onWatch, onPet, onRestart, onPreview }: Props) {
-  const sent = view.phase === 'done' ? LEADS.length : view.run && (view.phase === 'working' || view.phase === 'ask') ? Math.min(view.run.done - 1, LEADS.length) : 0;
-  const composing = view.phase === 'ask' || (view.phase === 'working' && (view.run?.target?.fx ?? 0) > 0.5);
+export function Stage({ view, pet, source, send, onWatch, onAnswered, onPet, onRestart, onPreview }: Props) {
+  const done = new Set([...BY_HAND, ...(view.sent ?? [])]);
+  const current = view.phase === 'working' ? view.run?.label.split(' · ')[1] : undefined;
+  const parkedRow = view.question ? LEADS[Number(view.question.rowId.slice(1)) - 1]?.[0] : undefined;
+  const skipped = new Set((view.preflight?.flagged ?? []).map((f) => LEADS[Number(f.rowId.slice(1)) - 1]?.[0]));
+  if (view.phase === 'done' && view.result?.skipped) skipped.add('Ben Hoffmann');
+  const composing = view.phase === 'working' && (view.run?.target?.fx ?? 0) > 0.5;
+  const who = (current ?? 'Anna Keller').split(' ')[0];
+  const sentList = LEADS.filter(([n]) => done.has(n));
 
   return (
     <div className="stage">
@@ -42,13 +52,12 @@ export function Stage({ view, pet, source, send, onWatch, onPet, onRestart, onPr
           <div className="titlebar"><Lights /><span className="title">leads.xlsx</span><span className="saved">Saved</span></div>
           <div className="grid head"><span /><span>Name</span><span>Company</span><span>Role</span><span>Status</span></div>
           {LEADS.map(([name, company, role], i) => {
-            const isSent = i < sent;
-            const isActive = view.phase === 'working' && i === sent && !composing;
+            const status = done.has(name) ? 'Sent' : name === parkedRow ? 'Asking' : skipped.has(name) ? 'Skipped' : 'New';
             return (
               <div key={name} className="grid">
                 <span className="rownum">{i + 2}</span>
-                <span className={isActive ? 'cell-active' : ''}>{name}</span><span>{company}</span><span className="muted">{role}</span>
-                <span className={isSent ? 'status-sent' : 'status-new'}>{isSent ? 'Sent' : 'New'}</span>
+                <span className={name === current && !composing ? 'cell-active' : ''}>{name}</span><span>{company}</span><span className="muted">{role}</span>
+                <span className={`status-${status.toLowerCase()}`}>{status}</span>
               </div>
             );
           })}
@@ -58,19 +67,19 @@ export function Stage({ view, pet, source, send, onWatch, onPet, onRestart, onPr
           <div className="titlebar"><Lights /><span className="url">network.demo/messages</span></div>
           <div className="msg-body">
             <aside className="threads">
-              {LEADS.slice(0, 6).map(([name], i) => (
-                <div key={name} className={`thread ${i === 0 ? 'thread-on' : ''}`}>
-                  <span className="avatar" style={{ background: ['#7c5cff', '#e0794a', '#2f9e6e', '#3a7bd5', '#c2477a', '#8a6d3b'][i] }}>{name.split(' ').map((w) => w[0]).join('')}</span>
-                  <span className="thread-text"><b>{name}</b><span>{i < sent ? `You: Hi ${name.split(' ')[0]}…` : 'Connected recently'}</span></span>
+              {LEADS.slice(0, 7).map(([name], i) => (
+                <div key={name} className={`thread ${name === (current ?? 'Anna Keller') ? 'thread-on' : ''}`}>
+                  <span className="avatar" style={{ background: ['#7c5cff', '#e0794a', '#2f9e6e', '#3a7bd5', '#c2477a', '#8a6d3b', '#4a8f9e'][i] }}>{name.split(' ').map((w) => w[0]).join('')}</span>
+                  <span className="thread-text"><b>{name}</b><span>{done.has(name) ? `You: Hi ${name.split(' ')[0]}…` : 'Connected recently'}</span></span>
                 </div>
               ))}
             </aside>
             <div className="convo">
-              <div className="convo-head"><b>Lena Hofmann</b><span>Head of Operations at Hofmann Labs</span></div>
+              <div className="convo-head"><b>{current ?? 'Anna Keller'}</b><span>{sentList.length} of {LEADS.length} messaged</span></div>
               <div className="convo-log">
-                {sent > 0 && <p className="bubble">Hi Lena, I saw Hofmann Labs is growing its ops team. Would a 15 minute chat next week make sense?</p>}
+                {!current && <p className="bubble">Hi Anna, great to connect — curious how Vela handles outreach.</p>}
               </div>
-              <div className={`composer ${composing ? 'composer-on' : ''}`}>{composing ? 'Hi Lena, I saw Hofmann Labs is growing its ops team. Would a 15 minute chat next week make sense?' : 'Write a message…'}</div>
+              <div className={`composer ${composing ? 'composer-on' : ''}`}>{composing ? `Hi ${who}, great to connect — curious how your team handles outreach.` : 'Write a message…'}</div>
               <div className="composer-foot"><span className={`send ${composing ? 'send-on' : ''}`}>Send</span></div>
             </div>
           </div>
@@ -82,13 +91,13 @@ export function Stage({ view, pet, source, send, onWatch, onPet, onRestart, onPr
           <Marble size={52} theme={pet} />
         </div>
 
-        <Overlay view={view} pet={pet} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} />
+        <Overlay view={view} pet={pet} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} onAnswered={onAnswered} />
       </div>
 
       <div className="controls">
         <button type="button" className="ctl ctl-primary" onClick={onRestart}>Play demo</button>
         {PREVIEWS.map((p) => (
-          <button key={p.label} type="button" className={`ctl ${p.view.phase === view.phase ? 'ctl-on' : ''}`} onClick={() => onPreview(p.view)}>{p.label}</button>
+          <button key={p.label} type="button" className={`ctl ${p.view === view ? 'ctl-on' : ''}`} onClick={() => onPreview(p.view)}>{p.label}</button>
         ))}
         <span className="ctl-sep" />
         <button type="button" className={`ctl ${pet === 'felix' ? 'ctl-on' : ''}`} onClick={() => onPet('felix')}>Felix</button>
