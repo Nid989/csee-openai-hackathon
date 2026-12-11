@@ -1,0 +1,27 @@
+// Typed access to the preload bridge. Falls back to no-ops so the renderer also runs in a plain browser.
+type Off = () => void;
+export interface PetHost {
+  setHit(hit: boolean): void;
+  setRunActive(active: boolean): void;
+  setPet(pet: string): void;
+  watchChanged(watching: boolean): void;
+  onPet(fn: (pet: string) => void): Off;
+  onWatch(fn: (watching: boolean) => void): Off;
+  onEscape(fn: () => void): Off;
+  onRestart(fn: () => void): Off;
+}
+
+const noop = () => () => {};
+export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
+  setHit() {}, setRunActive() {}, setPet() {}, watchChanged() {},
+  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop,
+};
+
+const params = new URLSearchParams(location.search);
+export const launch = {
+  mode: params.get('mode') === 'stage' ? 'stage' as const : 'overlay' as const,
+  pet: params.get('pet') === 'marble-cat' ? 'marble-cat' as const : 'felix' as const,
+  menuBar: Number(params.get('menuBar')) || 34,
+  useBrain: params.get('brain') !== 'off',
+  preview: params.get('preview'),
+};

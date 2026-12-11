@@ -1,0 +1,103 @@
+/* Pet graphics: Felix (sprite), MarbleCat (svg) and the glossy marble. Pure CSS, no globals. */
+
+/* ---------- Marble (everything scales with font-size = size px) ---------- */
+.pets-marble {
+  position: relative;
+  display: block;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: 0 .32em .5em -.18em rgba(40, 25, 50, .4);
+}
+.pets-marble::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, .38), rgba(255, 255, 255, 0) 42%),
+    radial-gradient(circle at 58% 86%, rgba(255, 238, 232, .55), rgba(255, 238, 232, 0) 46%);
+  box-shadow: inset -.11em -.18em .36em rgba(120, 70, 110, .2);
+}
+
+/* marble-cat: the design's pink marble */
+.pets-marble--cat { background: #f4dadd; }
+.pets-marble--cat .pets-sw {
+  position: absolute;
+  inset: -60%;
+  background:
+    radial-gradient(22% 18% at 38% 40%, rgba(150, 98, 150, .85), rgba(150, 98, 150, 0) 100%),
+    radial-gradient(20% 22% at 58% 44%, rgba(255, 112, 72, .9), rgba(255, 112, 72, 0) 100%),
+    radial-gradient(18% 14% at 46% 60%, rgba(184, 112, 146, .7), rgba(184, 112, 146, 0) 100%),
+    radial-gradient(24% 20% at 66% 62%, rgba(255, 196, 180, .9), rgba(255, 196, 180, 0) 100%),
+    radial-gradient(16% 20% at 30% 58%, rgba(255, 150, 120, .6), rgba(255, 150, 120, 0) 100%);
+}
+.pets-marble--cat[data-spinning] .pets-sw { animation: pets-swirl 5.4s ease-in-out infinite; }
+
+/* felix: milky periwinkle edges, one soft warm red-orange streak down the centre, no swirl, no core */
+.pets-marble--felix {
+  background: radial-gradient(circle at 50% 46%, #f7ecf0 0%, #e4dcf6 38%, #aab4f4 72%, #7f90ec 100%);
+  box-shadow: 0 .32em .5em -.18em rgba(30, 40, 110, .4);
+}
+.pets-marble--felix .pets-sw {
+  position: absolute;
+  inset: -12% 33%;
+  background: linear-gradient(90deg, rgba(255, 110, 64, 0), rgba(255, 104, 58, .88) 50%, rgba(255, 110, 64, 0));
+  filter: blur(.1em);
+}
+.pets-marble--felix::after { box-shadow: inset -.11em -.18em .36em rgba(70, 80, 170, .22); }
+.pets-marble--felix[data-spinning] .pets-sw { animation: pets-sway 4.8s ease-in-out infinite; }
+
+@keyframes pets-swirl {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50% { transform: translate(16%, -4%) rotate(-140deg); }
+}
+@keyframes pets-sway {
+  0%, 100% { transform: translateX(-14%); }
+  50% { transform: translateX(14%); }
+}
+
+/* ---------- Felix ---------- */
+.pets-felix {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: none;
+  pointer-events: none;
+}
+.pets-felix__sprite {
+  flex: none;
+  background-repeat: no-repeat;
+  image-rendering: auto;
+}
+
+/* ---------- MarbleCat (drawn in design px on a 176x80 stage, scaled to `height`) ---------- */
+.pets-cat { position: relative; flex: none; pointer-events: none; transition: filter .4s, opacity .4s; }
+.pets-cat--sulk { filter: saturate(.55) brightness(.82); opacity: .8; }
+.pets-cat__stage { position: absolute; left: 0; top: 0; width: 176px; height: 80px; transform-origin: 0 0; }
+.pets-cat__svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.pets-cat--done .pets-cat__svg { animation: pets-bob 1.8s ease-in-out infinite; }
+.pets-wand { transform-origin: 112px 64px; animation: pets-wand .9s ease-in-out infinite alternate; }
+.pets-roll { position: absolute; left: 142px; top: 44px; width: 30px; height: 36px; }
+.pets-roll--rolling { animation: pets-roll 2.4s ease-in-out infinite; }
+.pets-roll__shadow {
+  position: absolute;
+  left: 4px;
+  top: 26px;
+  width: 30px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(40, 25, 50, .38), rgba(40, 25, 50, 0));
+}
+
+@keyframes pets-roll { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-34px); } }
+@keyframes pets-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes pets-wand { from { transform: rotate(-9deg); } to { transform: rotate(7deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pets-marble .pets-sw,
+  .pets-cat--done .pets-cat__svg,
+  .pets-wand,
+  .pets-roll--rolling { animation: none !important; }
+}

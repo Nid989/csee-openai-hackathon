@@ -1,0 +1,150 @@
+import { WebSocketServer } from 'ws';
+import { createEngine } from '../src/shared/engine.js';
+import { SCENARIO } from '../src/shared/scenario.js';
+
+/**
+ * @typedef {import('../src/shared/protocol.ts').BrainMsg} BrainMsg
+ * @typedef {import('../src/shared/protocol.ts').PetMsg} PetMsg
+ */
+
+const HOST = '127.0.0.1';
+const PATH = '/pet';
+const DEFAULT_PORT = 8787;
+
+/**
+ * @param {string[]} argv
+ */
+function parseArgs(argv) {
+  let fast = false;
+  let port = DEFAULT_PORT;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--fast') {
+      fast = true;
+    } else if (arg === '--port' && i + 1 < argv.length) {
+      port = Number(argv[++i]);
+    } else if (arg.startsWith('--port=')) {
+      port = Number(arg.slice('--port='.length));
+    } else if (arg === '--help' || arg === '-h') {
+      printUsage();
+      process.exit(0);
+    } else {
+      console.error(`Unknown argument: ${arg}`);
+      printUsage();
+      process.exit(1);
+    }
+  }
+
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error(`Invalid port: ${port}`);
+    printUsage();
+    process.exit(1);
+  }
+
+  return { fast, port };
+}
+
+function printUsage() {
+  console.log('Usage: node scripts/fake-brain.mjs [--fast] [--port N]');
+  console.log('  --fast    Divide all scenario timings by 10');
+  console.log(`  --port N  Port to listen on (default ${DEFAULT_PORT})`);
+}
+
+/**
+ * @param {typeof SCENARIO} base
+ * @param {number} factor
+ */
+function scaleScenario(base, factor) {
+  const scale = (/** @type {number} */ ms) => Math.max(1, Math.round(ms / factor));
+  return {
+    ...base,
+    offerAfterMs: scale(base.offerAfterMs),
+    firstLead: base.firstLead.map((entry) => ({
+      ...entry,
+      ms: scale(entry.ms),
+    })),
+    restEveryMs: scale(base.restEveryMs),
+    muteMs: scale(base.muteMs),
+    doneHoldMs: scale(4000),
+  };
+}
+
+const { fast, port } = parseArgs(process.argv.slice(2));
+const scenario = fast ? scaleScenario(SCENARIO, 10) : SCENARIO;
+
+const wss = new WebSocketServer({ host: HOST, port, path: PATH });
+let connSeq = 0;
+
+wss.on('connection', (ws, req) => {
+  const connId = ++connSeq;
+  console.log(`[#${connId}] connected ${req.url ?? PATH}`);
+
+  const engine = createEngine({
+    scenario,
+    send: (/** @type {BrainMsg} */ brainMsg) => {
+      const line = JSON.stringify(brainMsg);
+      console.log(`[#${connId} ->] ${line}`);
+      if (ws.readyState === ws.OPEN) {
+        ws.send(line);
+      }
+    },
+  });
+
+  ws.on('message', (data) => {
+    const raw = data.toString().replace(/\s+/g, ' ').trim();
+    console.log(`[#${connId} <-] ${raw}`);
+    try {
+      /** @type {PetMsg} */
+      const petMsg = JSON.parse(raw);
+      engine.receive(petMsg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[#${connId} !] invalid JSON: ${msg}`);
+    }
+  });
+
+  ws.on('close', () => {
+    engine.stop();
+    console.log(`[#${connId}] disconnected`);
+  });
+
+  ws.on('error', (err) => {
+    engine.stop();
+    console.error(`[#${connId} !] ws error: ${err.message}`);
+  });
+
+  engine.start();
+});
+
+wss.on('listening', () => {
+  const addr = wss.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  console.log(`fake-brain listening on ws://${HOST}:${actualPort}${PATH} (fast=${fast})`);
+  printUsage();
+  console.log('Press Ctrl+C to stop.');
+});
+
+wss.on('error', (err) => {
+  console.error(`fake-brain server error: ${err.message}`);
+  process.exit(1);
+});
+
+let shuttingDown = false;
+const shutdown = () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log('\nStopping fake-brain...');
+  for (const client of wss.clients) {
+    client.close(1001, 'server shutting down');
+    setTimeout(() => {
+      if (client.readyState !== client.CLOSED) client.terminate();
+    }, 100).unref();
+  }
+  wss.close(() => {
+    process.exit(0);
+  });
+};
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

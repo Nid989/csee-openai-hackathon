@@ -20,8 +20,12 @@ Own Electron, React, tray and watch controls. Start with a fake WebSocket server
 
 ## For others
 Send pet:shown and pet:choice with traceId via §5. T0008 handles feedback scoring. Provide a scripted dual-flow rehearsal before live integration.
+- **Run:** `cd app && npm install && npm start` (notch overlay) or `npm run stage` (mock desktop). See `app/README.md`.
+- **Brain contract (T0008):** the app connects to `ws://127.0.0.1:8787/pet`; message shapes in `app/src/shared/protocol.ts`. Brain → pet: `watch:state`, `pet:suggest {suggestionId, traceId, steps, remaining}`, `run:progress {runId, done, total, label, target:{fx,fy}}`, `run:question`, `run:done {verified, failed, skipped}`, `run:stopped`, `pet:muted`. Pet → brain: `watch:toggle`, `pet:shown`, `pet:choice {take_over|not_now}`, `run:answer {approve}`, `run:cancel`.
+- **No brain running:** after 900 ms the app plays the same script itself (`app/src/shared/engine.js`); `npm run fake-brain` serves it over the socket for testing your side.
 
 ## Log
+- 01:40 @NoFunCode first runnable app: notch island, Felix + marble cat, liquid-glass ✕/✓ and Stop, marble cursor, stage mode, fake brain, 7 tests
 - 00:45 @NoFunCode claimed: build the notch pet from the "Notch pet UI" design as a runnable Electron app in app/, Felix as the default pet, the design cat as an option, scripted fake brain until T0008 is live
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md

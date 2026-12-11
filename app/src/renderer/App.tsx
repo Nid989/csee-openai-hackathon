@@ -1,0 +1,63 @@
+import { useEffect, useReducer, useRef, useState } from 'react';
+import type { BrainMsg, PetKind, PetMsg } from '../shared/protocol';
+import { Overlay } from './components/Overlay';
+import { Stage } from './components/Stage';
+import { connectBrain, type Brain, type Source } from './lib/brain';
+import { host, launch } from './lib/host';
+import { initialView, reduce, type View } from './lib/state';
+import { PREVIEWS } from './lib/previews';
+
+type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View };
+const reducer = (v: View, a: Action) => (a.kind === 'msg' ? reduce(v, a.msg) : a.view);
+
+export function App() {
+  const [view, dispatch] = useReducer(reducer, initialView);
+  const [pet, setPet] = useState<PetKind>(launch.pet);
+  const [source, setSource] = useState<Source>('demo');
+  const [size, setSize] = useState({ w: innerWidth, h: innerHeight });
+  const brain = useRef<Brain | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  const send = (msg: PetMsg) => brain.current?.send(msg);
+
+  useEffect(() => {
+    const still = PREVIEWS.find((p) => p.label.toLowerCase().replace(' ', '-') === launch.preview);
+    if (still) { dispatch({ kind: 'set', view: still.view }); return; }
+    const b = connectBrain((msg) => dispatch({ kind: 'msg', msg }), setSource, launch.useBrain && launch.mode === 'overlay');
+    brain.current = b;
+    const cancel = () => {
+      const run = viewRef.current.run;
+      if (run && (viewRef.current.phase === 'working' || viewRef.current.phase === 'ask')) b.send({ type: 'run:cancel', runId: run.id });
+    };
+    const offs = [
+      host.onPet((p) => setPet(p === 'marble-cat' ? 'marble-cat' : 'felix')),
+      host.onWatch((on) => b.send({ type: 'watch:toggle', watching: on })),
+      host.onEscape(cancel),
+      host.onRestart(() => b.restart()),
+    ];
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
+    const onResize = () => setSize({ w: innerWidth, h: innerHeight });
+    addEventListener('keydown', onKey);
+    addEventListener('resize', onResize);
+    return () => { offs.forEach((off) => off()); removeEventListener('keydown', onKey); removeEventListener('resize', onResize); b.close(); };
+  }, []);
+
+  // Tell the brain the offer was really displayed, so a dismissal is not mistaken for silence (T0011).
+  useEffect(() => {
+    if (view.phase === 'offer' && view.suggestion) send({ type: 'pet:shown', suggestionId: view.suggestion.id, traceId: view.suggestion.traceId });
+  }, [view.phase, view.suggestion?.id]);
+
+  useEffect(() => { host.watchChanged(view.phase !== 'off'); }, [view.phase === 'off']);
+
+  const onWatch = (on: boolean) => send({ type: 'watch:toggle', watching: on });
+  const choosePet = (p: PetKind) => { setPet(p); host.setPet(p); };
+
+  if (launch.mode === 'stage') {
+    return (
+      <Stage view={view} pet={pet} source={source} send={send} onWatch={onWatch} onPet={choosePet}
+        onRestart={() => brain.current?.restart()} onPreview={(v) => dispatch({ kind: 'set', view: v })} />
+    );
+  }
+  return <Overlay view={view} pet={pet} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} />;
+}

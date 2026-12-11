@@ -1,0 +1,131 @@
+// Electron main process for the notch pet.
+// --mode=overlay (default): a transparent, click-through panel over the whole primary display,
+//   drawn above the menu bar so the black island grows out of the hardware notch.
+// --mode=stage: a normal 1440x1000 window that shows the pet on a mock desktop, for testing and screenshots.
+import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..', '..');
+const mode = process.argv.find((a) => a.startsWith('--mode='))?.slice(7) === 'stage' ? 'stage' : 'overlay';
+const shootDir = process.argv.find((a) => a.startsWith('--shoot='))?.slice(8);
+const petArg = process.argv.find((a) => a.startsWith('--pet='))?.slice(6);
+
+type PetKind = 'felix' | 'marble-cat';
+let pet: PetKind = petArg === 'marble-cat' ? 'marble-cat' : 'felix';
+let watching = true;
+let win: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let escRegistered = false;
+
+function createWindow() {
+  const display = screen.getPrimaryDisplay();
+  const { bounds, workArea } = display;
+  const menuBar = Math.max(24, workArea.y - bounds.y);
+  const query = { mode, pet, menuBar: String(menuBar) };
+
+  if (mode === 'stage') {
+    win = new BrowserWindow({
+      width: 1440, height: 1000, useContentSize: true, title: 'Pet stage', backgroundColor: '#0b0d16',
+      webPreferences: { preload: path.join(root, 'dist/preload/preload.cjs'), contextIsolation: true, sandbox: true },
+    });
+  } else {
+    win = new BrowserWindow({
+      x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+      frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
+      resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      skipTaskbar: true, alwaysOnTop: true, enableLargerThanScreen: true, roundedCorners: false,
+      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+      webPreferences: { preload: path.join(root, 'dist/preload/preload.cjs'), contextIsolation: true, sandbox: true },
+    });
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setIgnoreMouseEvents(true, { forward: true });
+    win.setBounds(bounds);
+  }
+
+  win.on('closed', () => { win = null; });
+  if (shootDir) return shoot(win, query, shootDir);
+  win.loadFile(path.join(root, 'dist/renderer/index.html'), { query });
+}
+
+// npm run shoot: one PNG per state and pet, for reviews without clicking through the app.
+async function shoot(w: BrowserWindow, query: Record<string, string>, dir: string) {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  await mkdir(dir, { recursive: true });
+  for (const p of ['felix', 'marble-cat']) {
+    for (const preview of ['watching', 'offer', 'working', 'ask', 'done', 'not-now', 'off']) {
+      await w.loadFile(path.join(root, 'dist/renderer/index.html'), { query: { ...query, pet: p, preview } });
+      await new Promise((r) => setTimeout(r, 1400));
+      const img = await w.webContents.capturePage();
+      await writeFile(path.join(dir, `${mode}-${p}-${preview}.png`), img.toPNG());
+    }
+  }
+  app.quit();
+}
+
+function send(channel: string, ...args: unknown[]) {
+  win?.webContents.send(channel, ...args);
+}
+
+function setWatching(next: boolean) {
+  watching = next;
+  send('watch:set', watching);
+  buildTray();
+}
+
+function setPet(next: PetKind) {
+  pet = next;
+  send('pet:set', pet);
+  buildTray();
+}
+
+function buildTray() {
+  if (!tray) {
+    const icon = nativeImage.createFromPath(path.join(root, 'assets/tray.png'));
+    tray = new Tray(icon);
+    tray.setToolTip('Pet');
+  }
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: watching ? 'Watching' : 'Paused', type: 'checkbox', checked: watching, accelerator: 'Cmd+Shift+.', click: () => setWatching(!watching) },
+    { type: 'separator' },
+    { label: 'Felix', type: 'radio', checked: pet === 'felix', click: () => setPet('felix') },
+    { label: 'Marble cat', type: 'radio', checked: pet === 'marble-cat', click: () => setPet('marble-cat') },
+    { type: 'separator' },
+    { label: 'Restart demo', click: () => send('demo:restart') },
+    { label: 'Quit Pet', role: 'quit' },
+  ]));
+}
+
+// The renderer tells us when the pointer is over something clickable, so the rest stays click-through.
+ipcMain.on('overlay:hit', (_e, hit: boolean) => {
+  if (mode === 'overlay') win?.setIgnoreMouseEvents(!hit, { forward: true });
+});
+
+// Esc stops the pet, but only while it is acting or asking, so Esc keeps working in other apps otherwise.
+ipcMain.on('run:active', (_e, active: boolean) => {
+  if (active && !escRegistered) {
+    escRegistered = globalShortcut.register('Escape', () => send('run:escape'));
+  } else if (!active && escRegistered) {
+    globalShortcut.unregister('Escape');
+    escRegistered = false;
+  }
+});
+
+ipcMain.handle('pet:get', () => pet);
+ipcMain.on('pet:set', (_e, next: PetKind) => setPet(next));
+ipcMain.on('watch:changed', (_e, next: boolean) => { watching = next; buildTray(); });
+
+app.whenReady().then(() => {
+  if (process.platform === 'darwin' && mode === 'overlay') app.dock?.hide();
+  createWindow();
+  buildTray();
+  globalShortcut.register('CommandOrControl+Shift+.', () => setWatching(!watching));
+  screen.on('display-metrics-changed', () => {
+    if (mode === 'overlay' && win) win.setBounds(screen.getPrimaryDisplay().bounds);
+  });
+});
+
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => app.quit());
