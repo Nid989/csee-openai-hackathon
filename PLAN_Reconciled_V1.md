@@ -19,6 +19,7 @@
 | **DOM outcome verification + local action ledger** | `PLAN_Gerrit.md` | Never infers success from a click; verifies outgoing message before Excel `"Sent"` write-back and prevents duplicate sends on resume/retry. |
 | **Bounded computer-use recovery (`gpt-6.3-astra`)** | `nidhir/PLAN.md` | P1 fallback lane on failed checks only (never the happy path), capped at 15 actions, isolated so `LLM_CACHE=on` still covers the main flow. |
 | **Tool-agnostic SOP + Pluggable Drivers** | Reconciled | SOPs speak in semantic capabilities (`read_field`, `write_field`, `click`, `input`, `submit`) and generic `Target`s; `sensor/` uses a 2-tier observer (Universal OS base + pluggable enrichers) and `executor/` resolves drivers dynamically (Structured → OS AX → Vision). Zero Excel/Chrome hardcoding in `brain/`. |
+| **App-independent cursor & target highlight + On/Off watch toggle** | `PLAN.md` + Reconciled | Electron (`app/`) hosts a transparent, click-through full-screen overlay (`setIgnoreMouseEvents(true)`) that draws an animated pet cursor and target bounding box over **any** macOS app (Chrome, Excel, native apps) without moving the user's real mouse. Watch toggle lives in the pet, tray, and `Cmd+Shift+.`. |
 | **Strict alignment with shipped [T0006](tasks/T0006-langfuse-tracing-evals.md) / [T0011](tasks/T0011-langfuse-online-evals-video.md)** | `T0011` (`@Duysburg`) | Keeps shipped `ai/llm.py` helpers, trace names (`pet-suggestion`, `explain-run`), and 8 fixed score names. Resolves task ID collisions (`T0011` stays Langfuse, `T0012` stays Plan). |
 | **Cut from scope** | Both | Swift `petwatch` binary (use Python adapters + optional PyObjC probes instead), 4-level trust ladder, `nut.js` real-mouse hijacking, Electron browser tab for LinkedIn. |
 
@@ -48,7 +49,7 @@ While watching is on, the pet observes work in allowlisted apps with **plain cod
 | Layer | Choice | Why |
 |---|---|---|
 | **Sensor, Brain, Executor** | **Python** (single `uv` project) | One language for schemas, Playwright (`connect_over_cdp`), Excel AppleScript (`osascript`/xlwings), optional PyObjC probes, optional Cua Driver, and `ai/llm.py`. |
-| **Pet Window** | **Electron + TypeScript + React** (`app/`) | Frameless, always-on-top window (`showInactive` — never steals keyboard focus), tray icon, global shortcut `Cmd+Shift+.`. Thin UI talking JSON over localhost WebSocket. |
+| **Pet Window & OS Overlay** | **Electron + TypeScript + React** (`app/`) | (1) Frameless always-on-top pet window (`showInactive` — never steals focus) with on/off watch toggle, tray icon, and `Cmd+Shift+.`. (2) Transparent, full-screen click-through overlay (`setIgnoreMouseEvents(true)`, `focusable: false`) rendering an animated pet cursor + target highlight over **any** macOS app. |
 | **Observation (2-tier `sensor/`)** | **Base:** Universal OS Observer (PyObjC: `NSWorkspace`, `Quartz`, `AX`, `NSPasteboard` `clip_hash`) · **Enrichers:** Generic Browser CDP (any web app) + `SourceAdapter` (Excel AppleScript, web table, CSV/Sheets) | Works on any allowlisted macOS app or website with 0 tokens. Opaque apps with missing AX labels trigger a single click-crop only when needed. |
 | **Execution (`ExecutorDriver` registry)** | **Tier 1:** Structured Drivers (Playwright CDP for any web app, AppleScript for Excel/Mail) · **Tier 2:** OS Accessibility Driver (PyObjC AX / Cua Driver) · **Tier 3 (P1):** Vision Fallback (`/act`, `gpt-6.3-astra`) | SOP stays tool-agnostic; `executor/` picks the most precise driver at runtime (`can_handle(app, node)`). Tiers 1–2 cost 0 tokens and never hijack the mouse. |
 | **LLM Layer** | **`ai/llm.py`** (all calls traced in Langfuse, cacheable via `LLM_CACHE=on`) | Single entry point per `AGENTS.md`. No OpenAI SDK clients in TypeScript. |
@@ -121,7 +122,7 @@ Every state transition is appended to the session log (`runs/<runId>.jsonl`) for
 |---|---|---|
 | `sensor/` | **T0007 Notice** | Scoped Chrome CDP observer, Excel AppleScript inventory/polling, optional PyObjC focus/takeover probe, redaction, `sensor/schema.py` |
 | `brain/`, `ai/prompts/`, `skills/`, `pyproject.toml`, `uv.lock` | **T0008 Recall** | Normalization, provenance, segmentation, code detector, skill matcher, typed SOP writer, `/plan`, `/sop/patch`, `/explain`, `/act`, WebSocket + feedback server, `brain/schema.py` |
-| `app/` | **T0009 Ask** | Electron + React Pet UI: bubble, preflight card, parked question cards with evidence, rule approval card, run log, done card, skills drawer, tray + watch toggle |
+| `app/` | **T0009 Ask** | Electron + React Pet UI (on/off watch toggle, tray, `Cmd+Shift+.`, bubble, preflight, parked question cards, rule approval, run log, done card, skills drawer) + **app-independent click-through cursor/highlight overlay** |
 | `executor/`, `demo/` | **T0010 Finish** | Typed SOP engine, Playwright Chrome lane, AppleScript Excel lane, DOM outcome verifier, action ledger, P1 computer-use loop client, mock networking site, `leads.xlsx`, Chrome launcher, recorded fixtures |
 | `ai/llm.py`, `smoke.py`, `tests/test_llm.py` | **T0006** (`@Duysburg`) | Shared LLM entry point, Langfuse tracing/scoring helpers, optional `model=` & `computer_step()` |
 | `evals/`, `docs/langfuse-learnings.md` | **T0011** (`@Duysburg`) | Online evaluators, offline eval datasets & experiments, dashboard, 60-second Langfuse video |
@@ -257,7 +258,8 @@ class RunReport(BaseModel):
 - **`ExecutorDriver` (`T0010`):** `can_handle(app_class, node) -> bool`, `execute(node, context)`, `verify(check)`. Registered in priority order: **Structured** (Playwright CDP for any web app, AppleScript for Excel/Mail) → **OS AX** (PyObjC/Cua Driver for any native macOS app) → **Vision** (scoped single-window screenshot → `/act`, `gpt-6.3-astra`).
 
 ### WebSocket Contract (`ws://127.0.0.1:8787/pet`, per-launch auth token)
-- **Watch:** `watch:toggle` (scope: workbook, sheet, Chrome profile/origin) ↔ `watch:state`
+- **Watch:** `watch:toggle` (on/off + scope: workbook, sheet, Chrome profile/origin) ↔ `watch:state` (actual capture state + active scope)
+- **Overlay (app-independent):** `overlay:highlight` (`{x, y, width, height, label?, via}` in macOS screen points) · `overlay:clear` (hides fake cursor & target box on pause/done/cancel)
 - **Offer & Feedback:** `pet:suggest` (`suggestionId`, `origin`, `skillId?`, `sopReady`, `message`, `eligibleCount`, `traceId`, `choices`) → `pet:shown` → `pet:choice` (`suggestionId`, `traceId`, `choice`, `editedText?`)
 - **Preflight & Run:** `run:preflight` → `run:approve` (`runId`, `draftVersion`, `drafts`, `skippedIds`) → `run:progress` · `run:question` ↔ `run:answer` (`questionId`, `pick`, `scope: this_row|remember`) · `run:paused` ↔ `run:resume` · `run:cancel` · `run:done`
 - **Learn & Skills:** `skill:rule-proposed` ↔ `skill:rule-decision` (`save` | `once`) · `skills:decision` (`save` | `once`, only after completed discovery with ≥1 verified send) · `skills:list`
@@ -325,15 +327,16 @@ Code triggers a `Question` whenever:
 - **Done when:** `two-leads` fixture produces a `Candidate` with **0 LLM calls** → valid typed `Sop` with a `DECIDE` node; `noisy` fixture returns `quiet`; after save + restart, `fresh-sheet-reordered` triggers recall with the saved `skill_id`.
 
 ### T0009 Ask (`app/`)
-- Electron + Vite + React frameless pet window (`showInactive`), tray toggle, `Cmd+Shift+.`, recording dot.
+- **Pet window:** Electron + Vite + React frameless window (`showInactive`), **on/off watch toggle** (direct button on the pet + tray menu + global `Cmd+Shift+.`), and visible recording dot + active scope indicator.
+- **App-independent OS overlay:** Second transparent, frameless, full-screen click-through `BrowserWindow` (`setIgnoreMouseEvents(true)`, `focusable: false`, `alwaysOnTop: 'screen-saver'`) that listens for `overlay:highlight` / `overlay:clear` and animates a glowing pet cursor + target bounding box over **any** app (Chrome, Excel, native macOS apps) while leaving the user's real mouse untouched.
 - UI states: idle pet, DM-style suggestion bubble, Preflight card (editable drafts + flagged issues), active Run log (lane tags + big Stop button + parked-question badge), Question card (evidence ticks + `Remember` toggle), Rule approval card, Done card (verified/failed/skipped/handed-back + Save as skill on discovery only), Skills drawer.
 - Develop first against a scripted fake WebSocket server.
-- **Done when:** Scripted rehearsal passes discovery, decline, preflight edit, parked question + rule approval, stop/handback, explicit save, no-save, and recall without a repeat save prompt.
+- **Done when:** Scripted rehearsal passes discovery, decline, preflight edit, parked question + rule approval, stop/handback, explicit save, no-save, recall without a repeat save prompt, and animated cursor/highlight overlay across screen coordinates.
 
 ### T0010 Finish (`executor/`, `demo/`)
 - `demo/mock-linkedin/`: clean custom-styled mock site with stable `data-testid`s, search, results, profile, message dialog, conversation list; hard cases: two namesakes (Jan Weber, Lena Fischer), one missing profile (separate negative fixture), one altered-selector profile (for P1 recovery), optional fake pop-up (P2).
 - `demo/leads.xlsx` (10 fictional leads + unique `LeadID` + `Status` col, 1 missing company) + `demo/leads-fresh-reordered.xlsx` (5 new leads, reordered columns) + Chrome demo-profile launcher + recorded fixtures (`two-leads`, `noisy`, `fresh-sheet-reordered`).
-- **Driver Registry + Typed SOP executor:** resolves each semantic `SopNode` via ranked `ExecutorDriver`s — **Structured** (Playwright CDP for any web app, AppleScript for Excel `write_field` `"Sent"` only after outcome verification) → **OS AX** (PyObjC/Cua Driver, P2) → **Vision** (P1 `/act` `gpt-6.3-astra` recovery client). Includes `DECIDE` rule evaluator + row parking, local action ledger, and `Esc`/Stop/takeover handling.
+- **Driver Registry + Typed SOP executor:** resolves each semantic `SopNode` via ranked `ExecutorDriver`s — **Structured** (Playwright CDP for any web app, AppleScript for Excel `write_field` `"Sent"` only after outcome verification) → **OS AX** (PyObjC/Cua Driver, P2) → **Vision** (P1 `/act` `gpt-6.3-astra` recovery client). Before each UI action, the active driver resolves the target's macOS screen-space bounding box (DOM `getBoundingClientRect()` + window origin, AX `AXPosition`/`AXSize`, or Vision coords) and emits `overlay:highlight` (and `overlay:clear` on done/pause). Includes `DECIDE` rule evaluator + row parking, local action ledger, and `Esc`/Stop/takeover handling.
 - **Done when:** Replays an approved SOP on 8 leads in real Chrome + real Excel, parks the first namesake, finishes the rest, resumes the parked row, writes `"Sent"` only for verified deliveries, and prevents duplicate sends on retry/cancel.
 
 ---
@@ -346,7 +349,7 @@ Code triggers a `Question` whenever:
 3. **Optional (`T0007` / `T0010`):** PyObjC takeover detection; Cua Driver `get_window_state` on Excel (P2 only).
 
 ### Build Tiers
-- **P0 (Core End-to-End):** Real Chrome + Real Excel adapters · code-only detector (0 tokens) · typed SOP · Discovery + Recall (reordered sheet) · Preflight card · parked question with evidence ticks · DOM verification + ledger + Excel `"Sent"` write-back · explicit Save vs. Just-this-once · `T0011` Langfuse traces & code/LLM scores.
+- **P0 (Core End-to-End):** Real Chrome + Real Excel adapters · code-only detector (0 tokens) · typed SOP · Discovery + Recall (reordered sheet) · Preflight card · on/off watch toggle + app-independent cursor/target highlight overlay · parked question with evidence ticks · DOM verification + ledger + Excel `"Sent"` write-back · explicit Save vs. Just-this-once · `T0011` Langfuse traces & code/LLM scores.
 - **P1 (Differentiators):** Per-skill rule learning (`/sop/patch`) auto-resolving 2nd namesake · bounded `gpt-6.3-astra` computer-use recovery on 1 altered selector · 50-case offline Langfuse eval (code trigger vs. LLM trigger + `silent_guess`).
 - **P2 (Stretch):** Marble invoice desk transfer test in Chrome · fake pop-up safety demo · Cua Driver generic lane.
 
@@ -369,7 +372,7 @@ Code triggers a `Question` whenever:
 2. **Quiet watching:** Turn watch on (dot appears). Browse 2 profiles aimlessly — pet stays quiet (*"0 LLM tokens while watching; code-only trigger"*).
 3. **Discover:** Do Lead 1 & Lead 2 by hand (copy name in Excel → search → profile → Message → send → mark `"Sent"` in Excel). At the 2 s break, pet offers: *"You did the same steps for 2 leads. Do the other 8?"*
 4. **Preflight:** Pet shows 8 personalized drafts and flags *"Row 9 has no company"*. Fix or skip, press **Start**.
-5. **Execute + Park + Learn:** Pet drives real Chrome and writes `"Sent"` in real Excel. On **Jan Weber** (2 profiles), the row is **parked** with a badge while the pet keeps messaging other leads. User opens the card (`✓ company matches`), picks the right profile, toggles **Remember**, approves the proposed rule. Two leads later, **Lena Fischer** (also 2 profiles) is auto-resolved (*"used your rule"*).
+5. **Execute + Park + Learn:** Pet drives real Chrome and writes `"Sent"` in real Excel, with the **app-independent glowing cursor + target highlight** gliding across both Chrome buttons and Excel cells while the user's real mouse stays free. On **Jan Weber** (2 profiles), the row is **parked** with a badge while the pet keeps messaging other leads. User opens the card (`✓ company matches`), picks the right profile, toggles **Remember**, approves the proposed rule. Two leads later, **Lena Fischer** (also 2 profiles) is auto-resolved (*"used your rule"*).
 6. **Recovery (P1):** One profile has an altered button selector → run log shows `"👀 looked at the screen"` (`gpt-6.3-astra`), recovers, and verifies the send.
 7. **Report + Explicit Save:** Done card shows verified deliveries, 0 silent guesses, ~22 min saved. User clicks **Save as skill** (separate rehearsal proves **Just this once** saves nothing).
 8. **Recall:** Open `leads-fresh-reordered.xlsx` (5 new leads, reordered columns). Start 1 lead; at the empty compose panel, pet recognizes the saved skill and finishes the other 4 (no repeat save prompt).
@@ -382,10 +385,11 @@ Code triggers a `Question` whenever:
 1. P2 stretch (Marble invoice desk, fake pop-up, Cua Driver).
 2. P1 computer-use recovery (`gpt-6.3-astra`) — mention as next step; keep deterministic lanes.
 3. P1 rule learning (`/sop/patch`) — keep parked question with evidence ticks.
-4. Parked non-blocking rows — pause on the ambiguous row instead of continuing in background.
-5. Preflight card — approve first drafted message inline.
-6. Live Excel polling — read `leads.xlsx` via `openpyxl` + clipboard copy.
-7. Live capture — replay `two-leads.jsonl` as disclosed backup while keeping live execution & recall.
+4. App-independent OS cursor/highlight overlay — fall back to in-page Playwright highlight or run-log progress only.
+5. Parked non-blocking rows — pause on the ambiguous row instead of continuing in background.
+6. Preflight card — approve first drafted message inline.
+7. Live Excel polling — read `leads.xlsx` via `openpyxl` + clipboard copy.
+8. Live capture — replay `two-leads.jsonl` as disclosed backup while keeping live execution & recall.
 
 ---
 
