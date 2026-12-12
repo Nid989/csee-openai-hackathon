@@ -449,7 +449,16 @@ class Brain:
             front_workbook if sensor_factory is default_sensor else None
         )
         self.workbooks = self.allowlist.workbooks()
-        self.capture = CaptureStream(USER_ID)  # the sensor stream as capture-stream traces
+        # sensor stream as capture-stream traces (T0021: + screenshots, mouse, dataset; live only)
+        # (restored: merge 008d1f4 dropped these lines)
+        live = sensor_factory is default_sensor
+        self.capture = CaptureStream(USER_ID, cursor_fn=cursor_position if live else None,
+                                     screen=self.screen)
+        self.mouse = MouseRecorder(self.capture) if live else None
+        # Apple Accessibility sensor (sensor/ax.py): live only, goes to Langfuse; AX_FEED_MINER=on
+        # also lets the miner read it (off by default: the Chrome/Excel sensors already cover it)
+        self.ax: AXSensor | None = None
+        self._ax_live = live
         # Learning Mode (T0016): window frames per human action, live sensor only
         self.frames = FrameRecorder(TracedFrameBuffer(self._frame_ready)) if live else None
         self._learn_since = 0
