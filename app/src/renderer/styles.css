@@ -49,6 +49,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #8e8e93; }
 .dot-rec { background: var(--rec); animation: breathe 2.2s ease-in-out infinite; }
 .count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11.5px; }
+.count-news { color: var(--live); font-weight: 600; }
 .done-mark { display: inline-flex; align-items: center; gap: 5px; color: var(--go); font-variant-numeric: tabular-nums; }
 
 .progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--live); transition: width 0.2s linear; }
@@ -80,15 +81,15 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .remember { display: flex; align-items: center; gap: 8px; height: 24px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .remember input { position: absolute; opacity: 0; pointer-events: none; }
 .switch {
+  /* Flat track, same family as the capsules: no gloss, a quiet hairline only. */
   position: relative; width: 30px; height: 18px; border-radius: 9px; transition: background 0.2s;
-  background: radial-gradient(90% 70% at 50% 115%, rgba(255, 255, 255, 0.3), transparent 62%), var(--tint, rgba(255, 255, 255, 0.14));
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 0 1.5px 1px rgba(255, 255, 255, 0.7), inset 0 -1px 1px rgba(255, 255, 255, 0.25);
+  background: var(--tint, rgba(255, 255, 255, 0.16));
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
 }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); transition: transform 0.25s var(--spring); }
-.remember input:checked + .switch { --tint: rgba(48, 209, 88, 0.6); }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.25s var(--spring); }
+.remember input:checked + .switch { --tint: var(--go); }
 .remember input:checked + .switch::after { transform: translateX(12px); }
 .remember input:focus-visible + .switch { outline: 2px solid var(--live); outline-offset: 2px; }
-.note { position: absolute; z-index: 10; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 12px; background: rgba(0, 0, 0, 0.82); color: var(--go); font-size: 12px; font-weight: 600; animation: rise 0.35s var(--spring) both; pointer-events: none; }
 .badge { position: absolute; right: 18%; top: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ff9f0a; color: #000; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #000; animation: rise 0.35s var(--spring) both; }
 /* Buttons: flat capsules, one bright primary per card. Quiet at rest, a clear lift on hover. */
 .text-btn, .icon-btn {
@@ -119,29 +120,28 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
   transition: transform 0.75s cubic-bezier(0.45, 0, 0.2, 1);
   filter: drop-shadow(0 6px 10px rgba(10, 20, 60, 0.4));
 }
-.marble-cursor::before { content: ""; position: absolute; left: -10px; top: -10px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--live); }
+/* Lands: a ring grows out of the marble and fades, after the 0.75 s glide. */
+.marble-ripple { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--live); opacity: 0; animation: ripple 0.6s ease-out 0.7s; }
+@keyframes ripple { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
 .marble-cursor.is-paused { animation: hover-bob 1.8s ease-in-out infinite; }
 
-/* Step list beside the pet while it works: the plan of one lead, the current step lit. */
-.steps {
-  position: absolute; z-index: 9; padding: 12px 12px 10px; border-radius: 18px;
-  background: #141418;
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 18px 40px rgba(0, 0, 0, 0.35);
-  transition: left 0.45s var(--spring), top 0.45s var(--spring);
-  animation: rise 0.35s var(--spring) both;
-}
-.steps-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 4px 8px; }
-.steps-close {
-  pointer-events: auto; flex: none; width: 20px; height: 20px; margin: -2px -2px 0 0; padding: 0; border: 0; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: rgba(255, 255, 255, 0.1);
-  transition: background 0.15s, color 0.15s, opacity 0.15s;
-}
-.steps-close:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
-/* The ✕ shows only while the pointer is on the list (or it has keyboard focus). */
-.steps-close { opacity: 0; }
-.steps:hover .steps-close, .steps.is-hover .steps-close, .steps-close:focus-visible { opacity: 1; }
-.steps-title { font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
-.steps-name { flex: 1; text-align: right; min-width: 0; font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The island while the pet acts: one live row (step, lead, count); hover unfolds the plan below it. */
+.panel.activity { bottom: auto; justify-content: flex-start; gap: 6px; padding: 4px 14px 10px; }
+.act-row { display: flex; align-items: center; gap: 12px; height: 40px; }
+.act-mark { width: 22px; height: 22px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.act-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.act-label, .act-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.act-label { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.act-sub { font-size: 12px; color: var(--muted); }
+.act-sub-ok { display: inline-flex; align-items: center; gap: 5px; color: var(--go); }
+.act-lead { flex: none; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.act-of { font-size: 12px; font-weight: 500; color: var(--muted); }
+.act-steps { animation: rise 0.3s var(--spring) both; }
+.step-live { width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: breathe 1.2s ease-in-out infinite; }
+/* Left ear while acting: a question put aside, or rows the guard held back. */
+.ear-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px 0 5px; border: 0; border-radius: 11px; background: rgba(255, 159, 10, 0.18); color: #ffb340; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ear-pill .warn { width: 13px; height: 13px; margin-right: 5px; font-size: 9px; }
+.ear-pill-warn:hover { background: rgba(255, 159, 10, 0.3); }
 .steps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .step { display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 8px; border-radius: 9px; font-size: 13px; color: #6e6e73; transition: background 0.25s, color 0.25s; }
 .step-done { color: #a1a1a6; }
@@ -153,13 +153,12 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .step-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step-app { display: inline-flex; color: #48484a; }
 .step-now .step-app { color: var(--muted); }
-.steps-note { margin: 8px 4px 0; font-size: 12px; color: var(--go); line-height: 1.35; }
 
 @keyframes breathe { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @keyframes hover-bob { 0%, 100% { margin-top: 0; } 50% { margin-top: -4px; } }
 @media (prefers-reduced-motion: reduce) {
-  .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel, .steps { animation: none; }
+  .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel, .act-steps, .step-live, .marble-ripple { animation: none; }
   .island, .island-wrap, .pet-seat, .marble-cursor { transition-duration: 0.01s; }
   .island-wrap { --island-t: 0.01s; }
 }

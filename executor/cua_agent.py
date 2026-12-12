@@ -63,9 +63,22 @@ def cua(tool: str, args: dict) -> dict:
     return res if isinstance(res, dict) else {"result": res}
 
 
+def png_width(png: Path) -> int:
+    return int(subprocess.check_output(["sips", "-g", "pixelWidth", str(png)], text=True).split()[-1])
+
+
+def window_bounds(row: dict) -> tuple[float, float, float, float] | None:
+    """(x, y, width, height) in screen points from a list_windows row, if it says where the window is."""
+    b = row.get("bounds") or row.get("frame") or row
+    try:
+        return float(b["x"]), float(b["y"]), float(b.get("width", b.get("w"))), float(b.get("height", b.get("h")))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def shrink(png: Path) -> tuple[bytes, float]:
     """Scale a PNG to MAX_WIDTH with macOS `sips`; returns (bytes, factor model pixels -> real pixels)."""
-    w = int(subprocess.check_output(["sips", "-g", "pixelWidth", str(png)], text=True).split()[-1])
+    w = png_width(png)
     if w <= MAX_WIDTH:
         return png.read_bytes(), 1.0
     small = png.with_suffix(".small.png")
@@ -81,11 +94,15 @@ class Screen:
         self.dir.mkdir(parents=True, exist_ok=True)  # cua-driver writes screenshots here; it does not create it
         self.windows: dict[str, dict] = {}  # name -> {pid, window_id}
         self.scale: dict[str, float] = {}
+        self.bounds: dict[str, tuple[float, float, float, float]] = {}  # window frame in screen points
+        self.px_w: dict[str, int] = {}  # real pixel width of the latest screenshot per window
         self.shots = 0
 
     def find_windows(self) -> None:
         if self.desktop:
             return
+        # The pet's marble is the agent's cursor: cua-driver's own cursor overlay stays off.
+        cua("set_agent_cursor_enabled", {"session": self.session, "enabled": False})
         # Only the exact windows named by title: the user's own Chrome windows are never touched.
         for name, app in APPS.items():
             rows = cua("list_windows", {"app": app, "session": self.session}).get("windows") or []
@@ -97,6 +114,8 @@ class Screen:
                 sys.exit(f"Need exactly one {app} window titled like {self.titles[name]!r}, found "
                          f"{[w.get('title') for w in rows if w.get('title')]}")
             self.windows[name] = {"pid": hits[0]["pid"], "window_id": hits[0]["window_id"]}
+            if b := window_bounds(hits[0]):
+                self.bounds[name] = b
 
     def look(self, which: str = "all") -> list[tuple[str, bytes]]:
         names = ["desktop"] if self.desktop else (list(APPS) if which == "all" else [which])
@@ -117,8 +136,21 @@ class Screen:
             else:
                 raise RuntimeError(f"no screenshot for {name}: {json.dumps(res)[:400]}")
             data, self.scale[name] = shrink(path)
+            with contextlib.suppress(Exception):
+                self.px_w[name] = png_width(path)
             out.append((name, data))
         return out
+
+    def point_for(self, name: str, a: dict) -> tuple[float, float] | None:
+        """Where a click or scroll lands, in screen points, so the pet's marble can go there first."""
+        if name not in ("click", "scroll") or self.desktop or a.get("x") is None:
+            return None
+        app = a.get("app", "browser")
+        b, pw = self.bounds.get(app), self.px_w.get(app)
+        if not b or not pw:
+            return None
+        f, per_px = self.scale.get(app, 1.0), b[2] / pw  # model px -> real px -> screen points
+        return b[0] + a["x"] * f * per_px, b[1] + a["y"] * f * per_px
 
     def _target(self, app: str, x: float | None = None, y: float | None = None) -> dict:
         name = "desktop" if self.desktop else app
@@ -353,7 +385,9 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
                 summary, output = a.get("summary", ""), "ok"
             else:
                 saved = f" · {len(queue)} question{'s' * (len(queue) != 1)} for the end" if queue else ""
-                island.progress(state["step"], args.max_steps, c["name"].replace("_", " ") + (f" {a['app']}" if a.get("app") else "") + saved, len(queue), row=a.get("row"))
+                point = getattr(screen, "point_for", lambda *_: None)(c["name"], a)
+                island.progress(state["step"], args.max_steps, c["name"].replace("_", " ") + (f" {a['app']}" if a.get("app") else "") + saved, len(queue), row=a.get("row"),
+                                **({"point": point} if point else {}))
                 res = {} if c["name"] == "screenshot" else screen.act(c["name"], a)
                 time.sleep(0.6)
                 which = a.get("app", "browser") if c["name"] != "screenshot" or a.get("app") else "all"
