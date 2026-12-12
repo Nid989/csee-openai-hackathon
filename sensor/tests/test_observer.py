@@ -489,6 +489,8 @@ def test_excel_copy_seen_after_switching_to_chrome_still_counts() -> None:
         await sensor.poll_excel_once()
         assert [e.kind for e in events] == ["selection", "copy"]
         assert events[-1].record_ref == events[0].record_ref
+        # stamped when Excel was last seen in front, so it sorts before the first click in Chrome
+        assert events[-1].ts <= events[0].ts + 1
         clip[0] = "text copied on the page"
         pb[0] += 1
         await sensor.poll_excel_once()

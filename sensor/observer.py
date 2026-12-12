@@ -907,7 +907,8 @@ class SensorImpl:
         self._baseline_pb_count = 0
         # last poll that saw the scoped workbook in front: (state, monotonic time). A Cmd+C
         # followed by a quick switch to Chrome lands after that poll, with Chrome in front.
-        self._last_excel_front: tuple[ExcelLiveState, float] | None = None
+        # (state, monotonic time, wall ms when that poll read the pasteboard)
+        self._last_excel_front: tuple[ExcelLiveState, float, int] | None = None
         self._last_pb_count = 0
         self._prev_excel_snapshot: SourceSnapshot | None = None
         self._last_excel_selection: tuple[str, int, int] | None = None
@@ -1196,6 +1197,7 @@ class SensorImpl:
         if not self.scope.workbook:
             return
 
+        poll_ms = int(time.time() * 1000)
         pb_now = self._pasteboard_count_provider()
         front = self._frontmost_provider()
         if front is None or front[0] not in EXCEL_BUNDLE_IDS:
@@ -1219,7 +1221,7 @@ class SensorImpl:
             self._last_pb_count = pb_now
             return
 
-        self._last_excel_front = (state, time.monotonic())
+        self._last_excel_front = (state, time.monotonic(), poll_ms)
         snap = state.snapshot
         wb_name = state.workbook_name
         sh_name = state.sheet_name
@@ -1289,14 +1291,18 @@ class SensorImpl:
         last = self._last_excel_front
         if last is None or time.monotonic() - last[1] > EXCEL_LATE_COPY_S:
             return
-        state = last[0]
+        state, _, seen_ms = last
         _ref, cell_text = state.record_ref_at(state.sel_row, state.sel_col)
         clip = self._read_clip()
         if not clip or not cell_text or clip.strip() != cell_text.strip():
             return
-        self._emit_excel_copy(state, clip)
+        # The copy happened after that poll read the pasteboard and before the switch away, so it
+        # is stamped just after that read: it sorts before the first click in Chrome, and the brain
+        # keeps copy -> paste in one round.
+        self._emit_excel_copy(state, clip, ts=seen_ms + 1)
 
-    def _emit_excel_copy(self, state: ExcelLiveState, raw_clip: str | None) -> None:
+    def _emit_excel_copy(self, state: ExcelLiveState, raw_clip: str | None,
+                         ts: int | None = None) -> None:
         snap, wb_name, sh_name = state.snapshot, state.workbook_name, state.sheet_name
         rec_ref, cell_text = state.record_ref_at(state.sel_row, state.sel_col)
         header_name = state.col_headers.get(state.sel_col) if state.sel_col else None
@@ -1304,7 +1310,7 @@ class SensorImpl:
         self._emit(
             Observation(
                 id=f"obs-{uuid4().hex[:12]}",
-                ts=int(time.time() * 1000),
+                ts=ts if ts is not None else int(time.time() * 1000),
                 session_id=self.session_id,
                 actor=self.actor,
                 kind="copy",
