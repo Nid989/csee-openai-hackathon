@@ -58,15 +58,10 @@ export interface Forecast {
   /** The text that goes out now. */ preview?: Send | null; scope?: 'conversation' | ''; target: Target | null; checks?: CvCheck[];
 }
 
-/** T0034: one row of the list after "No, something else". */
-export type Option3 = { key: string; name: string; /** 0..1 */ p: number };
-
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
-  /** T0034: after "No, something else": the stored workflows that fit what the person typed. Empty = nothing saved fits. */
-  | { type: 'pet:options'; pickId: string; message: string; candidates: Option3[] }
   | ({ type: 'learn:state' } & Learning)
-  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never' | 'something_else'>; steps?: Chip[]; estimate?: Estimate | null; /** T0027: e.g. "Leads → CRM" */ workflowName?: string; workflowKey?: string; /** T0031: one screenshot (data URL) per step, from the recording */ frames?: string[] }
+  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; /** 'steer': the offer has a field to adjust its steps in words */ choices: Array<'accept' | 'not_now' | 'never' | 'steer'>; steps?: Chip[]; estimate?: Estimate | null; /** T0027: e.g. "Leads → CRM" */ workflowName?: string; workflowKey?: string; /** T0031: one screenshot (data URL) per step, from the recording */ frames?: string[] }
   | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
   | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; /** the message typed for this lead */ message?: string; /** 1-based position of this lead */ lead?: number; rowId?: string; /** the node being done */ stepId?: string; /** every planned step, on the first frame of a run */ steps?: PlanStep[] }
   | { type: 'run:question'; runId: string; questionId: string; rowId: string; prompt: string; options: Option[] }
@@ -91,15 +86,14 @@ export type BrainMsg =
   | { type: 'forecast:due'; people: Quiet[]; pattern?: Pattern }
   | { type: 'forecast:clear' }
   // T0035: likely processes below the offer threshold (empty = clear), and the answer to a search
-  | { type: 'pet:candidates'; candidates: Candidate[] }
+  /** open: show the list now, without a hover (after X on an offer) */
+  | { type: 'pet:candidates'; candidates: Candidate[]; open?: boolean }
   | { type: 'search:result'; query: string; hits: Candidate[] };
 
 export type PetMsg =
   | { type: 'watch:toggle'; watching: boolean }
-  /** T0034: the answer to pet:options; key null = none of these. */
-  | { type: 'pet:picked'; pickId: string; key: string | null }
   | { type: 'pet:shown'; suggestionId: string; traceId?: string | null }
-  | { type: 'pet:choice'; suggestionId: string; traceId?: string | null; choice: 'accept' | 'not_now' | 'never' | 'something_else'; editedText?: string; /** not_now: quiet for 1, 2 or 5 min (default: the brain's PET_MUTE_S) */ muteMinutes?: number }
+  | { type: 'pet:choice'; suggestionId: string; traceId?: string | null; /** steer: editedText says how to change the offer; the brain answers with a new pet:suggest */ choice: 'accept' | 'not_now' | 'never' | 'steer'; editedText?: string; /** not_now: quiet for 1, 2 or 5 min (default: the brain's PET_MUTE_S) */ muteMinutes?: number }
   | { type: 'run:approve'; runId: string; draftVersion: number; drafts: Draft[]; skippedIds: string[] }
   | { type: 'run:answer'; runId: string; questionId: string; pick: string; scope: 'this_row' | 'remember' }
   | { type: 'run:pause'; runId: string; reason?: 'esc' | 'stop' } // proposed addition to V2 §5 (Running ⇄ Paused)

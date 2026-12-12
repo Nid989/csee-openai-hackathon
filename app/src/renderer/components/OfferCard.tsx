@@ -1,7 +1,8 @@
 // T0031: the offer, once the brain has spotted a workflow it can take over.
 // Top left: the mascot with the apps the workflow touches around it. Under the notch: what it
 // found and how long it takes by hand. Below: every step as a card with a screenshot from the
-// recording, scrollable. Then discard (X) or "Do for me".
+// recording, scrollable. Then X (back to the list of likely workflows), a field to adjust the steps in words
+// (the brain answers with a new offer), or "Do for me".
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react';
 import type { Chip, PetKind } from '../../shared/protocol';
 import type { View } from '../lib/state';
@@ -24,23 +25,20 @@ export function offerH(menuBar: number, hasSteps: boolean): number {
 
 type Suggestion = NonNullable<View['suggestion']>;
 
-export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onOther, sub, busyText }: {
+export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onSteer, sub, busyText }: {
   s: Suggestion; pet: PetKind; menuBar: number; preparing?: boolean;
   /** T0030: the HR offer says who is next instead of the count and estimate */ sub?: ReactNode; busyText?: string;
-  onAccept: () => void; onDiscard: () => void; /** T0034: "No, something else" with what the person typed */ onOther?: (text: string) => void;
+  onAccept: () => void; onDiscard: () => void; /** the steer field: how to change this offer, in the person's words */ onSteer?: (text: string) => void;
 }) {
-  const [other, setOther] = useState<'closed' | 'typing' | 'sent'>('closed');
   const [text, setText] = useState('');
+  const [steering, setSteering] = useState(false); // sent; waiting for the adjusted offer
+  useEffect(() => { setText(''); setSteering(false); }, [s.id]); // the adjusted offer arrived
   const field = useRef<HTMLInputElement>(null);
-  // The overlay window takes no keyboard by default. Ask for it when the field opens (a focus event does not
-  // fire in a window that is not key), put the caret in once the window has it, and give it back on close.
-  useEffect(() => {
-    if (other !== 'typing') return;
-    host.setFocus(true);
-    const t = [60, 200, 500].map((ms) => setTimeout(() => field.current?.focus(), ms));
-    return () => { t.forEach(clearTimeout); host.setFocus(false); };
-  }, [other]);
-  const sendOther = () => { if (!text.trim() || !onOther) return; setOther('sent'); onOther(text.trim()); };
+  // The overlay window takes no keyboard by default. Ask for it on a click into the field (a focus event does not
+  // fire in a window that is not key), put the caret in once the window has it, and give it back when done.
+  const takeKeys = () => { host.setFocus(true); [60, 200].forEach((ms) => setTimeout(() => field.current?.focus(), ms)); };
+  useEffect(() => () => host.setFocus(false), []);
+  const sendSteer = () => { const t = text.trim(); if (!t || !onSteer) return; setSteering(true); host.setFocus(false); onSteer(t); };
   const steps = s.steps ?? [];
   const apps = appsOf(steps, s.workflowName);
   const strip = useRef<HTMLDivElement>(null);
@@ -100,21 +98,19 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onO
       <div className="offer-foot">
         {preparing ? (
           <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />{busyText ?? (fills ? `Writing ${s.eligible} entries… nothing is saved yet` : `Drafting ${s.eligible} messages… nothing is sent yet`)}</span>
-        ) : other === 'sent' ? (
-          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />Looking for what fits…</span>
-        ) : other === 'typing' ? (
-          <form className="ask-reply offer-other" onSubmit={(e) => { e.preventDefault(); sendOther(); }}>
-            <input ref={field} value={text} placeholder="What are you doing instead?" onChange={(e) => setText(e.target.value)}
-              onPointerDown={() => host.setFocus(true)}
-              onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOther('closed'); } }} />
-            <GlassButton icon="check" tone="go" label="Send" onClick={sendOther} />
-            <GlassButton icon="x" label="Back" onClick={() => setOther('closed')} />
-          </form>
+        ) : steering ? (
+          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />Adjusting the steps… nothing runs yet</span>
         ) : (
           <>
-            <GlassButton icon="x" label="Discard" onClick={onDiscard} />
-            {onOther && s.canOther && <TextButton label="No, something else" onClick={() => setOther('typing')} />}
-            <TextButton primary label="Do for me" onClick={onAccept} />
+            <GlassButton icon="x" label="Not this one: show the others" onClick={onDiscard} />
+            {onSteer && s.canSteer && (
+              <form className="ask-reply offer-steer" onSubmit={(e) => { e.preventDefault(); sendSteer(); }}>
+                <input ref={field} value={text} placeholder="Change something… e.g. “only the first two”" spellCheck={false}
+                  onChange={(e) => setText(e.target.value)} onPointerDown={takeKeys} onBlur={() => host.setFocus(false)}
+                  onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setText(''); field.current?.blur(); } }} />
+              </form>
+            )}
+            <TextButton primary label={text.trim() ? 'Adjust' : 'Do for me'} onClick={text.trim() ? sendSteer : onAccept} />
           </>
         )}
       </div>

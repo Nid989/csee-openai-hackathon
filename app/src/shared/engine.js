@@ -149,9 +149,9 @@ export function createEngine({
     send({ type: 'watch:state', watching: true });
     if (neverSuppressed) return;
 
-    schedule(() => { // T0035: not sure yet, three guesses
+    schedule(() => { // T0035: not sure yet, two guesses (+ the search)
       if (phase !== 'watching' || neverSuppressed) return;
-      send({ type: 'pet:candidates', candidates: processes.slice(0, 3).map((p, i) => ({ key: p.key, name: p.name, apps: p.apps, p: MAYBE[i] })) });
+      send({ type: 'pet:candidates', candidates: processes.slice(0, 2).map((p, i) => ({ key: p.key, name: p.name, apps: p.apps, p: MAYBE[i] })) });
     }, Math.round(scenario.offerAfterMs / 2));
     schedule(() => {
       if (phase !== 'watching' || neverSuppressed) return;
@@ -385,13 +385,12 @@ export function createEngine({
         ) {
           return;
         }
-        if (petMsg.choice === 'not_now') {
+        if (petMsg.choice === 'not_now') { // X: straight back to the list (the two other best guesses + the search), still watching
           activeSuggestionId = null;
           clearTimers();
-          phase = 'muted';
-          const muteMs = petMsg.muteMinutes > 0 ? petMsg.muteMinutes * 60_000 : scenario.muteMs;
-          send({ type: 'pet:muted', untilMs: now() + muteMs });
-          schedule(start, muteMs);
+          phase = 'watching';
+          send({ type: 'watch:state', watching: true });
+          send({ type: 'pet:candidates', open: true, candidates: processes.slice(1, 3).map((p, i) => ({ key: p.key, name: p.name, apps: p.apps, p: MAYBE[i + 1] })) });
         } else if (petMsg.choice === 'never') {
           activeSuggestionId = null;
           clearTimers();

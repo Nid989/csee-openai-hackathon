@@ -590,7 +590,6 @@ class Brain:
             "watch:toggle": self._watch_toggle,
             "pet:shown": self._shown,
             "pet:choice": self._choice,
-            "pet:picked": getattr(self.recipe, "picked", None),  # T0034: something else
             "run:approve": self._approve,
             "run:answer": self._answer,
             "run:pause": self._pause,

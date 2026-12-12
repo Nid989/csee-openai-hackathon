@@ -9,12 +9,14 @@ It reads the frontmost app (Quartz), Preview's front document (AppleScript) and 
 (URL, title, heading, field labels and values, button clicks), feeds brain/workflow_model.py and
 
   - prints every observation with the probabilities of the stored workflows (recipes/workflows/*.json),
-  - prints the candidates once a stored workflow is likely, and the definitive one at 90 %,
+  - prints the candidates once a stored workflow is likely, and the definitive one at 95 %,
   - sends ONE `pet:suggest` when a workflow is definitive and its steps happened in order.
   - T0035: before that, while it is unsure, sends `pet:candidates` (the notch shows a marble ×N and, on hover,
     the list). `pet:pick` from that list (or its search) offers that workflow at once.
-  - T0034: the offer has "No, something else": the typed sentence is looked up (`brain/workflow_chat.py`) and
-    the pet shows up to three stored workflows to pick from (`pet:options` / `pet:picked`).
+  - X on the offer (not_now) goes straight back to that list, open: the two best other workflows and the search
+    ("Other"). Watching goes on, nothing is muted; the declined workflow is not offered again this session.
+  - The offer has a steer field: the typed words adjust its steps (`brain/workflow_steer.py`) and the pet gets
+    a new offer with them; accept hands the words and the adjusted steps to the agent (env PET_STEER).
 
 "Accept" starts the agent for the workflows in AGENTS (invoice, HR outreach); for the others it is logged.
 
@@ -33,7 +35,7 @@ import uuid
 from pathlib import Path
 
 from brain import workflow_model as wm
-from brain.recipe_live import CDP, MUTE_S, ROOT, RecipeWatch
+from brain.recipe_live import CDP, ROOT, RecipeWatch
 
 POLL_S, SETTLE_S = 0.5, 1.2
 CHROME, PREVIEW, EXCEL = "com.google.Chrome", "com.apple.Preview", "com.microsoft.Excel"
@@ -173,6 +175,7 @@ class WorkflowWatch(RecipeWatch):
         self.printed = 0
         self.stage = "quiet"
         self.answered: set[str] = set()             # workflows the human already answered an offer for, this session
+        self.declined: str | None = None            # X on this offer: the list shows the two best others until the next offer
         self.reset_at = 0.0
 
     # ---- one look at the screen (runs in a thread: Quartz, AppleScript and the decision model may block) ----
@@ -313,16 +316,22 @@ class WorkflowWatch(RecipeWatch):
                     say("   the workflow was finished by hand: starting a fresh session")
                     self._fresh()
 
-    async def _candidates(self) -> None:
-        """T0035: the likely workflows while it is not sure (stage 'candidates'), at most 4; [] clears them."""
+    async def _candidates(self, open_list: bool = False) -> None:
+        """T0035: the likely workflows while it is not sure (stage 'candidates'), at most 2 (+ the search, "Other"); [] clears them.
+        After X on an offer: the two best workflows not answered yet, whatever their odds, so the list is never empty."""
         lv, M = self.live, self.M
         quiet = self.run or self.offer or self.off or time.monotonic() < self.muted_until
-        keys = [] if quiet or self._stage()[0] != "candidates" else lv.candidates()[:4]
+        if quiet:
+            keys = []
+        elif self.declined:
+            keys = [w for _p, w in sorted(((lv.p[w], w) for w in M.wfs), reverse=True) if w not in self.answered][:2]
+        else:
+            keys = lv.candidates()[:2] if self._stage()[0] == "candidates" else []
         sig = tuple((w, round(lv.p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
-        if sig == self.sent_cands:
+        if sig == self.sent_cands and not open_list:
             return
         self.sent_cands = sig
-        await self.send({"type": "pet:candidates", "candidates": [
+        await self.send({"type": "pet:candidates", "open": open_list, "candidates": [
             {"key": w, "name": M.wfs[w]["name"], "p": round(lv.p[w], 2), "apps": self.items[w].apps if w in self.items else ["browser"]} for w in keys]})
 
     async def pick(self, msg: dict) -> None:
@@ -341,77 +350,75 @@ class WorkflowWatch(RecipeWatch):
             self.sent_cands = ()
             await self.send({"type": "pet:candidates", "candidates": []})
         d, lv = self.M.wfs[w], self.live
-        self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w}
+        self.declined = None
+        self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w, "steps": [label for _sid, label, _irr in d["steps"]], "said": []}
         if w in lv.finished and w in AGENTS:  # the person did one round by hand (one applicant, one invoice): offer the others
             msg = f"This looks like: {d['name']}. You did one by hand. Shall I do the others the same way?"
         else:
             msg = f"This looks like: {d['name']}. {lv.pet_line(w).capitalize()}. Shall I finish it?"
         say(f"   >>> OFFER to the pet: {msg}")
+        await self._suggest(msg)
+
+    async def _suggest(self, msg: str) -> None:
+        """The offer as the pet shows it: the steps as they stand (adjusted by the steer field, if it was used)."""
+        w = self.offer["item"]
         await self.send({
             "type": "pet:suggest", "suggestionId": self.offer["id"], "origin": "recall", "skillId": w, "sopReady": True, "message": msg,
-            "eligibleCount": 1, "traceId": None, "choices": ["accept", "not_now", "never", "something_else"], "workflowName": d["name"], "workflowKey": w,
-            "steps": [{"label": label, "app": "sheet" if i == 0 else "browser"} for i, (_sid, label, _irr) in enumerate(d["steps"])],
+            "eligibleCount": 1, "traceId": None, "choices": ["accept", "not_now", "never", "steer"], "workflowName": self.M.wfs[w]["name"], "workflowKey": w,
+            "steps": [{"label": label, "app": "sheet" if i == 0 else "browser"} for i, label in enumerate(self.offer["steps"])],
         })
+
+    async def _steer(self, offer_id: str, text: str) -> None:
+        """The person typed how to change the offer: adjust its steps, then show the offer again with them."""
+        from brain.workflow_steer import steer
+        o = self.offer
+        said = [*o["said"], text]
+        out = await asyncio.to_thread(steer, self.M.wfs[o["item"]]["name"], o["steps"], said)
+        if self.offer is not o or o["id"] != offer_id:  # answered or replaced meanwhile
+            return
+        o.update(id=f"rc-{uuid.uuid4().hex[:8]}", steps=out["steps"], said=said)
+        say(f"   >>> STEERED: {out['note']} · " + " → ".join(out["steps"]))
+        await self._suggest(f"Adjusted: {out['note']}. Shall I go ahead?")
 
     async def _run(self) -> None:
         await super()._run()  # the takeover of recipe_live: the CUA agent books the open invoices
         say("   the agent is done: starting a fresh session")
         self._fresh()
 
-    async def _lookup(self, pick_id: str, text: str, declined: str) -> None:
-        """Which stored workflow does the typed sentence mean? Up to three, the person picks one in the pet."""
-        from brain.workflow_chat import lookup
-        names = {w: d["name"] for w, d in self.M.wfs.items()}
-        try:
-            cands = (await asyncio.to_thread(lookup, text, declined, names))["candidates"] if text else []
-        except Exception as err:
-            say(f"       the lookup failed ({err!r:.120})")
-            cands = []
-        for c in cands:
-            say(f"       {c['name'][:42]:42} {c['p']:4.0%}")
-        if not cands:
-            say("       nothing stored fits")
-        if not self.offer or self.offer["id"] != pick_id:
-            return
-        await self.send({"type": "pet:options", "pickId": pick_id, "candidates": cands,
-                         "message": "Which one is it?" if cands else "I have nothing saved for that."})
-
-    async def picked(self, msg: dict) -> None:
-        """The person chose one from the list (key), or none of them (key null)."""
-        if not self.offer or msg.get("pickId") != self.offer["id"]:
-            return
-        key, self.offer = msg.get("key"), None
-        if key in self.M.wfs:
-            self.answered.add(key)
-            say(f"   >>> PICKED: {self.M.wfs[key]['name']}. No agent is started from this list. Carry on by hand.")
-        else:
-            say("   >>> PICKED: none of these")
-        await self.send({"type": "watch:state", "watching": True})
-
     async def choice(self, msg: dict) -> None:
         if not self.offer or msg.get("suggestionId") != self.offer["id"]:
             return
-        choice, w, self.offer = msg.get("choice"), self.offer["item"], None
+        if msg.get("choice") == "steer":  # the steer field: the offer stays, with adjusted steps
+            text = str(msg.get("editedText") or "").strip()[:300]
+            if text:
+                say(f"   >>> STEER: the person typed «{text[:120]}»")
+                self.steer_task = asyncio.create_task(self._steer(self.offer["id"], text))  # never block the pet's socket
+            return
+        offer, self.offer = self.offer, None
+        choice, w = msg.get("choice"), offer["item"]
         self.answered.add(w)
         if choice == "accept" and w in AGENTS:
             say("   >>> ACCEPTED: the agent takes over. Watching pauses until it is done.")
             self.takeover_module = AGENTS[w]
-            self.takeover_steps = [{"id": sid, "label": label} for sid, label, _irr in self.M.wfs[w]["steps"]] if AGENTS[w] else None
+            if not AGENTS[w]:
+                self.takeover_steps = None
+            elif offer["said"]:  # steered: the adjusted steps (the agent's own step ids no longer line up)
+                self.takeover_steps = [{"id": f"steered-{i}", "label": label} for i, label in enumerate(offer["steps"], 1)]
+            else:
+                self.takeover_steps = [{"id": sid, "label": label} for sid, label, _irr in self.M.wfs[w]["steps"]]
+            from brain.workflow_steer import agent_note
+            self.takeover_steer = agent_note(offer["said"], offer["steps"]) if offer["said"] else None
             self.run = {"id": "starting"}  # no second offer while it starts
             self.run_task = asyncio.create_task(self._run())  # never block the pet's socket: Stop must get through
-            return
-        if choice == "something_else":  # "No, something else": the person types what they are doing
-            text = str(msg.get("editedText") or "").strip()
-            say(f"   >>> NO, SOMETHING ELSE: the person typed «{text[:120]}»")
-            self.offer = {"id": f"rc-pick-{uuid.uuid4().hex[:6]}", "item": None}  # no offer and no list until it is answered
-            self.pick_task = asyncio.create_task(self._lookup(self.offer["id"], text, w))  # never block the pet's socket
             return
         if choice == "accept":
             say("   >>> ACCEPTED, but no agent exists for this workflow yet. Carry on by hand.")
         elif choice == "never":
             self.off = True
             say("   >>> NEVER: no more offers in this session")
-        else:
-            self.muted_until = time.monotonic() + MUTE_S
-            say(f"   >>> {choice}: quiet for {MUTE_S // 60} minutes")
+        else:  # X (not now): straight back to the list, the two best other workflows and the search; watching goes on
+            self.declined = w
+            say("   >>> NOT NOW: back to the list of likely workflows")
         await self.send({"type": "watch:state", "watching": True})
+        if self.declined:
+            await self._candidates(open_list=True)

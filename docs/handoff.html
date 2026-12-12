@@ -116,7 +116,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
   <li><b>At most 2 options plus "Other:".</b> In "Other:" the user describes the task in their own words, and a model maps it to a known routine.</li>
   <li><b>Picked:</b> the computer-using agent runs it, with a Review on irreversible steps.</li>
  </ol>
- <p><b>Built so far</b> (T0034, T0035): workflows are JSON data. Every window switch, filled field and click updates the probability of each workflow. Below 90 % the pet shows a "maybe" list (up to 4) with a natural-language search; at 90 % one offer, with "No, something else". Invoice → ERP runs end to end with the agent; the HR outreach agent is wired but has not run yet.</p>
+ <p><b>Built so far</b> (T0034, T0035): workflows are JSON data. Every window switch, filled field and click updates the probability of each workflow. Below 95 % the pet shows a "maybe" list (at most 2) with a natural-language search; at 95 % one offer. X on the offer goes back to the list; a text field on the offer adjusts its steps before the agent runs. Invoice → ERP runs end to end with the agent; the HR outreach agent is wired but has not run yet.</p>
  <h3>Design points we agreed to watch</h3>
  <ul>
   <li><b>Opening a file says little.</b> The same sheet starts outreach and CRM work. Rank by context (file type, window title, URL, time, weekday) and re-rank after the first actions.</li>

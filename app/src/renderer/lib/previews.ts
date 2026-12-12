@@ -41,8 +41,7 @@ const recorded = { steps: [{ label: "Copy company name", app: 'browser' as const
 const candidates: Candidate[] = [
   { key: 'invoice_to_erp', name: 'Invoice into the ERP', p: 0.54, apps: ['pdf', 'browser'] },
   { key: 'credit_note_to_erp', name: 'Credit note into the ERP', p: 0.22, apps: ['pdf', 'browser'] },
-  { key: 'pay_invoice_bank', name: 'Pay an invoice', p: 0.11, apps: ['pdf', 'browser'] },
-];
+]; // at most 2 (+ the search, "Other"), as the brain sends them
 
 export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Watching', view: { phase: 'watching' } },
@@ -54,7 +53,7 @@ export const PREVIEWS: { label: string; view: View }[] = [
   // T0027: Leads → CRM offer and its field-table preflight
   { label: 'Offer CRM', view: { phase: 'offer', suggestion: { id: 'preview', message: CRM_SCENARIO.message, eligible: 7, workflowName: CRM_SCENARIO.workflowName, workflowKey: CRM_SCENARIO.workflowKey,
     steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Open the CRM', app: 'browser' }, { label: 'Fill form', app: 'browser' }, { label: 'Save contact', app: 'browser' }, { label: 'Mark Added', app: 'sheet' }], // T0031: more steps, the strip scrolls
-    estimate: { byHandMin: 10, petMin: 1 } } } },
+    estimate: { byHandMin: 10, petMin: 1 }, canSteer: true } } }, // the steer field
   { label: 'Offer recorded', view: { phase: 'offer', suggestion: { id: 'preview', message: 'You built 2 CRM records from 4 sources. Do the next account?', eligible: 3, workflowName: 'Sources → CRM',
     ...recorded, estimate: { byHandMin: 10, petMin: 1 } } } }, // T0031
   { label: 'Maybe', view: { phase: 'watching', learning, candidates } }, // T0035

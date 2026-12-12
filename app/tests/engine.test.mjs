@@ -67,10 +67,10 @@ describe('createEngine', () => {
     assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
 
     timers.advance(SCENARIO.offerAfterMs - 1);
-    // T0035: halfway it is not sure yet: three guesses
+    // T0035: halfway it is not sure yet: two guesses (+ the search)
     const maybe = sent.splice(0);
     assert.deepEqual(maybe.map((m) => m.type), ['pet:candidates']);
-    assert.equal(maybe[0].candidates.length, 3);
+    assert.equal(maybe[0].candidates.length, 2);
 
     timers.advance(1);
     assert.deepEqual(sent.shift(), { type: 'pet:candidates', candidates: [] }); // sure now: the guesses go
@@ -125,37 +125,30 @@ describe('createEngine', () => {
     assert.equal(sent.length, 0); // the timed offer does not come a second time
   });
 
-  it('mutes on not_now, then restarts after muteMs', () => {
-    const startNow = 50_000;
-    const { engine, sent, timers } = setup(startNow);
+  it('X (not_now) goes straight back to the open list, still watching; a pick offers again', () => {
+    const { engine, sent, timers } = setup();
     engine.start();
     timers.advance(SCENARIO.offerAfterMs);
 
     const suggest = sent.find((m) => m.type === 'pet:suggest');
     sent.length = 0;
 
-    engine.receive({
-      type: 'pet:choice',
-      suggestionId: suggest.suggestionId,
-      choice: 'not_now',
-    });
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'not_now' });
 
-    assert.deepEqual(sent.splice(0), [
-      { type: 'pet:muted', untilMs: startNow + SCENARIO.offerAfterMs + SCENARIO.muteMs },
-    ]);
+    const [state, list, ...rest] = sent.splice(0);
+    assert.deepEqual(state, { type: 'watch:state', watching: true });
+    assert.equal(list.type, 'pet:candidates');
+    assert.equal(list.open, true);
+    assert.equal(list.candidates.length, 2);
+    assert.ok(list.candidates.every((c) => c.key !== suggest.workflowKey || !suggest.workflowKey)); // the declined one is not listed
+    assert.equal(rest.length, 0);
 
-    timers.advance(SCENARIO.muteMs - 1);
+    timers.advance(SCENARIO.muteMs); // nothing is muted, and no timed offer comes back by itself
     assert.equal(sent.length, 0);
 
-    timers.advance(1);
-    assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
-
-    timers.advance(SCENARIO.offerAfterMs - 1);
-    assert.deepEqual(sent.splice(0).map((m) => m.type), ['pet:candidates']); // T0035
-
-    timers.advance(1);
+    engine.receive({ type: 'pet:pick', key: list.candidates[0].key, from: 'candidate' });
     assert.deepEqual(sent.map((m) => m.type), ['pet:candidates', 'pet:suggest']);
-    assert.notEqual(sent[0].suggestionId, suggest.suggestionId);
+    assert.notEqual(sent[1].suggestionId, suggest.suggestionId);
   });
 
   it('stops offering permanently on this engine after never', () => {

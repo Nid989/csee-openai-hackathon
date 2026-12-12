@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import sys
 import threading
 import time
@@ -236,6 +237,8 @@ def run(args) -> int:
     screen.find_windows()
     island = Island(args.events, args.origin, targets)
     sop = SOP.read_text() + RUN_NOTES.replace("{origin}", args.origin)
+    if os.getenv("PET_STEER"):  # the offer's steer field (brain/workflow_steer.py): narrows or rewords the work, never lifts a rule
+        sop += "\n\nADJUSTED FOR THIS RUN BY THE PERSON (follow it within the SOP and the safety rules above):\n" + os.environ["PET_STEER"]
     graph = ca.build_graph(screen, island, sop, args, InMemorySaver())
     config: dict[str, Any] = {"configurable": {"thread_id": thread}, "recursion_limit": 3 * args.max_steps + 20}
     if tracing.TRACING:

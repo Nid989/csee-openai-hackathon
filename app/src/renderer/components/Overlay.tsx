@@ -65,7 +65,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const acting = phase === 'working' || phase === 'paused';
   // After "not now" on an offer the island says so for a moment, so the dismissal is not silent.
   const [ack, setAck] = useState(false);
-  const [pickDone, setPickDone] = useState<string | null>(null); // T0034: this pick list was answered
   useEffect(() => { if (!ack) return; const t = setTimeout(() => setAck(false), 2400); return () => clearTimeout(t); }, [ack]);
   const [fcHidden, setFcHidden] = useState<string | null>(null); // T0030: hidden for this applicant; the ear brings it back
   const forecasting = view.forecast?.status === 'acting' || view.forecast?.status === 'ask';
@@ -81,13 +80,16 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     return () => clearTimeout(t);
   }, [query]);
   const maybeAvail = phase === 'watching' && (!!view.candidates?.length || !!query.trim());
-  const maybeOpen = maybeAvail && (maybeHover || !!query.trim() || !!view.maybeOpen);
+  // After X on an offer the brain opens the list itself: it stays while the pointer is on the island, and closes
+  // 4 s after the pointer is away (or on a pick or Esc).
+  const [listPinned, setListPinned] = useState(false);
+  useEffect(() => { if (view.listOpened) setListPinned(true); }, [view.listOpened]);
+  const maybeOpen = maybeAvail && (maybeHover || listPinned || !!query.trim() || !!view.maybeOpen);
 
   // Which card the island shows, most urgent first. A parked question rides on top of the running work.
   const card =
     view.ask && askDone !== view.ask.askId ? 'ask'
     : phase === 'offer' && suggestion ? 'offer'
-    : view.pick && pickDone !== view.pick.id ? 'pick' // T0034
     : phase === 'preflight' && preflight ? 'preflight'
     : rule ? 'rule' // short-lived and answers the question that caused it, so it goes first
     : question && laterId !== question.id ? 'question'
@@ -112,7 +114,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
     : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
     : card === 'save' ? 60 + 46 + (doneSteps.length ? 20 + doneSteps.length * 20 : 0)
-    : card === 'pick' ? 96 + view.pick!.candidates.length * 38
     : card === 'review' && routine!.frames?.length ? 60 + 48
     : card ? 60 : 0;
 
@@ -127,6 +128,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // T0036: off and watching alike; never while it works or a card is up.
   const panelOK = !!settings && !card && !acting && !dragging && (phase === 'off' || phase === 'watching' || phase === 'muted');
   const overIsland = hoverAt === 0 || pointerIn;
+  useEffect(() => { if (!listPinned || overIsland) return; const t = setTimeout(() => setListPinned(false), 4000); return () => clearTimeout(t); }, [listPinned, overIsland]);
   // T0031: hovering near the notch opens the full view, while off and while watching alike. After
   // "Assist me" it stays shut until the pointer has left, or it would reopen right under the cursor.
   const [hoverBlocked, setHoverBlocked] = useState(false);
@@ -371,14 +373,14 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             <OfferCard s={suggestion} pet={pet} menuBar={menuBar} preparing={view.preparing}
               onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck(true); }}
               onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }}
-              onOther={(text) => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'something_else', editedText: text })} />
+              onSteer={(text) => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'steer', editedText: text })} />
           )}
 
           {card === 'maybe' && ( // T0035
             <div className="maybe-wrap" style={{ top: head }}>
               <MaybeList view={view} pet={pet} query={query} onType={setQuery}
-                onPick={(key, from) => { send({ type: 'pet:pick', key, from }); setQuery(''); setMaybeHover(false); }}
-                onClose={() => setMaybeHover(false)} />
+                onPick={(key, from) => { send({ type: 'pet:pick', key, from }); setQuery(''); setMaybeHover(false); setListPinned(false); }}
+                onClose={() => { setMaybeHover(false); setListPinned(false); }} />
             </div>
           )}
 
@@ -469,26 +471,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                   <GlassButton icon="check" tone="go" label="Send" onClick={() => answer(reply)} />
                   <GlassButton icon="x" tone="stop" label="Cancel" onClick={stop} />
                 </form>
-              </div>
-            );
-          })()}
-
-          {card === 'pick' && view.pick && (() => { // T0034: after "No, something else", the person picks the workflow
-            const p = view.pick;
-            const pick = (key: string | null) => { send({ type: 'pet:picked', pickId: p.id, key }); setPickDone(p.id); };
-            return (
-              <div className="panel cands picks">
-                <span className="did-title">{p.message}</span>
-                {p.candidates.map((c) => (
-                  <button key={c.key} type="button" className="cand cand-pick" onClick={() => pick(c.key)} onPointerEnter={() => host.setHit(true)}>
-                    <span className="cand-name">{c.name}</span>
-                    <span className="cand-bar"><i style={{ width: `${Math.round(c.p * 100)}%` }} /></span>
-                    <span className="cand-p">{Math.round(c.p * 100)}%</span>
-                  </button>
-                ))}
-                <div className="actions picks-foot">
-                  <TextButton label={p.candidates.length ? 'None of these' : 'OK'} onClick={() => pick(null)} />
-                </div>
               </div>
             );
           })()}

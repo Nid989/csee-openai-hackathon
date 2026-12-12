@@ -164,6 +164,7 @@ class RecipeWatch:
         self.last_seen = ""
         self.takeover_module: str | None = None  # T0034: another agent than the invoice one (workflow_watch sets it per offer)
         self.takeover_steps: list[dict] | None = None
+        self.takeover_steer: str | None = None  # the person's words from the offer's steer field (workflow_watch), env PET_STEER for the agent
 
     # ---- watching ----
 
@@ -313,6 +314,7 @@ class RecipeWatch:
         module = self.takeover_module or ("executor.prototype_scripted_invoices" if TAKEOVER == "scripted" else "executor.prototype_cua_invoices")
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-u", "-m", module, "--events", cwd=str(ROOT),
+            env={**os.environ, "PET_STEER": self.takeover_steer or ""},
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, limit=1 << 22)
         self.run = {"id": run_id, "proc": proc, "steps_sent": False}
         self.agent_active(True)

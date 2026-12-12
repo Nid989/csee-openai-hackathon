@@ -470,6 +470,8 @@ def run(args) -> int:
     island = ConsoleIsland(events=args.events, erp_origin=args.erp)
     before = {str(r.get("invoice_no", "")).lower() for r in (lambda d: d.get("invoices", d))(erp("/api/invoices", args.erp))}
     sop = SOP.read_text().replace("{invoices_dir}", str(INVOICES)).replace("{erp_origin}", args.erp)
+    if os.getenv("PET_STEER"):  # the offer's steer field (brain/workflow_steer.py): narrows or rewords the work, never lifts a rule
+        sop += "\n\nADJUSTED FOR THIS RUN BY THE PERSON (follow it within the SOP and the safety rules above):\n" + os.environ["PET_STEER"]
     graph = ca.build_graph(screen, island, sop, args, InMemorySaver())
     config: dict[str, Any] = {"configurable": {"thread_id": thread}, "recursion_limit": 3 * args.max_steps + 20}
     if tracing.TRACING:

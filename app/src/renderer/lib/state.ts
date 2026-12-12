@@ -1,14 +1,12 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Candidate, Chip, Option3, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Pattern, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Candidate, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Pattern, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
 import type { Tab } from '../../shared/settings';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
 
 export interface View {
   phase: Phase;
-  /** T0034: after "No, something else": pick one of these (empty: nothing saved fits). */
-  pick?: { id: string; message: string; candidates: Option3[] };
-  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null; /** T0034: the offer has a "No, something else" answer */ canOther?: boolean; workflowName?: string; workflowKey?: string; frames?: string[] }; // T0027: workflow, T0031: frames
+  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null; /** the offer has a steer field */ canSteer?: boolean; workflowName?: string; workflowKey?: string; frames?: string[] }; // T0027: workflow, T0031: frames
   /** Distinct actions of the current run, in order, for the detailed save card ("What I did"). */
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
@@ -58,6 +56,8 @@ export interface View {
   searchText?: string;
   /** T0035: previews only: the maybe list is open. */
   maybeOpen?: boolean;
+  /** Counts up when the brain opens the list itself (pet:candidates open, after X on an offer). */
+  listOpened?: number;
 }
 
 export const initialView: View = { phase: 'off' };
@@ -68,7 +68,7 @@ export function reduce(view: View, msg: BrainMsg): View {
     const { type: _type, ...home } = msg;
     return { ...view, home };
   }
-  if (msg.type === 'pet:candidates') return { ...view, candidates: msg.candidates.length ? msg.candidates : undefined }; // T0035
+  if (msg.type === 'pet:candidates') return { ...view, candidates: msg.candidates.length ? msg.candidates : undefined, ...(msg.open ? { listOpened: (view.listOpened ?? 0) + 1 } : {}) }; // T0035
   if (msg.type === 'search:result') return { ...view, search: { query: msg.query, hits: msg.hits } };
   if (msg.type === 'forecast:clear') return { ...view, forecast: undefined, due: undefined };
   if (msg.type === 'forecast:due') return { ...view, forecast: undefined, due: msg.people, pattern: msg.pattern };
@@ -95,9 +95,7 @@ function step(view: View, msg: BrainMsg): View {
       return { phase: msg.watching ? 'watching' : 'off' };
     case 'pet:suggest':
       return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount, steps: msg.steps, estimate: msg.estimate,
-        workflowName: msg.workflowName, workflowKey: msg.workflowKey, frames: msg.frames, canOther: msg.choices?.includes('something_else') } };
-    case 'pet:options':
-      return { phase: 'watching', pick: { id: msg.pickId, message: msg.message, candidates: msg.candidates ?? [] } }; // T0027, T0031: frames
+        workflowName: msg.workflowName, workflowKey: msg.workflowKey, frames: msg.frames, canSteer: msg.choices?.includes('steer') } };
     case 'run:preflight':
       return { phase: 'preflight', preflight: { runId: msg.runId, draftVersion: msg.draftVersion, drafts: msg.drafts, flagged: msg.flagged } };
     case 'run:progress': {
