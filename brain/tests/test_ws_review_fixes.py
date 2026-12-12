@@ -177,3 +177,40 @@ def test_a_web_page_origin_cannot_connect(tmp_path):
                     assert json.loads(await ws.recv())["type"] == "watch:state"
 
     asyncio.run(go())
+
+
+def test_drafts_are_written_while_the_offer_is_shown_and_reused(tmp_path, monkeypatch):
+    """The drafts need only the message template (code), so they start with the offer, in parallel
+    with naming the routine; accepting reuses them instead of a second, sequential LLM call."""
+    from brain import writer
+    from brain.gate import Watcher
+    from brain.schema import Preflight
+
+    calls = []
+
+    def fake_plan(sop, records, run_id, **kw):  # offline: never the real model
+        calls.append(run_id)
+        return Preflight(run_id=run_id, draft_version=1, issues=[],
+                         drafts={r.id: f"early {r.id}" for r in records},
+                         recipients=[{"record_id": r.id, "name": r.id, "company": ""}
+                                     for r in records])
+
+    monkeypatch.setattr(writer, "llm_enabled", lambda: True)
+    monkeypatch.setattr(writer, "plan", fake_plan)
+
+    async def go():
+        b, _snap, sent = brain_with(tmp_path, {})
+        obs, snap = load("two-leads")
+        b.watcher = Watcher()
+        b.watcher.snapshot = snap
+        for o in obs:
+            b.watcher.ingest(o)
+        d = b.watcher.tick(max(o.ts for o in obs) + 1)
+        await b._offer(d)
+        assert "drafts" in b.offer  # started together with the SOP draft, before any answer
+        await b._choice({"suggestionId": b.offer["suggestion_id"], "choice": "accept"})
+        pf = next(m for m in sent if m["type"] == "run:preflight")
+        assert len(calls) == 1 and pf["runId"] == calls[0]
+        assert all(dr["text"].startswith("early ") for dr in pf["drafts"])
+
+    asyncio.run(go())

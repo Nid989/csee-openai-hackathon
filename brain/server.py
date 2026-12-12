@@ -199,6 +199,12 @@ def scope_from_env() -> Scope:
     )
 
 
+def _rows_key(records: list[SourceRecord]) -> tuple:
+    """What the drafts depend on: the rows and their values (Status aside)."""
+    return tuple((r.id, tuple(sorted((k, v) for k, v in r.fields.items() if k.lower() != "status")))
+                 for r in records)
+
+
 def _minutes(v) -> float | None:
     """The pet's "Not now" pick (1, 2 or 5 min); anything else falls back to PET_MUTE_S."""
     try:
@@ -618,6 +624,31 @@ class Brain:
             "sessions": d.sessions,
         }
         offer["sop_task"].add_done_callback(lambda _t: self._flush_gates(offer))
+        self._prefetch_drafts(offer, d, saved, snap)
+
+    def _prefetch_drafts(self, offer: dict, d: Decision, saved: Sop | None, snap) -> None:
+        """Write the message drafts while the offer is on screen, in parallel with naming the
+        routine: the drafts need only the message template, which comes from the recorded round
+        (code), not from the LLM plan. _preflight uses them when the template and rows still match,
+        so "Do it" waits for max(naming, drafts) minus reading time instead of their sum."""
+        if not writer.llm_enabled() or (saved is None and d.routine is None):
+            return
+        wanted = set(d.candidate.remaining_entities)
+        records = [r for r in (snap.records if snap else []) if r.id in wanted]
+        if not records:
+            return
+        run_id, draft_trace_id = f"run-{uuid.uuid4().hex[:8]}", llm.new_trace_id()
+        session = self.session_id
+        rc, sessions = d.routine, d.sessions
+
+        def work():
+            quick = saved or writer.template_sop(rc, sessions, snap, build_plan(rc, sessions))
+            with llm.trace_context(session_id=session, user_id=USER_ID):
+                pf = writer.plan(quick, records, run_id, **llm.with_trace_id(draft_trace_id))
+            return quick.message_template, _rows_key(records), pf
+
+        offer["drafts"] = {"run_id": run_id, "trace_id": draft_trace_id,
+                           "task": asyncio.ensure_future(asyncio.to_thread(work))}
 
     async def _offer(self, d: Decision) -> None:
         cand, key = d.candidate, d.key
@@ -721,12 +752,23 @@ class Brain:
         session = self.session_id
 
         draft_trace_id = llm.new_trace_id()
+        pf: Preflight | None = None
+        pre = offer.get("drafts")
+        if pre:
+            try:
+                tmpl, key, early = await pre["task"]
+                if tmpl == sop.message_template and key == _rows_key(records):
+                    pf, run_id, draft_trace_id = early, pre["run_id"], pre["trace_id"]
+                    log("draft-messages: drafted while the offer was shown")
+            except Exception as err:
+                log(f"early drafts failed ({err!r}), drafting now")
 
         def work() -> Preflight:
             with llm.trace_context(session_id=session, user_id=USER_ID):
                 return writer.plan(sop, records, run_id, **llm.with_trace_id(draft_trace_id))
 
-        pf = await asyncio.to_thread(work)
+        if pf is None:
+            pf = await asyncio.to_thread(work)
         names = {r["record_id"]: r["name"] for r in pf.recipients}
         self.run = {
             "run_id": run_id,
