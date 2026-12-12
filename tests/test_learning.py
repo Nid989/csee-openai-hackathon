@@ -46,7 +46,7 @@ def test_learning_mode_sends_state_and_review_thumbnails(monkeypatch, tmp_path):
     asyncio.run(scenario())
     humans = sum(1 for o in obs if o.actor == "human")
     learn = [m for m in sent if m["type"] == "learn:state"]
-    assert learn == [{"type": "learn:state", "since": 1000, "steps": humans, "paused": True}]
+    assert learn == [{"type": "learn:state", "since": 1000, "steps": humans}]
     routine = next(m for m in sent if m["type"] == "review:list")["routines"][0]
     assert 0 < len(routine["frames"]) <= server.REVIEW_THUMBS
     assert all(f.startswith("data:image/jpeg") for f in routine["frames"])

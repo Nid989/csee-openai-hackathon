@@ -34,6 +34,10 @@ export interface View {
   settingsOpen?: boolean;
   /** T0032: previews only: the island as it is while hovered (wide, gear), pet picker still shut. */
   peek?: boolean;
+  /** Previews only: the sleeping pet starts its nudge at once (it wakes and points at the notch). */
+  nudge?: boolean;
+  /** Previews only: the app in front, as main reports it in the real overlay (host.onFront). */
+  front?: { name: string; icon?: string };
   /** T0021: previews only, the tab the open panel shows. */
   settingsTab?: Tab;
   /** T0021: the notch home (KPIs, saved routines, allowlist, recorder); kept across every phase. */
@@ -49,7 +53,7 @@ export interface View {
 export const initialView: View = { phase: 'off' };
 
 export function reduce(view: View, msg: BrainMsg): View {
-  if (msg.type === 'learn:state') return { ...view, learning: { since: msg.since, steps: msg.steps, paused: msg.paused } };
+  if (msg.type === 'learn:state') return { ...view, learning: { since: msg.since, steps: msg.steps } };
   if (msg.type === 'home:state') {
     const { type: _type, ...home } = msg;
     return { ...view, home };

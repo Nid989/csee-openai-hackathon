@@ -38,7 +38,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
   };
   const headTop = menuBar + 4;
   const stripTop = Math.max(HERO_H + 8, menuBar + 80);
-  const fills = /crm|form/i.test(s.workflowName ?? ''); // fills records rather than sending messages
+  const fills = /crm|erp|form/i.test(s.workflowName ?? ''); // fills records rather than sending messages
 
   return (
     <div className="offer" style={{ animationDelay: '0.05s' }}>

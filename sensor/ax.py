@@ -92,12 +92,8 @@ VALUES = _on("AX_VALUES", "off")
 
 
 def allowed_apps() -> set[str] | None:
-    """Bundle ids the sensor may look at; None = every app (AX_APPS=all)."""
-    raw = os.getenv("AX_APPS", "").strip()
-    if raw.lower() == "all":
-        return None
-    extra = {b.strip() for b in raw.split(",") if b.strip()}
-    return DEFAULT_APPS | extra
+    """Every app is observed (no whitelisting/blocklisting)."""
+    return None
 
 
 def value_shape(text: str) -> str | None:
@@ -545,7 +541,7 @@ class AXSensor:
     def in_scope(self, bundle_id: str) -> bool:
         if bundle_id in PET_BUNDLE_IDS:
             return False
-        return self.allowed is None or bundle_id in self.allowed
+        return True
 
     def _send(self, kind: str, node: Node | None = None, **kw) -> None:
         front = self._front

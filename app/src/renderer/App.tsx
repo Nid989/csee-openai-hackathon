@@ -39,7 +39,10 @@ export function App() {
     };
     const offs = [
       host.onPet((p) => setPet(petKind(p))),
-      host.onWatch((on) => b.send({ type: 'watch:toggle', watching: on })),
+      host.onWatch((on) => {
+        dispatch({ kind: 'msg', msg: { type: 'watch:state', watching: on } });
+        b.send({ type: 'watch:toggle', watching: on });
+      }),
       host.onEscape(cancel),
     ];
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
@@ -56,7 +59,10 @@ export function App() {
 
   useEffect(() => { host.watchChanged(view.phase !== 'off'); }, [view.phase === 'off']);
 
-  const onWatch = (on: boolean) => send({ type: 'watch:toggle', watching: on });
+  const onWatch = (on: boolean) => {
+    dispatch({ kind: 'msg', msg: { type: 'watch:state', watching: on } });
+    send({ type: 'watch:toggle', watching: on });
+  };
   const onAnswered = (what: Answer) => dispatch({ kind: 'answered', what });
   const choosePet = (p: PetKind) => { setPet(p); host.setPet(p); };
   // T0020: the notch panel; the same SETTINGS also build the tray menu in main.

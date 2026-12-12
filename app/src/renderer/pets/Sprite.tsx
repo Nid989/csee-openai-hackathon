@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Mood, PetKind } from '../../shared/protocol';
 import './pets.css';
 
@@ -47,16 +47,35 @@ function anims(c: number[]): Record<Mood, Anim> {
   };
 }
 
+/** Idle in the notch: asleep, and now and then a nudge (wakes, looks at the notch, points at it, dozes off). */
+export type Pose = 'sleep' | 'nudge';
+const ASLEEP: Cell = [0, 3];
+// Looking to the viewer's right: the pet sleeps in the left ear, so that is where the notch is.
+const LOOK: Record<PetKind, Cell[]> = { felix: [[9, 2], [9, 3], [9, 4]], pip: [[9, 2], [9, 3], [9, 4]], clippy: [[1, 0]] };
+const POINT: Cell[] = [[3, 1], [3, 2], [3, 1], [3, 2], [3, 1], [3, 2]]; // the raised paw is on that side too
+export const NUDGE_FPS = 5;
+
+function poses(kind: PetKind): Record<Pose, Anim> {
+  const look = LOOK[kind], far = look[look.length - 1];
+  return {
+    sleep: { frames: [ASLEEP], fps: 1, loop: true },
+    nudge: { frames: [[0, 2], REST, REST, ...look, far, far, ...POINT, far, far, REST, [0, 4], ASLEEP], fps: NUDGE_FPS, loop: false },
+  };
+}
+const POSES = Object.fromEntries(Object.keys(SHEETS).map((k) => [k, poses(k as PetKind)])) as Record<PetKind, Record<Pose, Anim>>;
+/** How long a nudge plays before the pet is asleep again. */
+export const nudgeMs = (kind: PetKind) => (POSES[kind].nudge.frames.length / NUDGE_FPS) * 1000;
+
 const ANIMS = Object.fromEntries(Object.entries(SHEETS).map(([k, s]) => [k, anims(s.counts)])) as Record<PetKind, Record<Mood, Anim>>;
 
-/** Current sprite cell for a mood. Static (rest frame) under prefers-reduced-motion. */
-function useCell(kind: PetKind, mood: Mood): Cell {
-  const anim = ANIMS[kind][mood];
+/** Current sprite cell for a mood (or a pose, which wins). Static (rest frame) under prefers-reduced-motion. */
+function useCell(kind: PetKind, mood: Mood, pose?: Pose): Cell {
+  const anim = pose ? POSES[kind][pose] : ANIMS[kind][mood];
   const [state, setState] = useState({ anim, i: 0 });
 
   useEffect(() => {
     const last = anim.frames.length - 1;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (anim.frames.length === 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setState({ anim, i: anim.loop ? 0 : last });
       return;
     }
@@ -73,10 +92,11 @@ function useCell(kind: PetKind, mood: Mood): Cell {
   return anim.frames[state.anim === anim ? state.i : 0];
 }
 
-/** A pet from its sprite sheet, standing on the bottom edge of a `width` x `height` box. */
-export function Sprite({ kind, mood, height = 64, width }: { kind: PetKind; mood: Mood; height?: number; width: number }) {
+/** A pet from its sprite sheet, standing on the bottom edge of a `width` x `height` box.
+ * `children` are drawn over the sprite cell (the glasses and the book while it studies). */
+export function Sprite({ kind, mood, pose, height = 64, width, children }: { kind: PetKind; mood: Mood; pose?: Pose; height?: number; width: number; children?: ReactNode }) {
   const sheet = SHEETS[kind];
-  const [row, col] = useCell(kind, mood);
+  const [row, col] = useCell(kind, mood, pose);
   const h = height * (sheet.zoom ?? 1);
   const w = (h * sheet.cellW) / sheet.cellH;
   return (
@@ -90,7 +110,7 @@ export function Sprite({ kind, mood, height = 64, width }: { kind: PetKind; mood
           backgroundSize: `${8 * w}px ${sheet.counts.length * h}px`,
           backgroundPosition: `${-col * w}px ${-row * h}px`,
         }}
-      />
+      >{children}</div>
     </div>
   );
 }

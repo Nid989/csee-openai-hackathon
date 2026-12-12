@@ -25,7 +25,7 @@ DONE_STATUSES = frozenset({"sent", "done", "pending", "in progress",
 
 # T0025: browser tokens carry the site (`browser@crm|…`), so routines on different sites stay
 # apart. Local mock apps by port; any other origin is named host:port.
-SITES = {8790: "network", 8791: "crm", 8792: "erp", 8793: "hr"}
+SITES = {8790: "network", 8791: "crm", 8792: "erp", 3792: "erp", 8793: "hr"}
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _SENSITIVE_RE = re.compile(
@@ -373,7 +373,6 @@ def sessionize(
             prev_app = prev.app.app_class
             idle_cut = (o.ts - prev.ts) >= gap_ms
             switched_app = cur_app != prev_app
-            left_allowlist = switched_app and (cur_app not in allow or prev_app not in allow)
             returned_after_outcome = switched_app and has_outcome and cur_app == start_app
             # the round's own bookkeeping (Status = Sent on the same record) still belongs to it;
             # the next event after that bookkeeping starts a new session
@@ -382,7 +381,7 @@ def sessionize(
                 cur_tokens.append(tok)
                 closing = True
                 continue
-            if idle_cut or left_allowlist or returned_after_outcome or closing:
+            if idle_cut or returned_after_outcome or closing:
                 flush()
 
         if not cur_obs:

@@ -25,7 +25,7 @@ export const NOTCH_PANEL_H = 116; // padding 14 + pets 54 + gap 8 + Quit 20 + pa
 
 export function NotchPanel({ settings, status, top }: {
   settings: Settings; top: number;
-  /** What Assist me is doing right now: Watching, Paused, Off. */
+  /** What Assist me is doing right now: Watching, Off. */
   status: string;
   home?: Home;
   /** Previews only; the panel always opens the same way. */

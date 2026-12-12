@@ -19,8 +19,8 @@ export interface PlanStep { id: string; label: string; app: 'sheet' | 'browser' 
 export interface Estimate { byHandMin: number; petMin: number }
 /** A routine the after-review found in the watch session (T0015). */
 export interface Routine { id: string; name: string; summary: string; count: number; totalS: number; offeredLive: boolean; /** Learning Mode (T0016): thumbnail data URLs, one per step */ frames?: string[] }
-/** Learning Mode (T0016): since = start in ms epoch, steps = human actions seen, paused = an out-of-scope app is in front. */
-export interface Learning { since: number; steps: number; paused: boolean }
+/** Learning Mode (T0016): since = start in ms epoch, steps = human actions seen. */
+export interface Learning { since: number; steps: number }
 
 /** T0021 notch home: totals across every run (brain/home.py, skills/stats.json). */
 export interface Stats { runs: number; rowsDone: number; secondsSaved: number; since: number }

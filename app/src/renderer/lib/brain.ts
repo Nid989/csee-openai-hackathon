@@ -31,6 +31,7 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
   let ws: WebSocket | null = null;
   let engine: { receive(m: PetMsg): void; start(): void; stop(): void } | null = null;
   let closed = false;
+  let desiredWatching = true;
 
   const startDemo = () => {
     if (closed || engine) return;
@@ -40,12 +41,21 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
   };
 
   // Overlay with a brain: never fall back to the scripted demo (the jury would see fake sends).
-  // Reconnect every second instead, and start watching as soon as the brain answers.
+  // Reconnect every second instead, and keep Assist me running as soon as the brain answers.
   const open = () => {
     if (closed) return;
     ws = new WebSocket(URL);
-    ws.onopen = () => { onSource('brain'); ws!.send(JSON.stringify({ type: 'watch:toggle', watching: true })); };
-    ws.onmessage = (e) => { try { onMsg(normalize(JSON.parse(String(e.data)))); } catch { /* ignore malformed frames */ } };
+    ws.onopen = () => { onSource('brain'); ws!.send(JSON.stringify({ type: 'watch:toggle', watching: desiredWatching })); };
+    ws.onmessage = (e) => {
+      try {
+        const msg = normalize(JSON.parse(String(e.data)));
+        if (msg.type === 'watch:state' && !msg.watching && desiredWatching) {
+          ws!.send(JSON.stringify({ type: 'watch:toggle', watching: true }));
+          return;
+        }
+        onMsg(msg);
+      } catch { /* ignore malformed frames */ }
+    };
     ws.onclose = () => { if (!closed) setTimeout(open, 1000); };
   };
   if (tryBrain) open();
@@ -53,6 +63,7 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
 
   return {
     send(msg) {
+      if (msg.type === 'watch:toggle') desiredWatching = msg.watching;
       if (engine) engine.receive(msg);
       else if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
     },

@@ -18,7 +18,6 @@ Beyond the observations, one batch also carries what the sensor does not emit as
     │                              metadata.frame_id joins it to its obs:* event
     ├─ mouse:trail                 cursor points [ts, x, y] (global screen points, top-left origin),
     │                              flushed every MOUSE_FLUSH_S; each human obs also gets `cursor`
-    └─ recording:paused / :resumed an out-of-scope app came to the front: nothing is recorded
 
 When a batch closes it also becomes an item of the Langfuse dataset CAPTURE_DATASET (default
 `capture-sessions`): input = the observations, source_trace_id = the batch trace.
@@ -48,7 +47,7 @@ from urllib.parse import urlsplit
 
 import ai.llm as llm
 from sensor.ax import AXEvent
-from sensor.frames import FrameBuffer, learning_paused
+from sensor.frames import FrameBuffer
 from sensor.schema import Observation, SourceSnapshot
 
 
@@ -465,41 +464,22 @@ class CaptureStream:
 
 
 class MouseRecorder:
-    """Samples the cursor at MOUSE_HZ while an in-scope app is in front and hands the moves to the
-    capture stream every MOUSE_FLUSH_S. In front: any other app = nothing recorded, and a
-    recording:paused / :resumed mark says so (without naming the app)."""
+    """Samples the cursor at MOUSE_HZ and hands the moves to the capture stream every
+    MOUSE_FLUSH_S, whichever app is in front."""
 
     def __init__(
         self,
         cap: CaptureStream,
-        front_fn: Callable[[], tuple[str, str] | None] | None = None,
         cursor_fn: Callable[[], tuple[int, int] | None] = cursor_position,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.cap = cap
-        self._front_fn = front_fn
         self._cursor = cursor_fn
         self._clock = clock
         self._points: deque[list[int]] = deque(maxlen=MOUSE_KEEP)
         self._last: tuple[int, int] | None = None
-        self._paused: bool | None = None
-
-    def _front(self):
-        if self._front_fn:
-            return self._front_fn()
-        from sensor.observer import get_frontmost_app
-
-        return get_frontmost_app()
 
     def sample(self) -> None:
-        paused = learning_paused(self._front())
-        if paused != self._paused:
-            if self._paused is not None:
-                self.cap.mark("recording:paused" if paused else "recording:resumed",
-                              why="out-of-scope app in front" if paused else "in-scope app back")
-            self._paused, self._last = paused, None
-        if paused:
-            return
         pos = self._cursor()
         if pos is None:
             return

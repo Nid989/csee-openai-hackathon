@@ -6,6 +6,8 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { PET_BOX, Pet } from '../pets/Pet';
+import { nudgeMs } from '../pets/Sprite';
+import { StudyProps } from '../pets/Study';
 import { useBoop } from '../pets/boop';
 import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
@@ -26,7 +28,7 @@ interface Props {
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
 const EAR = 84;              // visible black beside the notch, room for two controls
 const PANEL = 460;
-const EAR_OPEN = 150;        // T0032: hovered, the ears widen for the bigger pet and Assist me / stop
+const EAR_OPEN = 150;        // T0032: hovered, the ears widen for the bigger pet and Assist me
 const CHIN = 14;             // T0032: hovered, the island hangs a little below the menu bar, so the pet can grow
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const ACT_H = 48;          // the live activity row under the menu bar
@@ -100,7 +102,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const [pointerIn, setPointerIn] = useState(false); // stage mode has no cursor poll
   const [panelOpen, setPanelOpen] = useState(false);
   // Never while the pet is held: then the whole screen is rect 0, which is not the island.
-  const panelOK = !!settings && !card && !acting && !dragging;
+  // Only while idle: while Assist me is on the pet is out of the notch and the ear already holds Stop.
+  const panelOK = !!settings && !card && !acting && !dragging && phase === 'off';
   const overIsland = hoverAt === 0 || pointerIn;
   // T0031: hovering near the notch opens the full view, while off and while watching alike. After
   // "Assist me" it stays shut until the pointer has left, or it would reopen right under the cursor.
@@ -111,17 +114,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 90 : 300);
     return () => clearTimeout(t);
   }, [overIsland, panelOK, hoverBlocked]);
-  // T0031: Assist me shows its watching look (mascot + X) at once, before the brain's watch:state confirms.
-  const [starting, setStarting] = useState(false);
-  useEffect(() => {
-    if (!starting) return;
-    if (phase !== 'off') return setStarting(false);
-    const t = setTimeout(() => setStarting(false), 4000); // the brain never answered: back to off
-    return () => clearTimeout(t);
-  }, [starting, phase]);
-  const assist = () => { setPanelOpen(false); setHoverBlocked(true); setStarting(true); onWatch(true); };
-  const stopAssist = () => { setStarting(false); onWatch(false); };
-  // T0032: hover only widens the island (pet, Assist me / stop); a click on the pet opens the pet picker below.
+  const assist = () => { setPanelOpen(false); setHoverBlocked(true); onWatch(true); };
+  const stopAssist = () => { onWatch(false); };
+  // T0032: hover only widens the island (pet, Assist me); a click on the sleeping pet opens the pet picker below.
   const expanded = !!settings && ((panelOK && panelOpen) || (!card && !!(view.settingsOpen || view.peek)));
   const [gearOn, setGearOn] = useState(false);
   useEffect(() => { if (!expanded) setGearOn(false); }, [expanded]);
@@ -147,14 +142,18 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
   // (T0014). Watching comes back from the tray or Cmd+Shift+.
-  const hidden = phase === 'off' && !starting;
-  // Learning Mode (T0016): red dot + time + steps beside the notch while it watches; grey when paused.
+  const hidden = phase === 'off';
+  // Learning Mode (T0016): red dot + time + steps beside the notch while it watches.
   const learning = phase === 'watching' && !card ? view.learning : undefined;
-  // T0031: watching = the mascot sits in the island's left ear, a stop button in the right one.
-  const watchEars = (phase === 'watching' || phase === 'muted' || !hidden && phase === 'off') && card !== 'offer';
-  // T0032: idle (Assist me off) shows the pet alone in the left ear: no red dot, no stop button.
-  const earPet = watchEars || (hidden && !card);
-  const ears = acting || phase === 'done' || !!learning || earPet;
+  // T0031: watching = a stop button in the island's right ear; the pet has popped out and sits beside the notch.
+  const watchEars = (phase === 'watching' || phase === 'muted') && card !== 'offer';
+  // Idle (Assist me off): the pet lives in the island's left ear and sleeps there. Hovering the notch
+  // wakes it; now and then it wakes by itself and points at the notch (the nudge).
+  const earPet = hidden && !card;
+  const asleep = earPet && !expanded;
+  const nudging = useNudge(asleep, nudgeMs(pet), !!view.nudge);
+  // watchEars: the island must reach past the hardware notch, or the Stop button sits behind it, unseen.
+  const ears = acting || phase === 'done' || !!learning || earPet || watchEars;
   const expandedW = Math.max(PANEL, NOTCH + EAR_OPEN * 2);
   const islandW = card === 'offer' ? OFFER_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = head + panelH;
@@ -166,23 +165,23 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const petH = Math.round(menuBar * box.scale);
   // Beside the hardware notch the cat must not overlap it: the notch has no pixels.
   const overlap = wide ? 0.12 : !ears ? 0 : box.overlap;
-  const petRight = width - left - petH * overlap;
   const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
   const waiting = parked ? 1 + (view.queue?.length ?? 0) : 0;
-  // Visible cat = the screen is being recorded (T0014, T0016). Off, or learning paused because an
-  // app outside the allowlist is in front: the cat slides behind the notch; the ears still say why.
-  // T0031: paused no longer hides it: the mascot dozes in the ear instead.
+  // Visible cat = the screen is being recorded (T0014, T0016). Off: it sleeps in the notch.
   const catHidden = hidden;
-  // T0031: while it watches (and while it offers) the pet lives inside the island, not beside it.
-  const inIsland = phase === 'watching' || phase === 'muted' || phase === 'off' || card === 'offer';
+  // Idle it sleeps inside the island, and an offer shows it on the card. Assist me on: it pops out.
+  const inIsland = hidden || card === 'offer';
+  const dozing = phase === 'muted';
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
   const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
   const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
   // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
   const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
-  const seatX = (s: 'left' | 'right') => s === 'left' ? width - petRight - petW : left + islandW - petH * overlap;
+  // On the right the Stop button sits in the ear: there the watching pet stays clear of it.
+  const tuck = (s: 'left' | 'right') => petH * (s === 'right' && watchEars && !wide ? 0 : overlap);
+  const seatX = (s: 'left' | 'right') => s === 'left' ? left + tuck(s) - petW : left + islandW - tuck(s);
   // The pet never sits on the island: a pet over it docks on the side its centre is on. This also
   // moves a pet parked near the notch aside while the island grows into a card or the settings panel.
   const freePos = free && { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) };
@@ -206,6 +205,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // The marble cursor comes out of the pet and rolls back into it: from the ear while the pet sits there.
   const marbleHome = petShown ? { x: at.x + petW * 0.3, y: at.y + petH * 0.8 } : { x: left + 28, y: menuBar * 0.6 };
   const handTarget = acting ? run?.target : view.forecast?.target;
+  // Assist me on and nothing else going on: the pet studies what you do (glasses, a book), and
+  // shows the icon of the app you switch to for a moment. A side bonus, kept small on purpose.
+  const seatMood = dozing && !card ? 'sulk' : moodOf(view);
+  const studying = phase === 'watching' && seated && !dozing && !dragging && seatMood === 'idle';
+  const front = useFrontApp() ?? view.front;
+  const frontShown = useFlash(studying ? front?.name : undefined, 2400);
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
     host.setRects(dragging ? [[0, 0, width, height]] : [
@@ -215,7 +220,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   }, [petShown, !!roam, dragging, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
   const [seatBoop, boopSeat] = useBoop();
-  const [earBoop, boopEar] = useBoop();
   useEffect(() => { // Done: the pet celebrates the result with a hop and a heart
     if (card !== 'save') return;
     const t = setTimeout(boopSeat, 450);
@@ -225,7 +229,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     boopSeat(); // every click gets a little reaction, whatever the click then does
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
     if (acting && run) return setStepsPinned((p) => !p); // the cat pins the unfolded step list
-    if (phase === 'watching' || phase === 'muted') onWatch(false);
   };
 
   const onDown = (e: ReactPointerEvent) => {
@@ -286,14 +289,15 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
           {earPet && (
             <div className="ear ear-left" style={{ height: head }}>
-              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => setGearOn((o) => !o)}
-                aria-label={hidden ? 'Choose your pet' : view.learning?.paused ? 'Assist me is paused: a private app is in front. Choose your pet' : 'Assist me is on. Choose your pet'}
-                title={hidden ? 'Choose your pet' : view.learning?.paused ? 'Assist me is paused: a private app is in front' : 'Assist me is on'}
+              {/* Asleep in the notch. A click opens the pet picker (only here: once Assist me is on, the pet is out). */}
+              <button type="button" className={`ear-pet ${asleep ? 'is-asleep' : ''} ${nudging ? 'is-nudging' : ''}`} onClick={() => setGearOn((o) => !o)}
+                aria-label="Choose your pet" aria-expanded={petsOpen} title="Choose your pet"
                 onPointerEnter={() => host.setHit(true)}>
                 <span className={`ear-pet-art ${expanded ? 'is-big' : ''}`}>
-                  <Pet kind={pet} mood={hidden ? 'idle' : view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 2} />
+                  <Pet kind={pet} mood="idle" pose={!asleep ? undefined : nudging ? 'nudge' : 'sleep'} height={menuBar - 2} />
                 </span>
-                {!hidden && (view.learning?.paused ? <span className="ear-z" aria-hidden="true">z</span> : <span className="dot dot-rec ear-rec" aria-hidden="true" style={{ marginLeft: earGap }} />)}
+                {asleep && !nudging && <span className="ear-zzz" aria-hidden="true"><i>z</i><i>z</i><i>z</i></span>}
+                {nudging && <span className="ear-hint" aria-hidden="true"><i /><i /><i /></span>}
               </button>
             </div>
           )}
@@ -308,7 +312,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
               <button type="button" className="ear-stop" style={{ height: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
                 aria-label="Stop Assist me" title="Stop Assist me">
-                <span className="ear-stop-glyph" aria-hidden="true" />Stop
+                <span className={`ear-stop-glyph ${dozing ? '' : 'is-rec'}`} aria-hidden="true" />Stop
               </button>
             )}
             {hidden && expanded && ( // T0031: the home's one action while off: start
@@ -461,7 +465,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             <Card top={
               <>
                 <div className="done-head">
-                  <span className="done-big"><span className="done-check"><Check /></span>{result.verified} of {total} sent</span>
+                  <span className="done-big"><span className="done-check"><Check /></span>{result.verified} of {total} {/erp/i.test(suggestion?.workflowName ?? '') ? 'booked' : /crm|form/i.test(suggestion?.workflowName ?? '') ? 'saved' : 'sent'}</span>
                   <span className="sub">{[result.skipped && `${result.skipped} skipped`, result.handedBack && `${result.handedBack} handed back`, result.failed && `${result.failed} failed`, saved && `about ${saved} min saved`].filter(Boolean).join(' · ') || 'all done'}</span>
                 </div>
                 {doneSteps.length > 0 && (
@@ -502,7 +506,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           {activity && <Activity run={run} plan={plan} paused={phase === 'paused'} pet={pet} top={menuBar} unfolded={unfolded} />}
 
           {petsOpen && settings && (
-            <NotchPanel key={view.settingsTab ?? 'start'} settings={settings} top={head} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Watching'}
+            <NotchPanel key={view.settingsTab ?? 'start'} settings={settings} top={head} status={hidden ? 'Off' : 'Watching'}
               home={view.home} tab={view.settingsTab} />
           )}
 
@@ -510,16 +514,21 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         </div>
       </div>
 
-      <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dragging ? 'is-dragging' : ''} ${roam ? 'is-roaming' : ''} ${roam?.walking ? 'is-walking' : ''} ${roam?.faceLeft ? 'face-left' : ''}`} aria-hidden={!petShown}
+      <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dozing && !card ? 'is-dozing' : ''} ${dragging ? 'is-dragging' : ''} ${roam ? 'is-roaming' : ''} ${roam?.walking ? 'is-walking' : ''} ${roam?.faceLeft ? 'face-left' : ''}`} aria-hidden={!petShown}
         style={{
           left: at.x, top: at.y, width: petW, height: petH,
           ...(roam && { transition: `left ${roam.ms}ms ${ROAM_EASE}, top ${roam.ms}ms ${ROAM_EASE}, opacity 0.4s` }), ['--hide-x' as string]: `${Math.round((free ? 24 : petW) * (side === 'right' && !free ? -1 : 1))}px`,
         }}
-        role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : 'Stop Assist me (drag to move)'}
+        role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : dozing ? 'Assist me is paused (drag to move)' : 'Assist me is on (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
-        <span className="pet-face"><span className="pet-body"><span className="boop" ref={seatBoop}><Pet kind={pet} mood={moodOf(view)} height={petH} /></span></span></span>
+        <span className="pet-face"><span className="pet-body"><span className="boop" ref={seatBoop}><Pet kind={pet} mood={seatMood} height={petH}>{studying && <StudyProps kind={pet} />}</Pet></span></span></span>
         {parked && <span className="badge" aria-hidden="true">{run?.parked || 1}</span>}
+        {studying && front && frontShown && ( // the app in front, for a moment: on the pet's outer side, away from the notch
+          <span key={front.name} className={`study-app ${!free && (bumped ?? side) === 'right' ? 'is-right' : ''}`} aria-hidden="true">
+            {front.icon ? <img src={front.icon} alt="" draggable={false} /> : <AppGlyph app="browser" />}
+          </span>
+        )}
       </div>
 
       <MarbleCursor pet={pet} active={acting || (forecasting && !!view.forecast?.target)} start={marbleHome}
@@ -631,6 +640,40 @@ function useGrowing(v: number) {
   const last = useRef({ v, grow: true });
   if (v !== last.current.v) last.current = { v, grow: v > last.current.v };
   return last.current.grow;
+}
+
+/** Idle nudge: asleep, the pet wakes now and then for `ms` (looks at the notch, points, dozes off).
+ * The first one comes early so a new user sees it; `now` (previews) starts it at once. */
+function useNudge(asleep: boolean, ms: number, now: boolean): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    setOn(false);
+    if (!asleep || REDUCED_MOTION) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = (delay: number) => { timer = setTimeout(() => { setOn(true); timer = setTimeout(() => { setOn(false); wait(18_000 + Math.random() * 14_000); }, ms); }, delay); };
+    wait(now ? 300 : 7000);
+    return () => clearTimeout(timer);
+  }, [asleep, ms, now]);
+  return on;
+}
+
+/** The app in front while Assist me is on (name and icon), from main's poll. Undefined outside Electron. */
+function useFrontApp() {
+  const [front, setFront] = useState<{ name: string; icon?: string }>();
+  useEffect(() => host.onFront(setFront), []);
+  return front;
+}
+
+/** True for `ms` each time `key` changes to something (a new app came to the front). */
+function useFlash(key: string | undefined, ms: number): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!key) return setOn(false);
+    setOn(true);
+    const t = setTimeout(() => setOn(false), ms);
+    return () => clearTimeout(t);
+  }, [key, ms]);
+  return on;
 }
 
 type Roam = { x: number; y: number; ms: number; walking: boolean; faceLeft: boolean };

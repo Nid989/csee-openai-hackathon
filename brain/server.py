@@ -47,12 +47,19 @@ from brain.plan import RoutinePlan, build_plan, sop_to_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
 from brain.skills import SkillStore, add_rule_to_sop, pick_skill
 from brain.step_shots import offer_shots  # T0031
+from executor.erp_run import (
+    ERP_STEPS,
+    ErpBookRun,
+    detect_erp_origin,
+    erp_sop,
+    prepare_erp_preflight,
+)
 from review.digest import digest_session
 from review.mine import mine_routine_candidates
 from review.refine import key_frames, refine_candidate
 from review.sop import draft_review_sop, save_review_candidate
 from sensor.ax import AXEvent, AXSensor, to_observation
-from sensor.frames import FrameRecorder, learning_paused, thumbnail_url
+from sensor.frames import FrameRecorder, thumbnail_url
 from sensor.notes import NOTES_BUNDLE_ID, NotesSource, is_notes_source
 from sensor.notes import PREFIX as NOTES_PREFIX
 from sensor.pdf import PREFIX as PDF_PREFIX  # T0024
@@ -268,8 +275,10 @@ def front_workbook() -> str | None:
 
 
 def scope_from_env() -> Scope:
-    origins = os.getenv(  # T0023: :8791 is the CRM (demo/crm.py)
-        "PET_ORIGINS", "http://127.0.0.1:8790,http://127.0.0.1:8791,http://127.0.0.1:8793")
+    origins = os.getenv(  # T0023: :8791 is CRM, :8792/:3792 is ERP, :8793 is HR
+        "PET_ORIGINS",
+        "http://127.0.0.1:8790,http://127.0.0.1:8791,http://127.0.0.1:8792,http://127.0.0.1:3792,http://127.0.0.1:8793",
+    )
     return Scope(
         workbook=os.getenv("PET_WORKBOOK", "leads.xlsx"),
         sheet=os.getenv("PET_SHEET") or None,
@@ -483,11 +492,14 @@ class Brain:
         # also lets the miner read it (off by default: the Chrome/Excel sensors already cover it)
         self.ax: AXSensor | None = None
         self._ax_live = live
+        self._erp_live = live
+        self._erp_poll_at = 0.0
+        self._erp_origin_fn: Callable[[str | None], str | None] = detect_erp_origin
         self._loop: asyncio.AbstractEventLoop | None = None
         # Learning Mode (T0016): window frames per human action, live sensor only
         self.frames = FrameRecorder(TracedFrameBuffer(self._frame_ready)) if live else None
         self._learn_since = 0
-        self._learn_sent: tuple[int, bool] | None = None
+        self._learn_sent: int | None = None
 
     def _frame_ready(self, frame_id: str, png: bytes) -> None:
         """A window frame was grabbed (grab thread): its JPEG goes to Langfuse on the event loop."""
@@ -501,24 +513,15 @@ class Brain:
         return self.frames.wrap(emit) if self.frames else emit
 
     async def _send_learn_state(self) -> None:
-        """Learning Mode indicator (T0016): steps seen and paused (out-of-scope app in front)."""
+        """Learning Mode indicator (T0016): steps seen."""
         if not self.frames or not self.watching:
             return
-        from sensor.observer import get_frontmost_app
-
-        state = (
-            len(self._review_obs),
-            learning_paused(get_frontmost_app(), self.allowlist.bundle_ids()),
-        )
-        if state == self._learn_sent:
+        steps = len(self._review_obs)
+        if steps == self._learn_sent:
             return
-        self._learn_sent = state
-        steps, paused = state
-        await self.send(
-            {"type": "learn:state", "since": self._learn_since, "steps": steps, "paused": paused}
-        )
+        self._learn_sent = steps
+        await self.send({"type": "learn:state", "since": self._learn_since, "steps": steps})
 
-    # ---- wire ----
     async def send(self, msg: dict) -> None:
         data = json.dumps(msg)
         for ws in list(self.clients):
@@ -731,13 +734,12 @@ class Brain:
             await asyncio.sleep(TICK_S)
 
     async def follow_workbook(self) -> None:
-        """The user switched to another allowed workbook (e.g. opened the fresh sheet): watch that
-        one. Never during an offer, preflight or run."""
+        """The user switched to another workbook/source: watch that one. Never during an offer,
+        preflight or run."""
         if not self.workbook_fn or self.replay or self.watcher.busy or self.run:
             return
         name = await asyncio.to_thread(self.workbook_fn)
-        allowed = {w.lower(): w for w in self.workbooks}
-        if not name or name.lower() not in allowed or name == self.scope.workbook:
+        if not name or name == self.scope.workbook:
             return
         log(f"scope -> {name} (was {self.scope.workbook})")
         self.scope = self.scope.model_copy(update={"workbook": name})
@@ -762,11 +764,79 @@ class Brain:
                     log(f"sensor failed to restart ({err!r})")
                     self.sensor = None
 
+    async def _check_erp_app(self) -> None:
+        """Detect when the user is in ACME Finanzen (:8792 / :3792) and propose taking over
+        the invoice booking workflow."""
+        if not self._erp_live or self.replay or self.watcher.busy or self.offer or self.run:
+            return
+        now_m = time.monotonic()
+        if now_m - self._erp_poll_at < 1.5:
+            return
+        self._erp_poll_at = now_m
+        key = "pdf|erp"
+        if self.store.is_suppressed(key):
+            return
+        if self.clock() < self.watcher.muted_until.get(key, 0):
+            return
+        front = await asyncio.to_thread(_front_bundle)
+        origin = await asyncio.to_thread(self._erp_origin_fn, front)
+        if not origin:
+            return
+        source_id = invoices_source()
+        try:
+            records, drafts, flagged, payloads = await asyncio.to_thread(
+                prepare_erp_preflight, origin, source_id
+            )
+        except Exception as err:
+            log(f"erp preflight check failed ({err!r})")
+            return
+        if not records:
+            return
+        n = len(records)
+        suggestion_id = f"sg-{uuid.uuid4().hex[:8]}"
+        self.offer = {
+            "kind": "erp",
+            "suggestion_id": suggestion_id,
+            "key": key,
+            "origin": "discovery",
+            "skill_id": None,
+            "trace_id": None,
+            "by_hand_s": 60.0,
+            "erp_origin": origin,
+            "erp_source": source_id,
+            "erp_records": records,
+            "erp_drafts": drafts,
+            "erp_flagged": flagged,
+            "erp_payloads": payloads,
+        }
+        self.watcher.busy = True
+        await self.send(
+            {
+                "type": "pet:suggest",
+                "suggestionId": suggestion_id,
+                "origin": "discovery",
+                "skillId": None,
+                "sopReady": True,
+                "message": f"You're in ACME Finanzen. Book the {n} unbooked invoices?",
+                "eligibleCount": n,
+                "traceId": None,
+                "choices": ["accept", "not_now", "never"],
+                "steps": [{"label": s["label"], "app": s["app"]} for s in ERP_STEPS],
+                "estimate": offer_estimate(60.0, n),
+                "workflowName": "Invoices → ERP",
+                "workflowKey": key,
+            }
+        )
+        log(f"offer erp: detected {origin}, {n} unbooked invoices")
+
     async def tick(self) -> None:
         if time.monotonic() - self._last_snapshot > SNAPSHOT_EVERY_S:
             await self.follow_workbook()
             await self.refresh_snapshot()
         self.capture.idle()
+        await self._check_erp_app()
+        if self.watcher.busy or self.offer or self.run:
+            return
         decision = self.watcher.tick(self.clock())
         cand = decision.candidate
         if cand and not self.watcher.busy:
@@ -964,6 +1034,59 @@ class Brain:
         self.watcher.busy = False
 
     async def _preflight(self, offer: dict) -> None:
+        if offer.get("kind") == "erp":
+            origin = offer["erp_origin"]
+            source_id = offer["erp_source"]
+            try:
+                records, drafts, flagged, payloads = await asyncio.to_thread(
+                    prepare_erp_preflight, origin, source_id
+                )
+            except Exception:
+                records = offer["erp_records"]
+                drafts = offer["erp_drafts"]
+                flagged = offer["erp_flagged"]
+                payloads = offer["erp_payloads"]
+            run_id = f"run-{uuid.uuid4().hex[:8]}"
+            sop = erp_sop(origin)
+            pf = Preflight(
+                run_id=run_id,
+                draft_version=1,
+                recipients=[{"record_id": d["rowId"], "name": d["name"]} for d in drafts],
+                drafts={d["rowId"]: d["text"] for d in drafts},
+                issues=[{"record_id": f["rowId"], "text": f["issue"]} for f in flagged],
+            )
+            self.run = {
+                "kind": "erp",
+                "erp_origin": origin,
+                "erp_payloads": payloads,
+                "run_id": run_id,
+                "phase": "preflight",
+                "preflight": pf,
+                "sop": sop,
+                "routine_plan": None,
+                "records": records,
+                "origin": "discover",
+                "skill_id": None,
+                "by_hand_s": offer.get("by_hand_s"),
+                "trace_id": None,
+                "draft_trace_id": None,
+                "source_id": source_id,
+                "columns": ["InvoiceNo", "Vendor", "Date", "Due", "Net", "VAT", "Total", "IBAN", "Status"],
+                "values": _values(records),
+                "evidence": guard.Evidence(),
+            }
+            self.offer = None
+            await self.send(
+                {
+                    "type": "run:preflight",
+                    "runId": run_id,
+                    "draftVersion": pf.draft_version,
+                    "drafts": drafts,
+                    "flagged": flagged,
+                }
+            )
+            return
+
         cand: Candidate = offer["candidate"]
         plan: RoutinePlan | None = None
         _trace: str | None = None
@@ -1052,9 +1175,11 @@ class Brain:
             return
         skipped = set(msg.get("skippedIds") or [])
         drafts = {
-            d["rowId"]: d["text"] for d in msg.get("drafts") or [] if d.get("rowId") not in skipped
+            d["rowId"]: json.dumps(d["fields"]) if isinstance(d.get("fields"), dict) else d["text"]
+            for d in msg.get("drafts") or []
+            if d.get("rowId") not in skipped
         }
-        held = self._guard_drafts(run, drafts)  # T0014 C6: held, never sent
+        held = {} if run.get("kind") == "erp" else self._guard_drafts(run, drafts)  # T0014 C6: held, never sent
         records = [r for r in run["records"] if r.id in drafts]
         self._score_edits(run, pf, drafts)
         plan = RunPlan(
@@ -1094,6 +1219,16 @@ class Brain:
                     finished=now_ms(),
                 )
             )
+            return
+        if run.get("kind") == "erp":
+            from executor.api import RunHooks
+
+            hooks = RunHooks(on_progress=self._on_progress, on_question=self._on_question)
+            hooks.on_question_cleared = self._on_question_cleared
+            run["runner"] = ErpBookRun(
+                plan, hooks, origin=run["erp_origin"], payloads=run["erp_payloads"]
+            )
+            run["task"] = asyncio.create_task(self._drive(run))
             return
         if not self.run_factory:
             log("no executor: handing every row back")
@@ -1611,23 +1746,8 @@ class Brain:
         await self.send(self.home_state())
 
     async def _allowlist_set(self, msg: dict) -> None:
-        try:
-            saved = self.allowlist.set(msg.get("allowlist") or {})
-        except ValueError as err:
-            log(f"allowlist refused: {err}")
-            await self.send(self.home_state())  # the panel snaps back to what is stored
-            return
-        self.scope = self.allowlist.scope(self.scope.sheet)
-        self.workbooks = self.allowlist.workbooks()
-        log(f"allowlist: {saved}")
-        if self.watching and not self.run and not self.replay:  # sensor restarts on the new scope
-            recording = self.recorder.on
-            await self.stop_watching()
-            await self.start_watching()
-            if recording:
-                self.recorder.start()
+        # Whitelisting/blocklisting removed: every app and origin stays observed without restarting.
         await self.send(self.home_state())
-        await self.send({"type": "watch:state", "watching": self.watching})
 
     async def _record_toggle(self, msg: dict) -> None:
         if msg.get("recording"):

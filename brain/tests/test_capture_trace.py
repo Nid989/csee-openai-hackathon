@@ -184,18 +184,10 @@ def test_marks_wait_for_a_batch_and_count_pauses(client):
     assert cap._extra["pauses"] == 1
 
 
-class Front:
-    def __init__(self):
-        self.app = ("com.google.Chrome", "Google Chrome")
-
-    def __call__(self):
-        return self.app
-
-
-def recorder(cap, positions, front=None):
+def recorder(cap, positions):
     pos = iter(positions)
     clock = iter(range(1, 999))
-    return ct.MouseRecorder(cap, front_fn=front or Front(), cursor_fn=lambda: next(pos),
+    return ct.MouseRecorder(cap, cursor_fn=lambda: next(pos),
                             clock=lambda: next(clock))
 
 
@@ -223,25 +215,6 @@ def test_mouse_points_wait_while_no_batch_is_open(client):
     cap.add(obs())
     rec.flush()
     assert names(client)[-1] == "mouse:trail"
-
-
-def test_out_of_scope_app_records_nothing_and_leaves_a_mark_without_its_name(client):
-    cap = stream()
-    cap.add(obs())
-    front = Front()
-    rec = recorder(cap, [(10, 10), (90, 90)], front)  # a third read would raise StopIteration
-    rec.sample()  # in scope
-    front.app = ("com.apple.MobileSMS", "Messages")
-    rec.sample()  # paused: the cursor is not even read
-    rec.sample()
-    front.app = ("com.google.Chrome", "Google Chrome")
-    rec.sample()
-    rec.flush()
-    marks = [e for e in client.events if e["name"].startswith("recording:")]
-    assert [m["name"] for m in marks] == ["recording:paused", "recording:resumed"]
-    assert "Messages" not in str(client.events)
-    points = next(e for e in client.events if e["name"] == "mouse:trail")["input"]["points"]
-    assert [p[1:] for p in points] == [[10, 10], [90, 90]]
 
 
 def test_traced_frame_buffer_reports_every_frame_and_survives_a_bad_callback():

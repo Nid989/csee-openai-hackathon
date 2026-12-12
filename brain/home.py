@@ -124,7 +124,7 @@ class Allowlist:
         )
 
     def bundle_ids(self) -> set[str]:
-        """Apps whose being in front keeps learning on (anything else pauses it)."""
+        """The listed apps that are switched on."""
         d = self.get()
         out: set[str] = set()
         if d["apps"]["chrome"]:

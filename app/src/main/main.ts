@@ -3,6 +3,7 @@
 //   drawn above the menu bar so the black island grows out of the hardware notch.
 // --mode=stage: a normal 1440x1000 window that shows the pet on a mock desktop, for testing and screenshots.
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { trayItems, type SettingsState } from '../shared/settings'; // T0020
@@ -74,7 +75,7 @@ async function shoot(w: BrowserWindow, query: Record<string, string>, dir: strin
   await mkdir(dir, { recursive: true });
   const only = process.env.PET_SHOOT_ONLY?.split(','); // T0031: e.g. PET_SHOOT_ONLY=watching,offer-crm
   for (const p of ['felix', 'pip', 'clippy']) {
-    for (const preview of ['watching', 'learning', 'learning-paused', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'review-frames', 'not-now', 'off', 'hover', 'hover-watching', 'settings', 'settings-start', 'settings-apps', 'settings-routines', 'settings-settings', 'offer-crm', 'offer-recorded', 'preflight-crm', 'settings-grouped', 'forecast', 'forecast-cv', 'quiet', 'forecast-acting', 'forecast-ask'].filter((v) => !only || only.includes(v))) { // T0020: settings panel, T0021: its tabs, T0027: workflow states
+    for (const preview of ['watching', 'studying', 'learning', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'review-frames', 'not-now', 'off', 'hover', 'nudge', 'settings', 'settings-start', 'settings-apps', 'settings-routines', 'settings-settings', 'offer-crm', 'offer-recorded', 'preflight-crm', 'settings-grouped', 'forecast', 'forecast-cv', 'quiet', 'forecast-acting', 'forecast-ask'].filter((v) => !only || only.includes(v))) { // T0020: settings panel, T0021: its tabs, T0027: workflow states
       await w.loadFile(path.join(root, 'dist/renderer/index.html'), { query: { ...query, pet: p, preview } });
       await new Promise((r) => setTimeout(r, 1400));
       const img = await w.webContents.capturePage();
@@ -92,6 +93,30 @@ function setWatching(next: boolean) {
   watching = next;
   send('watch:set', watching);
   buildTray();
+}
+
+// While Assist me is on, the pet shows the icon of the app in front for a moment (renderer: host.onFront).
+// lsappinfo needs no permission prompt; the icon comes from the app bundle itself.
+let frontPath = '';
+const frontIcons = new Map<string, string>();
+const lsappinfo = (args: string[]) => new Promise<string>((resolve) => execFile('lsappinfo', args, { timeout: 1500 }, (err, out) => resolve(err ? '' : out)));
+function startFrontPoll() {
+  if (process.platform !== 'darwin') return;
+  let busy = false;
+  setInterval(async () => {
+    if (!watching) { frontPath = ''; return; } // on again: the app in front is news once more
+    if (busy || !win || win.isDestroyed()) return;
+    busy = true;
+    try {
+      const asn = (await lsappinfo(['front'])).trim();
+      const info = asn ? await lsappinfo(['info', asn]) : '';
+      const bundle = /bundle path="([^"]+)"/.exec(info)?.[1];
+      if (!bundle || bundle === frontPath || process.execPath.startsWith(bundle)) return; // nothing new, or the pet itself
+      frontPath = bundle;
+      if (!frontIcons.has(bundle)) frontIcons.set(bundle, (await app.getFileIcon(bundle, { size: 'normal' })).toDataURL());
+      if (frontPath === bundle) send('app:front', { name: /^"([^"]+)"/.exec(info)?.[1] ?? path.basename(bundle, '.app'), icon: frontIcons.get(bundle) });
+    } catch { /* no icon this time: the pet just keeps reading */ } finally { busy = false; }
+  }, 1000);
 }
 
 function setPet(next: PetKind) {
@@ -170,6 +195,7 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin' && mode === 'overlay') app.dock?.hide();
   createWindow();
   buildTray();
+  if (!shootDir) startFrontPoll();
   globalShortcut.register('CommandOrControl+Shift+.', () => setWatching(!watching));
   screen.on('display-metrics-changed', () => {
     if (mode === 'overlay' && win) win.setBounds(screen.getPrimaryDisplay().bounds);

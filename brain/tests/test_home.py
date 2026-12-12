@@ -11,7 +11,6 @@ from brain.home import Allowlist, Recorder, Stats, routines
 from brain.server import Brain
 from brain.skills import SkillStore
 from brain.tests.helpers import load
-from sensor.frames import learning_paused
 from sensor.schema import Observation, Scope
 
 DEFAULT = Scope(workbook="leads.xlsx", origins=["http://127.0.0.1:8790"])
@@ -49,15 +48,11 @@ def test_allowlist_rejects_bad_entries(tmp_path):
     assert not a.path.exists()
 
 
-def test_chrome_off_empties_origins_and_pauses(tmp_path):
+def test_chrome_off_empties_origins(tmp_path):
     a = Allowlist(tmp_path, DEFAULT, WBS)
     a.set({"apps": {"chrome": False, "excel": True, "notes": True},
            "origins": ["http://127.0.0.1:8790"], "workbooks": WBS})
     assert a.scope().origins == []
-    chrome = ("com.google.Chrome", "Google Chrome")
-    assert learning_paused(chrome, a.bundle_ids()) is True
-    assert learning_paused(("com.apple.Notes", "Notes"), a.bundle_ids()) is False
-    assert learning_paused(chrome) is False  # default set unchanged
 
 
 def test_routines_list_saved_skills(tmp_path):

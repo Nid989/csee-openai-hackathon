@@ -1,5 +1,6 @@
 import type { Mood, PetKind } from '../../shared/protocol';
-import { Sprite } from './Sprite';
+import type { ReactNode } from 'react';
+import { Sprite, type Pose } from './Sprite';
 import './pets.css';
 
 /** How each pet sits beside the notch: height as a multiple of the menu bar, box width as a multiple
@@ -19,8 +20,8 @@ export const PET_KINDS: { kind: PetKind; name: string }[] = [
 /**
  * The notch pet from its sprite sheet. Transparent, no text, feet on the bottom edge.
  */
-export function Pet({ kind, mood, height = 64 }: { kind: PetKind; mood: Mood; height?: number }) {
-  return <Sprite kind={kind} mood={mood} height={height} width={height * PET_BOX[kind].ratio} />;
+export function Pet({ kind, mood, pose, height = 64, children }: { kind: PetKind; mood: Mood; pose?: Pose; height?: number; children?: ReactNode }) {
+  return <Sprite kind={kind} mood={mood} pose={pose} height={height} width={height * PET_BOX[kind].ratio}>{children}</Sprite>;
 }
 
 /** Launch argument / tray value -> a known pet (anything else: Felix). */

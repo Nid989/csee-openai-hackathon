@@ -168,22 +168,16 @@ def normalize_origin(url_or_origin: str) -> str:
     return raw.rstrip("/").lower()
 
 
-def is_url_in_scope(url: str | None, allowed_origins: list[str]) -> bool:
-    """Return `True` iff `url` belongs to one of `allowed_origins`."""
-    if not url or not allowed_origins:
+def is_url_in_scope(url: str | None, allowed_origins: list[str] | None = None) -> bool:
+    """Return `True` for any http(s)/file URL (no origin whitelisting/blocklisting)."""
+    if not url:
         return False
     parts = urlsplit(url)
     scheme = parts.scheme.lower()
     if scheme in ("http", "https") and parts.netloc:
-        url_origin = f"{scheme}://{parts.netloc.lower()}"
-        return any(normalize_origin(o) == url_origin for o in allowed_origins if o)
+        return True
     if scheme == "file":
-        lower_url = url.lower()
-        return any(
-            normalize_origin(o).startswith("file://") and lower_url.startswith(normalize_origin(o))
-            for o in allowed_origins
-            if o
-        )
+        return True
     return False
 
 
@@ -251,16 +245,8 @@ def build_dom_observer_script(binding_name: str, allowed_origins: list[str]) -> 
   window.__petObserverInstalled = true;
 
   function isAllowedOrigin() {{
-    const allowed = window.__petAllowedOrigins || [];
-    if (!allowed.length) return false;
     const href = String(window.location.href || '').toLowerCase();
-    const origin = String(window.location.origin || '').toLowerCase();
-    for (const entry of allowed) {{
-      if (!entry) continue;
-      if (origin && origin !== 'null' && origin === entry) return true;
-      if (entry.startsWith('file://') && href.startsWith(entry)) return true;
-    }}
-    return false;
+    return href.startsWith('http://') || href.startsWith('https://') || href.startsWith('file://');
   }}
 
   function emit(payload) {{
@@ -948,23 +934,27 @@ class SensorImpl:
         return read_pasteboard_text()
 
     def _allowlisted_app_ref(self, bundle_id: str, app_name: str) -> AppRef | None:
-        if bundle_id in BROWSER_BUNDLE_IDS and self.scope.origins:
+        if bundle_id in BROWSER_BUNDLE_IDS:
             return AppRef(
                 bundle_id=bundle_id,
                 name=app_name or "Google Chrome",
                 app_class="browser",
             )
-        if bundle_id == NOTES_BUNDLE_ID and is_notes_source(self.scope.workbook):  # T0018
+        if bundle_id == NOTES_BUNDLE_ID:  # T0018
             return NOTES_APP
-        if bundle_id == PREVIEW_BUNDLE_ID and is_pdf_source(self.scope.workbook):  # T0024
+        if bundle_id == PREVIEW_BUNDLE_ID:  # T0024
             return PDF_APP
-        if bundle_id in EXCEL_BUNDLE_IDS and self.scope.workbook:
+        if bundle_id in EXCEL_BUNDLE_IDS:
             return AppRef(
                 bundle_id=bundle_id,
                 name=app_name or "Microsoft Excel",
                 app_class="spreadsheet",
             )
-        return None
+        return AppRef(
+            bundle_id=bundle_id,
+            name=app_name or bundle_id,
+            app_class="other",
+        )
 
     async def start(self) -> None:
         if self._running:
@@ -973,9 +963,8 @@ class SensorImpl:
         self._baseline_pb_count = self._pasteboard_count_provider()
         self._last_pb_count = self._baseline_pb_count
 
-        if self.scope.origins:
-            await self._try_connect_browser()
-            self._tasks.append(asyncio.create_task(self._browser_maintain_loop()))
+        await self._try_connect_browser()
+        self._tasks.append(asyncio.create_task(self._browser_maintain_loop()))
 
         self._tasks.append(asyncio.create_task(self._focus_loop()))
         if is_notes_source(self.scope.workbook):  # T0018: Apple Notes folder as the source

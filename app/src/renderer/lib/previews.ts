@@ -12,7 +12,7 @@ const steps = [
 const run = { id: 'preview', total: 7, parked: 0, steps };
 const sent = ['Mia Schulz', 'Tom Becker'];
 // Learning Mode (T0016): 4 min 12 s in, 23 steps; grey placeholder frames for the review card.
-const learning = { since: Date.now() - 252_000, steps: 23, paused: false };
+const learning = { since: Date.now() - 252_000, steps: 23 };
 const frame = (n: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='100'><rect width='160' height='100' fill='#2c2c2e'/><rect x='12' y='14' width='136' height='10' rx='3' fill='#48484a'/><rect x='12' y='34' width='90' height='8' rx='3' fill='#3a3a3c'/><text x='140' y='88' fill='#8e8e93' font-family='sans-serif' font-size='18' text-anchor='end'>${n}</text></svg>`)}`;
 // T0021: the notch home with numbers, as the demo engine fakes it.
 const home: Home = {
@@ -40,8 +40,8 @@ const recorded = { steps: [{ label: "Copy company name", app: 'browser' as const
 
 export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Watching', view: { phase: 'watching' } },
+  { label: 'Studying', view: { phase: 'watching', learning, front: { name: 'Browser' } } }, // popped out: glasses, book, the app in front
   { label: 'Learning', view: { phase: 'watching', learning } },
-  { label: 'Learning paused', view: { phase: 'watching', learning: { ...learning, paused: true } } },
   { label: 'Offer', view: { phase: 'offer', suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8,
     steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Paste', app: 'browser' }, { label: 'Send', app: 'browser' }],
     estimate: { byHandMin: 12, petMin: 1 } } } },
@@ -65,7 +65,7 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Not now', view: { phase: 'muted' } },
   { label: 'Off', view: { phase: 'off' } },
   { label: 'Hover', view: { phase: 'off', peek: true } }, // T0032: idle island hovered
-  { label: 'Hover watching', view: { phase: 'watching', learning, peek: true } },
+  { label: 'Nudge', view: { phase: 'off', nudge: true } }, // asleep in the notch, it wakes and points at it
   { label: 'Settings', view: { phase: 'off', settingsOpen: true, home: { ...home, stats: { runs: 0, rowsDone: 0, secondsSaved: 0, since: 0 }, recording: { on: false } } } }, // T0020
   { label: 'Settings start', view: { phase: 'watching', learning, settingsOpen: true, home } }, // T0021: notch tabs
   { label: 'Settings apps', view: { phase: 'watching', settingsOpen: true, settingsTab: 'apps', home } },

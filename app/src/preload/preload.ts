@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('petHost', {
   onWatch: on('watch:set'),
   onEscape: on('run:escape'),
   onHover: on('overlay:hover'),
+  onFront: on('app:front'),
   // T0020: the notch settings panel
   quit: () => ipcRenderer.send('settings:quit'),
 });
