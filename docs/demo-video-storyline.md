@@ -37,7 +37,7 @@ Per `docs/multi-workflow.md`, the pet shows one workflow after another, never mi
 Marble watches your work in your apps (never in a password manager), notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into a User Routine you can refine and reuse.
 
 ## Who we follow: Lea, Office Manager at ACME
-Added 2026-12-12 (@nikibecky), to confirm with @Duysburg. It gives the two workflows of the current plan above (ERP, then HR) one person and one thread; times and shots are in that table.
+Added 2026-12-12 (@nikibecky), confirmed by the team 2026-12-12. It gives the two workflows of the current plan above (ERP, then HR) one person and one thread; times and shots are in that table.
 
 **Lea Brandt** is the Office Manager of ACME, a small company. Hiring and incoming invoices both land on her desk. Two very different jobs, the same problem: copy, look up, answer, note it down, again and again. Marble learns both from her and asks before it acts.
 

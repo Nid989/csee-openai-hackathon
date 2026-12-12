@@ -17,7 +17,7 @@ Done when: the notch shows the forecast live for an applicant on the mock site, 
 - Marble never predicts a rejection: that decision belongs to a person.
 
 ## Needs from others
-- [ ] T0017 @Duysburg: please confirm the new story, one person for both demos: Lea Brandt, Office Manager at ACME, does recruiting and invoices ("Who we follow" in docs/demo-video-storyline.md). New on main: HR site in the ACME look, booked calendar slots, no Team chat. Everyone: pull, restart HR site and brain, rebuild the app
+- [x] (confirmed by the team 2026-12-12) T0017 @Duysburg: please confirm the new story, one person for both demos: Lea Brandt, Office Manager at ACME, does recruiting and invoices ("Who we follow" in docs/demo-video-storyline.md). New on main: HR site in the ACME look, booked calendar slots, no Team chat. Everyone: pull, restart HR site and brain, rebuild the app
 - [ ] T0028 @nidhirbhavsar: please change the ERP badge from Klaus Weber to "Lea Brandt, Office Manager", and agree on one language (HR site is English, ERP is German)
 
 ## For others
