@@ -1,4 +1,5 @@
 // Typed access to the preload bridge. Falls back to no-ops so the renderer also runs in a plain browser.
+import type { PetKind } from '../../shared/protocol';
 type Off = () => void;
 export interface PetHost {
   setHit(hit: boolean): void;
@@ -24,7 +25,7 @@ export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHos
 const params = new URLSearchParams(location.search);
 export const launch = {
   mode: params.get('mode') === 'stage' ? 'stage' as const : 'overlay' as const,
-  pet: params.get('pet') === 'marble-cat' ? 'marble-cat' as const : 'felix' as const,
+  pet: (['pip', 'clippy'].includes(params.get('pet') ?? '') ? params.get('pet') : 'felix') as PetKind,
   menuBar: Number(params.get('menuBar')) || 34,
   /** Hardware notch width in px; Electron cannot read it, so --notch= overrides the 200px default. */
   notch: Number(params.get('notch')) || 200,

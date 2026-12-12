@@ -12,5 +12,5 @@ npm test             # engine + fake brain tests
 npm run shoot        # screenshots of every state into shots/
 ```
 
-Keys: Cmd+Shift+. toggles watching, Esc stops a run. Pets: Felix (default) or Marble cat (`--pet=marble-cat` or tray).
+Keys: Cmd+Shift+. toggles watching, Esc stops a run. Pets: Felix (default), Pip or Clippy (`--pet=pip`, `--pet=clippy` or tray).
 Brain contract: `src/shared/protocol.ts`.

@@ -3,7 +3,7 @@
 // Targets are screen fractions (0..1) so a fake brain works on any display.
 
 export type Mood = 'idle' | 'attentive' | 'working' | 'asking' | 'done' | 'sulk';
-export type PetKind = 'felix' | 'marble-cat';
+export type PetKind = 'felix' | 'pip' | 'clippy';
 // A parked question or a proposed rule rides on top of working/paused (the run keeps going), see View in lib/state.ts.
 export type Phase = 'off' | 'watching' | 'offer' | 'preflight' | 'working' | 'paused' | 'done' | 'muted';
 export interface Target { fx: number; fy: number }

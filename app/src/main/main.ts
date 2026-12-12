@@ -14,8 +14,8 @@ const tokenArg = process.argv.find((a) => a.startsWith('--token='))?.slice(8) ??
 const notchArg = process.argv.find((a) => a.startsWith('--notch='))?.slice(8);
 const petArg = process.argv.find((a) => a.startsWith('--pet='))?.slice(6);
 
-type PetKind = 'felix' | 'marble-cat';
-let pet: PetKind = petArg === 'marble-cat' ? 'marble-cat' : 'felix';
+type PetKind = 'felix' | 'pip' | 'clippy';
+let pet: PetKind = petArg === 'pip' || petArg === 'clippy' ? petArg : 'felix';
 let watching = true;
 // --cards=detailed: the design's full cards (chips, time saved, "What I did"); tray toggle.
 let detailed = process.argv.includes('--cards=detailed');
@@ -60,7 +60,7 @@ function createWindow() {
 async function shoot(w: BrowserWindow, query: Record<string, string>, dir: string) {
   const { mkdir, writeFile } = await import('node:fs/promises');
   await mkdir(dir, { recursive: true });
-  for (const p of ['felix', 'marble-cat']) {
+  for (const p of ['felix', 'pip', 'clippy']) {
     for (const preview of ['watching', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'not-now', 'off']) {
       await w.loadFile(path.join(root, 'dist/renderer/index.html'), { query: { ...query, pet: p, preview } });
       await new Promise((r) => setTimeout(r, 1400));
@@ -97,7 +97,8 @@ function buildTray() {
     { label: watching ? 'Watching' : 'Paused', type: 'checkbox', checked: watching, accelerator: 'Cmd+Shift+.', click: () => setWatching(!watching) },
     { type: 'separator' },
     { label: 'Felix', type: 'radio', checked: pet === 'felix', click: () => setPet('felix') },
-    { label: 'Marble cat', type: 'radio', checked: pet === 'marble-cat', click: () => setPet('marble-cat') },
+    { label: 'Pip', type: 'radio', checked: pet === 'pip', click: () => setPet('pip') },
+    { label: 'Clippy', type: 'radio', checked: pet === 'clippy', click: () => setPet('clippy') },
     { type: 'separator' },
     { label: 'Detailed cards', type: 'checkbox', checked: detailed, click: () => { detailed = !detailed; send('cards:detailed', detailed); buildTray(); } },
     { label: 'Review routines', enabled: watching, click: () => send('review:open') },

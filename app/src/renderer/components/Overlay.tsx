@@ -3,7 +3,7 @@
 // Text stays to one short line per card; every action is a liquid-glass ✕ / ✓.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
-import { Pet } from '../pets/Pet';
+import { PET_BOX, Pet } from '../pets/Pet';
 import { Marble } from '../pets/Marble';
 import { GlassButton } from './Glass';
 import { host, launch } from '../lib/host';
@@ -51,11 +51,12 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const islandW = card ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = menuBar + cardH;
   const left = (width - islandW) / 2;
-  const petH = Math.round(menuBar * (pet === 'felix' ? 2.1 : 1.7));
+  const box = PET_BOX[pet];
+  const petH = Math.round(menuBar * box.scale);
   // Beside the hardware notch the cat must not overlap it: the notch has no pixels.
-  const overlap = card ? 0.12 : !ears ? 0 : pet === 'felix' ? 0.5 : 0.3;
+  const overlap = card ? 0.12 : !ears ? 0 : box.overlap;
   const petRight = width - left - petH * overlap;
-  const petW = petH * (pet === 'felix' ? 1.4 : 2.2);
+  const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
 
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
