@@ -63,3 +63,5 @@
 - 2026-12-12 09:10, T0017: Flow B "post content" is a teaser only in the demo video (edit overlay, labelled "Next"), no post feature in the mock. Why: scope freeze at 12:00, Flow A already shows all five steps.
 
 - 2026-12-12 09:40, T0018: Flow B "post content" is built as a second test case (replaces the 09:10 teaser decision). Mock feed (`/feed`, `/api/post`), `demo/posts.xlsx`, offline test: the miner finds the post routine unchanged. Finding: the "Post" click is not marked irreversible (`brain/plan.py`), so the executor would publish without approval; needs to T0008/T0010 in T0018.
+
+- 2026-12-12 09:45, T0018: Flow B takes its post ideas from a notes app (data ingestion), to show that Marble ingests many kinds of data points (Excel, notes, DOM, clicks, typed values). Excel `demo/posts.xlsx` is the fallback until the notes adapter exists. Rule: irreversible actions (send, publish) are tagged `irreversible` and run only after approval.
