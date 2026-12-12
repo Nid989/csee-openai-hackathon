@@ -147,6 +147,12 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
  <p>Run <code>run-d5d3770c</code>, 62 executed steps, by lane:</p>
  <div class="bars" id="lanes"></div>
  <table class="stack"><thead><tr><th>We believed</th><th>The trace showed</th><th>We changed</th></tr></thead><tbody id="finds"></tbody></table>
+ <h3>Proof: open the traces</h3>
+ <table class="stack"><thead><tr><th>What it proves</th><th>Trace</th><th>Numbers from Langfuse</th></tr></thead><tbody>
+  <tr><td><b>Before:</b> code clicks, the model only picks</td><td><a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/7ed7e81c9919b58849592056dbaf2fb0">classic run, Sat 12:20</a></td><td>30 scripted tool steps, 6 small gpt-6-luna calls, $0.0007 in total</td></tr>
+  <tr><td><b>Before:</b> it loops instead of adapting</td><td>same trace</td><td>The same 5 steps for one ambiguous name ran 6 times, each with a WARNING "unexpected screen"</td></tr>
+  <tr><td><b>After:</b> the model does the work</td><td><a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/02b3e0484360f8eaf61f0b87c60284fb">agent run, Sat 14:15</a></td><td>118 model calls, 124 tool calls, 11 min, $5.22</td></tr>
+ </tbody></table>
  <h3>What makes our use unusual</h3>
  <ul>
   <li><b>A flight recorder for a desktop agent:</b> we trace the sensor stream too (observations, Accessibility events, a screenshot per click, the mouse trail), so input and decision sit in one session view.</li>

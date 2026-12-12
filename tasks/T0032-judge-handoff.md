@@ -4,7 +4,7 @@ title: Handoff for judges and Langfuse: learnings and hypotheses
 owner: "@Duysburg"
 status: done
 priority: medium
-paths: [docs/handoff.md, docs/handoff.html, docs/langfuse-handoff.md]
+paths: [docs/handoff.md, docs/handoff.html, docs/langfuse-handoff.md, docs/marble-sensor-format.md]
 ---
 
 ## Goal
@@ -21,7 +21,9 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 ## For others
 - Project handoff: `docs/handoff.md` (source), `docs/handoff.html` (same content for judges; the Markdown wins).
 - Langfuse handoff, showcases and social media ideas: `docs/langfuse-handoff.md`.
+- Marble's sensor data format and its mapping to our `Observation`: `docs/marble-sensor-format.md`. The sample files hold real data: never commit them or send them to Langfuse.
 - Rule we wrote down: "mock the world, never the intelligence". Section 3 of the handoff lists real vs. mocked parts; keep it true when you add mocks.
 
 ## Log
 - 17:45 created and done by @Duysburg's agent: handoff.md, handoff.html, langfuse-handoff.md; learnings section in `docs/demo-video-storyline.md` (T0017)
+- 18:10 proof traces from Langfuse (MCP) in the Langfuse handoff and page; Marble sensor format mapped in `docs/marble-sensor-format.md`

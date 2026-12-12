@@ -26,6 +26,18 @@ That was our "oh no" moment, and the moment Langfuse was SO DOPE for us. Nothing
 
 Total spend to learn all this: about **$8.40** over ~160 traces.
 
+## Proof: real traces (Langfuse project `cmxj7bg5k0cgfad0ezddvczzg`)
+Pulled with the Langfuse MCP on 2026-12-12 17:55. Times are local (UTC+1).
+
+| What it proves | Trace | Numbers from Langfuse |
+|---|---|---|
+| **Before: the "agent" is a script.** Code clicks, the model only picks. | [classic `run-skill`, Sat 12:20](https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/7ed7e81c9919b58849592056dbaf2fb0) | 30 scripted tool steps (`Click in Search people`, `Paste`, `Submit Search`, `Click JW Jan Weber…`), 6 `decide` calls on `gpt-6-luna`, **$0.0007 in total** |
+| **Before: it loops instead of adapting.** | same trace | The same 5 steps for the Jan Weber namesake ran **6 times**, each with a WARNING `question:unexpected_screen`. Code retried; nothing changed its approach. |
+| **After: the model does the work.** | [CUA `run-skill`, Sat 14:15](https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/02b3e0484360f8eaf61f0b87c60284fb) | **118 model calls**, 124 tool calls, 236 agent steps, 11 min, **$5.22** |
+| Failures we found by filtering on level | project, Sat | 14 × `question:unexpected_screen`, 4 × `question:several_matches` (WARNING); 2 × `cua-lane` ERROR |
+
+**Not in this project:** the first traced run from the morning (`run-d5d3770c`, session `s-8e36c846`, the 1-of-62 lane table) and the `name-routine` trace `07b2aa5c`. They are in the project the review notes were written from. Before submission: add their links here and set the shown traces to public (Langfuse trace view → Share), so judges can open them without an account.
+
 ## What makes our use unusual
 1. **A flight recorder for a desktop agent.** We trace not only LLM calls but the sensor stream: `capture-stream` traces with every observation, Apple Accessibility events, a screenshot per click (LangfuseMedia) and the mouse trail. Input and decision sit in one session view.
 2. **The sensor stream becomes a dataset.** Each closed capture batch is an item of the `capture-sessions` dataset, so the routine detector can be tested on real recorded work.
