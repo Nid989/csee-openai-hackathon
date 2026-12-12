@@ -450,3 +450,30 @@ def test_a_step_no_lane_can_do_parks_the_lead_and_try_again_finishes_it(tmp_path
     report = asyncio.run(run.execute())
     assert report.handed_back_ids == ["L004"] and report.verified_ids == ["L005"] and not report.failed_ids
     assert all("Priya" not in m for _, m in browser.sent) and status_by_id(xlsx)["L004"] in (None, "")
+
+
+def test_a_step_after_a_verified_send_that_misses_never_parks_the_delivered_lead(tmp_path):
+    """A stray click recorded after Send (e.g. a dialog the human clicked) cannot be found on the
+    next page: the message is already delivered, so the lead is verified and marked Sent, not parked."""
+    from brain.schema import SopNode
+    from executor.drivers import StepError
+    from executor.tests.helpers import t
+
+    browser = FakeBrowser()
+    real_execute = browser.execute
+
+    async def execute(node, ctx):
+        if node.id == "n8b":
+            raise StepError("target not found: stray-dialog")
+        return await real_execute(node, ctx)
+
+    browser.execute = execute
+    run, rec, _b, xlsx = build(tmp_path, "L004", "L005", browser=browser, park_timeout=0.2)
+    stray = SopNode(id="n8b", goal="Click the dialog", type="EXECUTE", app_class="browser", verb="click",
+                    target=t("other", "stray-dialog"))
+    run.nodes.insert(next(k for k, n in enumerate(run.nodes) if n.id == "n8") + 1, stray)
+    report = asyncio.run(run.execute())
+    assert rec.questions == [] and not report.handed_back_ids and not report.failed_ids
+    assert report.verified_ids == ["L004", "L005"]
+    st = status_by_id(xlsx)
+    assert st["L004"] == "Sent" and st["L005"] == "Sent"

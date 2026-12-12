@@ -462,6 +462,8 @@ class RunImpl:
                 if not ann.announced or lane_note:
                     await self._emit(rec, node, ann.point, note=lane_note or (res.note if res.ok else None))
                 self._log(rec, node, res.ok, res.lane or "-", res.note if res.ok else "; ".join(res.attempts))
+                if not res.ok and ctx.verified:  # e.g. a stray click recorded after Send: the
+                    continue  # message is delivered, so this step cannot change the outcome
                 if not res.ok:  # every lane missed: ask the human, never drop the lead silently
                     return await self._stuck(rec, node)
             except MissingInput as e:  # incl. UnexpectedScreen: a dialog is in the way, park, never click blindly
