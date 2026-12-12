@@ -41,10 +41,12 @@ from executor.drivers import (
 from executor.excel import ExcelBook
 from executor.lanes import Lane, SelectorLane, default_lanes
 from executor.ledger import Ledger
+from executor.notes import NotesBook
 from executor.rules import MissingInput, decide, header_value, question_options, subst
 from executor.step_loop import StepResult as LaneResult
 from executor.step_loop import UnexpectedScreen, run_step
 from executor.suggest import UNSET, default_decide, suggest_profile
+from sensor.notes import is_notes_source
 from sensor.schema import SourceRecord
 
 HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
@@ -146,7 +148,9 @@ class RunImpl:
         self.nodes: list[SopNode] = [n for sg in self.sop.subgoals for n in sg.nodes]
         self.ledger = ledger or Ledger()
         if drivers is None:
-            browser, excel = BrowserDriver(), ExcelDriver(ExcelBook(plan.source_id, workbook_path))
+            book = (NotesBook(plan.source_id) if is_notes_source(plan.source_id)  # T0018
+                    else ExcelBook(plan.source_id, workbook_path))
+            browser, excel = BrowserDriver(), ExcelDriver(book)
             self.drivers: list[Driver] = [browser, excel]
             # API -> selector -> vision (rule 6); the selector and vision lanes share the run's page
             self.lanes: list[Lane] = lanes or default_lanes(browser.page, excel, browser=browser)
@@ -480,7 +484,8 @@ class RunImpl:
         node = next((n for n in self.nodes if n.verb == "write_field" and (n.field or "").lower() == "status"),
                     None) or SopNode(
             id="auto-status", goal="Mark the lead as Sent", type="EXECUTE", app_class="spreadsheet",
-            verb="write_field", field="Status", slot=ValueRef(kind="constant", source="Sent"),
+            verb="write_field", field="Status",  # T0018: a note is marked Posted (✅), a lead Sent
+            slot=ValueRef(kind="constant", source="Posted" if is_notes_source(self.plan.source_id) else "Sent"),
         )
         res = LaneResult(False, "", "not run", False, "failed")
         for _attempt in range(2):

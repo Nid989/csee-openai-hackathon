@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -40,6 +41,8 @@ from review.mine import mine_routine_candidates
 from review.refine import key_frames, refine_candidate
 from review.sop import draft_review_sop, save_review_candidate
 from sensor.frames import FrameBuffer, FrameRecorder, learning_paused, thumbnail_url
+from sensor.notes import NOTES_BUNDLE_ID, NotesSource, is_notes_source
+from sensor.notes import PREFIX as NOTES_PREFIX
 from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
 
 TICK_S = 0.25
@@ -108,6 +111,12 @@ def default_sensor(scope: Scope, emit: Callable[[Observation], None], session_id
 def default_snapshot(scope: Scope) -> SourceSnapshot | None:
     if not scope.workbook:
         return None
+    if is_notes_source(scope.workbook):  # T0018: an Apple Notes folder as the record source
+        try:
+            return NotesSource(scope.workbook).snapshot()
+        except Exception as err:
+            log(f"no notes snapshot ({err!r})")
+            return None
     try:
         from sensor.api import ExcelSource
 
@@ -170,15 +179,37 @@ def allowed_workbooks() -> list[str]:
     """Workbooks the user allowed (PET_WORKBOOKS, comma list). The brain watches whichever of
     them is the active workbook in Excel, so opening the fresh sheet keeps the pet watching."""
     raw = os.getenv("PET_WORKBOOKS") or ",".join(
-        dict.fromkeys([os.getenv("PET_WORKBOOK", "leads.xlsx"), "leads-fresh-reordered.xlsx"])
+        dict.fromkeys([os.getenv("PET_WORKBOOK", "leads.xlsx"), "leads-fresh-reordered.xlsx",
+                       NOTES_PREFIX + os.getenv("PET_NOTES_FOLDER", "Post ideas")])  # T0018
     )
     return [w.strip() for w in raw.split(",") if w.strip()]
 
 
-def front_workbook() -> str | None:
-    """Name of Excel's active workbook, or None. Never launches Excel."""
+def _front_bundle() -> str | None:
+    """Bundle id of the frontmost app (lsappinfo: no permission prompt)."""
     import subprocess
 
+    try:
+        asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=2)
+        out = subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn.stdout.strip()],
+                             capture_output=True, text=True, timeout=2).stdout
+    except Exception:
+        return None
+    m = re.search(r'"CFBundleIdentifier"="([^"]+)"', out)
+    return m.group(1) if m else None
+
+
+def front_workbook() -> str | None:
+    """The source in front: Excel's active workbook, or the Notes folder (T0018) while Notes is the
+    front app. None while another app (Chrome) is in front, so going to the browser keeps the
+    source. Never launches Excel or Notes."""
+    import subprocess
+
+    front = _front_bundle()
+    if front == NOTES_BUNDLE_ID:
+        return NOTES_PREFIX + os.getenv("PET_NOTES_FOLDER", "Post ideas")
+    if front is not None and front != "com.microsoft.Excel":
+        return None
     if subprocess.run(["pgrep", "-x", "Microsoft Excel"], capture_output=True).returncode != 0:
         return None
     try:

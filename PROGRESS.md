@@ -67,3 +67,5 @@
 - 2026-12-12 09:45, T0018: Flow B takes its post ideas from a notes app (data ingestion), to show that Marble ingests many kinds of data points (Excel, notes, DOM, clicks, typed values). Excel `demo/posts.xlsx` is the fallback until the notes adapter exists. Rule: irreversible actions (send, publish) are tagged `irreversible` and run only after approval.
 
 - 10:20, @Duysburg, T0018 fixed directly in brain/ and executor/ (fbd9821, @NoFunCode please review): posting is tagged irreversible, the preflight approves the pasted post text, delivery check sees `post-item`. 240 tests green, not yet run live. Notes app source still open.
+
+- 10:55, @Duysburg, T0018: Apple Notes is a record source (folder "Post ideas" via `uv run python -m demo.notes`). The brain follows the front app (Notes → notes source, Excel → workbook, Chrome → keep). Changed lines in sensor/observer.py, brain/server.py, executor/run.py are marked `T0018`; @NoFunCode please review. Pre-existing red test: executor/tests/test_lanes.py::test_vision_decide_failure_or_an_unknown_id_falls_back_like_before.

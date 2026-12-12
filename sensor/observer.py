@@ -30,6 +30,7 @@ from uuid import uuid4
 from playwright.async_api import Browser, BrowserContext, Frame, Page, Playwright, async_playwright
 
 from sensor.excel import ExcelLiveState, poll_excel_live
+from sensor.notes import NOTES_APP, NOTES_BUNDLE_ID, NotesSource, is_notes_source, match_clip
 from sensor.schema import AppRef, Observation, ObsKind, Scope, SourceSnapshot, Target
 
 CHROME_APP = AppRef(
@@ -946,6 +947,8 @@ class SensorImpl:
                 name=app_name or "Google Chrome",
                 app_class="browser",
             )
+        if bundle_id == NOTES_BUNDLE_ID and is_notes_source(self.scope.workbook):  # T0018
+            return NOTES_APP
         if bundle_id in EXCEL_BUNDLE_IDS and self.scope.workbook:
             return AppRef(
                 bundle_id=bundle_id,
@@ -966,7 +969,9 @@ class SensorImpl:
             self._tasks.append(asyncio.create_task(self._browser_maintain_loop()))
 
         self._tasks.append(asyncio.create_task(self._focus_loop()))
-        if self.scope.workbook:
+        if is_notes_source(self.scope.workbook):  # T0018: Apple Notes folder as the source
+            self._tasks.append(asyncio.create_task(self._notes_loop()))
+        elif self.scope.workbook:
             self._tasks.append(asyncio.create_task(self._excel_loop()))
 
     async def stop(self) -> None:
@@ -1300,6 +1305,49 @@ class SensorImpl:
             for obs in edits:
                 self._emit(obs)
         self._prev_excel_snapshot = snap
+
+    # ---- Apple Notes enricher (T0018): a copy in a note of the folder -> copy + record_ref ----
+
+    async def poll_notes_once(self) -> None:
+        pb_now = self._pasteboard_count_provider()
+        front = self._frontmost_provider()
+        if front is None or front[0] != NOTES_BUNDLE_ID or pb_now == self._last_pb_count:
+            self._last_pb_count = pb_now  # out-of-scope copies never fire later
+            return
+        self._last_pb_count = pb_now
+        clip = (self._custom_clipboard_reader() if self._custom_clipboard_reader is not None
+                else read_pasteboard_text())
+        try:
+            snap = await asyncio.to_thread(NotesSource(self.scope.workbook or "").snapshot)
+        except Exception:
+            return
+        ref, value = match_clip(snap, clip)
+        if ref is None:  # a copy from a note outside the allowed folder: not recorded
+            return
+        self._emit(
+            Observation(
+                id=f"obs-{uuid4().hex[:12]}",
+                ts=int(time.time() * 1000),
+                session_id=self.session_id,
+                actor=self.actor,
+                kind="copy",
+                app=NOTES_APP,
+                context_id=snap.source_id,
+                doc_ref=snap.source_id,
+                target=Target(role="cell", label=ref["field"], hints={"field": ref["field"]},
+                              via="app"),
+                text=redact_text(value) if value else None,
+                clip_hash=compute_clip_hash(self._session_key, clip),
+                value_shape=infer_value_shape(value),
+                key="Cmd+C",
+                record_ref=ref,
+            )
+        )
+
+    async def _notes_loop(self) -> None:
+        while self._running:
+            await self.poll_notes_once()
+            await asyncio.sleep(self._poll_interval)
 
     async def _excel_loop(self) -> None:
         while self._running:

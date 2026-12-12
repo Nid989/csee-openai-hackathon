@@ -1,4 +1,5 @@
-"""Flow B (T0018): post content from a sheet of ideas. Second test case next to the lead outreach.
+"""Flow B (T0018): post ideas from Apple Notes (fixture source "notes:Post ideas").
+Second test case next to the lead outreach.
 
 Covers the mock feed (demo/feed.py via demo/site.py), the ideas sheet, and Notice/Recall on the
 `two-posts` fixture with the unchanged miner and plan builder.
@@ -92,8 +93,9 @@ def test_miner_finds_the_post_routine_with_text_as_parameter():
     assert [p.name for p in plan.params] == ["Text"]
     testids = [s.target.testid for s in plan.steps if s.app == "browser"]
     assert {"post-button", "post-input", "publish-button"} <= set(testids)
-    status = [s for s in plan.steps if s.app == "spreadsheet" and s.target.field == "Status"]
-    assert status and status[0].action == "write_field"
+    # Notes source: the human does not mark the note; the executor writes Posted (✅) after
+    # the post is verified (executor/run.py _finish_status), so the plan has no Status step.
+    assert not [s for s in plan.steps if s.target.field == "Status"]
     assert not any(t in plan.model_dump_json() for _i, _t, t in feed.IDEAS), "raw post text leaked"
 
 
