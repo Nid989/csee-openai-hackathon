@@ -33,6 +33,7 @@ const STEP_H = 30;         // one row of the unfolded step list
 const messageH = (text?: string) => !text ? 0 : 42 + 17 * Math.min(4, text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 60)), 0));
 const POS_KEY = 'pet-position';
 const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet sits on
+const NEAR = 14; // T0031: px around the shut island that count as hovering it
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
 
 export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered, settings }: Props) {
@@ -88,21 +89,17 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // Never while the pet or the peek is held: then the whole screen is rect 0, which is not the island.
   const panelOK = !!settings && !card && !acting && !dragging && !pulling;
   const overIsland = hoverAt === 0 || pointerIn;
+  // T0031: hovering near the notch opens the full view, while off and while watching alike. After
+  // "Assist me" it stays shut until the pointer has left, or it would reopen right under the cursor.
+  const [hoverBlocked, setHoverBlocked] = useState(false);
+  useEffect(() => { if (!overIsland) setHoverBlocked(false); }, [overIsland]);
   useEffect(() => {
-    if (!panelOK) return setPanelOpen(false);
+    if (!panelOK || hoverBlocked) return setPanelOpen(false);
     const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 90 : 300);
     return () => clearTimeout(t);
-  }, [overIsland, panelOK]);
-  // T0031: while it watches, the mascot in the left ear opens the home (hover would fight the stop
-  // button); it closes again once the pointer has left the island for a moment.
-  const [homeOpen, setHomeOpen] = useState(false);
-  useEffect(() => { if (!panelOK || phase === 'off') setHomeOpen(false); }, [panelOK, phase]);
-  useEffect(() => {
-    if (!homeOpen || overIsland) return;
-    const t = setTimeout(() => setHomeOpen(false), 700);
-    return () => clearTimeout(t);
-  }, [homeOpen, overIsland]);
-  const settingsOpen = !!settings && ((panelOK && (phase === 'off' ? panelOpen : homeOpen)) || (!card && !!view.settingsOpen));
+  }, [overIsland, panelOK, hoverBlocked]);
+  const assist = () => { setPanelOpen(false); setHoverBlocked(true); onWatch(true); };
+  const settingsOpen = !!settings && ((panelOK && panelOpen) || (!card && !!view.settingsOpen));
 
   // While it acts the island is a live activity: the step being done, the lead, the progress.
   // Hover (or a click on the pet) unfolds the whole plan; a card on the island always wins.
@@ -179,9 +176,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
     host.setRects(dragging || pulling ? [[0, 0, width, height]] : [
-      [left, 0, islandW, islandH], !petShown ? (peeking ? peekRect : NO_RECT) : [pos.x, pos.y, petW, petH],
+      // T0031: the shut island catches the pointer a little around it too (hover near the notch opens it)
+      wide ? [left, 0, islandW, islandH] : [left - NEAR, 0, islandW + NEAR * 2, islandH + NEAR], !petShown ? (peeking ? peekRect : NO_RECT) : [pos.x, pos.y, petW, petH],
     ]);
-  }, [petShown, peeking, peekRect, dragging, pulling, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
+  }, [petShown, peeking, peekRect, dragging, pulling, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
@@ -270,7 +268,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
           {watchEars && (
             <div className="ear ear-left" style={{ height: menuBar }}>
-              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => setHomeOpen((o) => !o)}
+              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => setPanelOpen((o) => !o)}
                 aria-label={view.learning?.paused ? 'Paused: a private app is in front. Open home' : 'Watching. Open home'}
                 title={view.learning?.paused ? 'Paused: a private app is in front' : 'Watching your screen · click for home'}
                 onPointerEnter={() => host.setHit(true)}>
@@ -291,7 +289,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               <GlassButton size={small} icon="x" tone="stop" label="Stop watching" onClick={() => onWatch(false)} />
             )}
             {hidden && settingsOpen && ( // T0031: the home's one action while off: start
-              <button type="button" className="ear-assist" onClick={() => onWatch(true)} onPointerEnter={() => host.setHit(true)}>
+              <button type="button" className="ear-assist" onClick={assist} onPointerEnter={() => host.setHit(true)}>
                 <span className="dot dot-rec" aria-hidden="true" />Assist me
               </button>
             )}
