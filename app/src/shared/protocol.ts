@@ -38,7 +38,7 @@ export type BrainMsg =
 export type PetMsg =
   | { type: 'watch:toggle'; watching: boolean }
   | { type: 'pet:shown'; suggestionId: string; traceId?: string | null }
-  | { type: 'pet:choice'; suggestionId: string; traceId?: string | null; choice: 'accept' | 'not_now' | 'never'; editedText?: string }
+  | { type: 'pet:choice'; suggestionId: string; traceId?: string | null; choice: 'accept' | 'not_now' | 'never'; editedText?: string; /** not_now: quiet for 1, 2 or 5 min (default: the brain's PET_MUTE_S) */ muteMinutes?: number }
   | { type: 'run:approve'; runId: string; draftVersion: number; drafts: Draft[]; skippedIds: string[] }
   | { type: 'run:answer'; runId: string; questionId: string; pick: string; scope: 'this_row' | 'remember' }
   | { type: 'run:pause'; runId: string; reason?: 'esc' | 'stop' } // proposed addition to V2 §5 (Running ⇄ Paused)

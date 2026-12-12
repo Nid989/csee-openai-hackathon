@@ -38,10 +38,8 @@ def _env_ms(name: str, default_s: float) -> int:
         return int(default_s * 1000)
 
 
-IDLE_MS = 2_000
-COOLDOWN_MS = _env_ms("PET_COOLDOWN_S", 5 * 60)  # after an offer: no second one for 5 min
-MUTE_MS = _env_ms("PET_MUTE_S", 10 * 60)  # "Not now": this routine is quiet for 10 min
-BREAK_KINDS = {"outcome", "submit"}
+MUTE_MS = _env_ms("PET_MUTE_S", 5 * 60)  # "Not now" without a pick: quiet for 5 min
+MUTE_CHOICES_MIN = (1, 2, 5)  # what the pet's "Not now" offers
 SESSION_GAP_MS = 30_000
 MAX_SESSIONS = 8  # mine only the recent past: PrefixSpan stays cheap on every new event
 MAX_TOKENS = 80
@@ -108,7 +106,6 @@ class Watcher:
         # live brain: the tie-break (a Decisions API call) runs in a worker thread, so tick() never
         # blocks the event loop; the tie stays quiet until the answer is in
         self._pool = ThreadPoolExecutor(max_workers=1) if background_tiebreak else None
-        self.last_offer_ms: int | None = None
         self.muted_until: dict[str, int] = {}
         self.busy = False  # an offer, preflight or run is open: stay quiet
         self._mined_for: tuple | None = None
@@ -119,16 +116,17 @@ class Watcher:
             self.observations.append(obs)
 
     def reset(self) -> None:
-        """Forget the rounds seen so far (after a run or a decision), keep mutes and cooldown."""
+        """Forget the rounds seen so far (after a run or a decision), keep mutes."""
         self.observations = []
 
     def clear_mutes(self) -> None:
-        """demo:restart: forget mutes and the cooldown (not "never", which is saved)."""
+        """demo:restart: forget mutes (not "never", which is saved)."""
         self.muted_until.clear()
-        self.last_offer_ms = None
 
-    def mute(self, key: str, now_ms: int) -> int:
-        self.muted_until[key] = now_ms + MUTE_MS
+    def mute(self, key: str, now_ms: int, minutes: float | None = None) -> int:
+        """"Not now": quiet for the minutes the user picked (1, 2 or 5), else MUTE_MS."""
+        ms = int(minutes * 60_000) if minutes and minutes > 0 else MUTE_MS
+        self.muted_until[key] = now_ms + ms
         return self.muted_until[key]
 
     # ---- mining (cached per new event) ------------------------------------------------------
@@ -224,24 +222,6 @@ class Watcher:
 
     # ---- gate --------------------------------------------------------------------------------
 
-    def _at_break(self, now_ms: int, recall: bool) -> str | None:
-        """Natural break: 2 s with no new event, and the last meaningful event is an outcome /
-        submit / sheet write. For recall, the matched first steps of a saved routine are enough."""
-        # selection / focus / navigate / idle are noise: a cell click after the Status write
-        # must not hide the break (the last meaningful event decides)
-        events = [o for o in self.observations if o.kind not in NOISE_KINDS]
-        if not events:
-            return "no events"
-        last = max(events, key=lambda o: o.ts)
-        if now_ms - max(o.ts for o in self.observations) < IDLE_MS:
-            return "not idle"
-        if now_ms - last.ts < IDLE_MS:
-            return "not idle"
-        is_sheet_write = last.kind == "text_commit" and bool((last.record_ref or {}).get("field"))
-        if last.kind in BREAK_KINDS or is_sheet_write or recall:
-            return None
-        return "no natural break"
-
     def tick(self, now_ms: int) -> Decision:
         if self.busy:
             return Decision("quiet", "busy")
@@ -267,12 +247,6 @@ class Watcher:
             return quiet("never")
         if self.muted_until.get(key, 0) > now_ms:
             return quiet("muted")
-        if self.last_offer_ms is not None and now_ms - self.last_offer_ms < COOLDOWN_MS:
-            return quiet("cooldown")
-        why_not = self._at_break(now_ms, recall=bool(cand.matched_skill_id))
-        if why_not:
-            return quiet(why_not)
-        self.last_offer_ms = now_ms
         reason = "recall" if cand.matched_skill_id else "discovery"
         return Decision("offer", reason, cand, key, routine, sessions, steps)
 

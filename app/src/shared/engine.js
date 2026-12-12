@@ -317,8 +317,9 @@ export function createEngine({
           activeSuggestionId = null;
           clearTimers();
           phase = 'muted';
-          send({ type: 'pet:muted', untilMs: now() + scenario.muteMs });
-          schedule(start, scenario.muteMs);
+          const muteMs = petMsg.muteMinutes > 0 ? petMsg.muteMinutes * 60_000 : scenario.muteMs;
+          send({ type: 'pet:muted', untilMs: now() + muteMs });
+          schedule(start, muteMs);
         } else if (petMsg.choice === 'never') {
           activeSuggestionId = null;
           clearTimers();

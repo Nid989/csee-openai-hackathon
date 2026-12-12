@@ -48,6 +48,7 @@ from executor.suggest import UNSET, default_decide, suggest_profile
 from sensor.schema import SourceRecord
 
 HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
+RETRY = "retry"  # answer to a stuck step: run the record again from the start
 SECONDS_SAVED_PER_RECORD = 165
 _ENV = object()
 
@@ -364,6 +365,16 @@ class RunImpl:
             self._log(rec, node, False, "executor", f"parked: {reason}")
         return _Pending("parked")
 
+    async def _stuck(self, rec: SourceRecord, node: SopNode) -> _Pending:
+        """Every lane missed a step (e.g. no "Message" button on this profile): park the lead with a
+        question. "Try again" reruns the lead from the start (nothing was sent); "I'll do this one
+        myself" hands it back; no answer within PET_PARK_TIMEOUT_S hands it back too."""
+        name = header_value(rec, "Name") or rec.id
+        what = self._label(node, rec)
+        text = f"I couldn't do “{what}” for {name}. Do it yourself, or try again?"
+        retry = {"id": RETRY, "title": "Try again", "detail": "", "matched": [], "missed": []}
+        return await self._park(rec, node, "unexpected_screen", text, [retry], None)
+
     async def _check_expects(self, node: SopNode, drv: Driver, ctx: StepCtx) -> str | None:
         for check in node.expect:
             if check.kind == "target_visible" and (check.target and
@@ -451,8 +462,8 @@ class RunImpl:
                 if not ann.announced or lane_note:
                     await self._emit(rec, node, ann.point, note=lane_note or (res.note if res.ok else None))
                 self._log(rec, node, res.ok, res.lane or "-", res.note if res.ok else "; ".join(res.attempts))
-                if not res.ok:
-                    return _Pending("failed", f"{node.id}: {res.note}")
+                if not res.ok:  # every lane missed: ask the human, never drop the lead silently
+                    return await self._stuck(rec, node)
             except MissingInput as e:  # incl. UnexpectedScreen: a dialog is in the way, park, never click blindly
                 reason = "unexpected_screen" if isinstance(e, UnexpectedScreen) else "missing_input"
                 return await self._park(rec, node, reason, f"{name}: {e.what}", [], None)
@@ -519,9 +530,7 @@ class RunImpl:
                 await self._gate()  # cancel raises; a pause before acting retries the send
                 return await self._send(rec, node, ctx)
             self._log(rec, node, False, "-", "; ".join(res.attempts) or res.note)
-            await self._emit(rec, node, ctx.announce.point if hasattr(ctx.announce, "point") else None,
-                             note="could not send")
-            return _Pending("failed", f"{node.id}: {res.note}")
+            return await self._stuck(rec, node)  # nothing was sent, so "Try again" is safe
         # a lane acted: Sent only after verification (API state or the conversation DOM)
         verified = res.ok and res.verified
         if res.lane == "api":

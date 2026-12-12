@@ -42,8 +42,8 @@ def draft(d, snap):
 def test_two_leads_offers_discovery_with_zero_llm_calls(llm_calls):
     w, obs, _snap = watch("two-leads")
     last = max(o.ts for o in obs)
-    assert w.tick(last + 500).reason == "not idle"
-    d = w.tick(last + 2_500)
+    # no waiting for a pause: the routine is offered as soon as it is detected
+    d = w.tick(last + 1)
     assert d.action == "offer" and d.reason == "discovery"
     assert d.candidate.repetitions == 2 and d.candidate.confidence >= 0.75
     # the candidate is a PrefixSpan pattern over the two sessions, ending in the sheet write
@@ -65,9 +65,11 @@ def test_two_leads_offers_discovery_with_zero_llm_calls(llm_calls):
         "L10",
     ]
     assert llm_calls == []
-    # cooldown: no second bubble within 5 minutes
+    # no cooldown: while the offer is open it stays quiet, after that it may speak again
+    w.busy = True
+    assert w.tick(last + 10_000).reason == "busy"
     w.busy = False
-    assert w.tick(last + 10_000).reason == "cooldown"
+    assert w.tick(last + 10_000).action == "offer"
 
 
 def test_two_leads_template_sop_is_valid_with_decide(llm_calls):
@@ -187,9 +189,11 @@ def test_not_now_mutes_and_never_suppresses(tmp_path):
     w, obs, _ = watch("two-leads", store)
     last = max(o.ts for o in obs)
     d = w.tick(last + 2_500)
-    w.busy, w.last_offer_ms = False, None
-    w.mute(d.key, last + 2_500)
+    w.busy = False
+    w.mute(d.key, last + 2_500, minutes=2)
     assert w.tick(last + 5_000).reason == "muted"
+    assert w.tick(last + 2_500 + 2 * 60_000 - 1).reason == "muted"
+    assert w.tick(last + 2_500 + 2 * 60_000).action == "offer"
     store.suppress(d.key)
     assert w.tick(last + 11 * 60_000).reason == "never"
 
@@ -399,20 +403,46 @@ def test_background_tiebreak_never_blocks_tick(tmp_path):
     assert d.action == "offer" and d.candidate.matched_skill_id == twin.id
 
 
-def test_cooldown_and_mute_from_env(monkeypatch):
+def test_mute_minutes_and_default_from_env(monkeypatch):
     import importlib
 
     import brain.gate as gate
 
-    monkeypatch.setenv("PET_COOLDOWN_S", "20")
     monkeypatch.setenv("PET_MUTE_S", "30")
     g = importlib.reload(gate)
-    assert g.COOLDOWN_MS == 20_000 and g.MUTE_MS == 30_000
+    assert g.MUTE_MS == 30_000
     w = g.Watcher()
-    assert w.mute("k", 1_000) == 31_000
-    w.last_offer_ms = 5
+    assert w.mute("k", 1_000) == 31_000  # no pick: PET_MUTE_S
+    assert w.mute("k", 1_000, minutes=1) == 61_000
+    assert w.mute("k", 1_000, minutes=5) == 301_000
     w.clear_mutes()
-    assert w.muted_until == {} and w.last_offer_ms is None
-    monkeypatch.delenv("PET_COOLDOWN_S")
+    assert w.muted_until == {}
     monkeypatch.delenv("PET_MUTE_S")
     importlib.reload(gate)
+
+
+def test_typed_name_still_gets_a_pick_profile_step(llm_calls):
+    """The human typed the name into the search box instead of pasting it: the result click must
+    still become a DECIDE (pick the matching profile), never a click on the recorded lead's
+    result."""
+    obs, snap = load("two-leads")
+    typed = []
+    for o in obs:
+        if o.kind == "paste":  # same box, the name arrives as typed text instead of a paste
+            name = next(x.target.label for x in reversed(typed) if x.kind == "copy")
+            o = o.model_copy(update={"kind": "text_commit", "text": name, "clip_hash": None})
+        if o.kind == "copy":
+            typed.append(o)
+            o = o.model_copy(update={"kind": "selection"})  # read in the sheet, never copied
+        typed.append(o)
+    w = Watcher()
+    w.snapshot = snap
+    for o in typed:
+        w.ingest(o)
+    d = w.tick(max(o.ts for o in typed) + 1)
+    assert d.action == "offer"
+    sop, _plan = draft(d, snap)
+    nodes = [n for sg in sop.subgoals for n in sg.nodes]
+    assert any(n.type == "DECIDE" for n in nodes)
+    assert not any(n.type == "EXECUTE" and n.verb == "click" and n.target and n.target.label
+                   and "Roth" in n.target.label for n in nodes)

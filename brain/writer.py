@@ -291,6 +291,7 @@ def template_sop(
             nodes[-1].evidence_event_ids.extend(x.id for x in step_obs)  # commit after the paste
         elif o.kind == "text_commit" and re.fullmatch(r"\{[^{}.]+\}", templatize(o.text, values)):
             fld = templatize(o.text, values)[1:-1]
+            seen_paste = True  # a typed name counts like a pasted one: next result click = DECIDE
             nodes.append(SopNode(
                 **base_kw, type="EXECUTE", verb="input", goal=f"Type {fld} into {label}",
                 slot=ValueRef(kind="binding", source=f"{sheet}!header={fld}"),

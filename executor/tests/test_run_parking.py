@@ -404,3 +404,49 @@ def test_a_record_sent_by_an_earlier_run_is_never_sent_again(tmp_path):
     report = asyncio.run(run2.execute())
     assert b2.sent == [] and report.skipped_ids == ["L004"]
     assert any("earlier run" in (r.get("note") or "") for r in report.results)
+
+
+def test_a_step_no_lane_can_do_parks_the_lead_and_try_again_finishes_it(tmp_path):
+    """L007-like page without a Message button and no vision lane: the lead is not dropped as
+    "failed". The user is asked; "Try again" (after fixing the page) reruns it, "self" hands it back,
+    and no answer hands it back. Nothing is sent before an answer."""
+    from executor.drivers import StepError
+
+    def altered_browser(broken):
+        browser = FakeBrowser()
+        real_execute = browser.execute
+
+        async def execute(node, ctx):
+            if broken[0] and ctx.record.id == "L004" and ((node.target.hints or {}) if node.target else {}).get("testid") == "message-button":
+                raise StepError("target not found: message-button")
+            return await real_execute(node, ctx)
+
+        browser.execute = execute
+        return browser
+
+    # Try again: the page is fixed before the answer, the second attempt sends
+    broken = [True]
+    d = tmp_path / "retry"
+    d.mkdir()
+    run, rec, browser, xlsx = build(d, "L004", "L005", browser=altered_browser(broken), park_timeout=None)
+
+    def on_q(q):
+        assert browser.sent == [] or all("Priya" not in m for _, m in browser.sent)
+        broken[0] = False
+        run.answer(q.id, "retry")
+
+    rec.on_q = on_q
+    report = asyncio.run(asyncio.wait_for(run.execute(), 5))
+    q = rec.questions[0]
+    assert q.reason == "unexpected_screen" and q.record_id == "L004" and q.node_id == "n6"
+    assert [o["id"] for o in q.options] == ["retry"] and "Priya Nair" in q.text
+    assert not report.failed_ids and sorted(report.verified_ids) == ["L004", "L005"]
+    assert status_by_id(xlsx)["L004"] == "Sent"
+
+    # no answer: handed back, never sent, the other lead still goes out
+    d = tmp_path / "timeout"
+    d.mkdir()
+    run, rec, browser, xlsx = build(d, "L004", "L005", browser=altered_browser([True]), park_timeout=0.2)
+    report = asyncio.run(run.execute())
+    assert report.handed_back_ids == ["L004"] and report.verified_ids == ["L005"] and not report.failed_ids
+    assert all("Priya" not in m for _, m in browser.sent) and status_by_id(xlsx)["L004"] in (None, "")

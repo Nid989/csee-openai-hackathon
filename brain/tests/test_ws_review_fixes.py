@@ -151,13 +151,12 @@ def test_watch_off_cancels_the_running_run(tmp_path):
     asyncio.run(go())
 
 
-def test_demo_restart_clears_mutes_and_cooldown(tmp_path):
+def test_demo_restart_clears_mutes(tmp_path):
     async def go():
         b, _snap, sent = brain_with(tmp_path, {})
         b.watcher.mute("k", 0)
-        b.watcher.last_offer_ms = 1
         await b.handle({"type": "demo:restart"})
-        assert b.watcher.muted_until == {} and b.watcher.last_offer_ms is None
+        assert b.watcher.muted_until == {}
         assert sent[-1]["type"] == "watch:state"
 
     asyncio.run(go())

@@ -182,11 +182,12 @@ async def not_now(tmp_path):
                         "type": "pet:choice",
                         "suggestionId": offer["suggestionId"],
                         "choice": "not_now",
+                        "muteMinutes": 2,
                     }
                 )
             )
             muted = await recv_until(ws, "pet:muted", seen)
-            assert muted["untilMs"] == clock[0] + 10 * 60_000
+            assert muted["untilMs"] == clock[0] + 2 * 60_000
             await asyncio.sleep(0.6)  # a few ticks: muted, no second offer
             assert not any(m["type"] == "pet:suggest" for m in seen[seen.index(muted) :])
             await ws.send(json.dumps({"type": "watch:toggle", "watching": False}))

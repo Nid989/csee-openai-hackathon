@@ -19,12 +19,14 @@ interface Props {
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
 const EAR = 84;              // visible black beside the notch, room for two controls
 const PANEL = 400;
+const SNOOZE_MIN = [1, 2, 5]; // "Not now" choices, in minutes
 
 export function Overlay({ view, pet, width, height, menuBar, detailed = false, send, onWatch, onAnswered }: Props) {
   const { phase, run, question, rule, result, suggestion, preflight, review } = view;
   const routine = review?.[0];
   const [laterId, setLaterId] = useState<string | null>(null); // a parked question the user put aside
   const [remember, setRemember] = useState(true);
+  const [snoozing, setSnoozing] = useState<string | null>(null); // "Not now" was clicked: pick 1, 2 or 5 min
   const acting = phase === 'working' || phase === 'paused';
 
   // Which card the island shows, most urgent first. A parked question rides on top of the running work.
@@ -113,10 +115,27 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
                 )}
               </>
             )}>
-              <Line title={suggestion.message} />
-              <Actions
-                no={{ label: 'Not now', onClick: () => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }) }}
-                yes={{ label: 'Do it', onClick: () => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }) }} />
+              {snoozing === suggestion.id ? (
+                <>
+                  <Line title="Ask me again in" />
+                  <div className="actions">
+                    {SNOOZE_MIN.map((m) => (
+                      <button key={m} type="button" className="glass-pill snooze" onPointerEnter={() => host.setHit(true)}
+                        onClick={() => { setSnoozing(null); send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now', muteMinutes: m }); }}>
+                        <span>{m} min</span>
+                      </button>
+                    ))}
+                    <GlassButton icon="x" label="Back" onClick={() => setSnoozing(null)} />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Line title={suggestion.message} />
+                  <Actions
+                    no={{ label: 'Not now', onClick: () => setSnoozing(suggestion.id) }}
+                    yes={{ label: 'Do it', onClick: () => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }) }} />
+                </>
+              )}
             </Card>
           )}
 

@@ -8,7 +8,7 @@ PET_WORKBOOK (leads.xlsx), PET_SHEET, PET_ORIGINS (http://127.0.0.1:8790, comma 
 PET_REPLAY (fixture .jsonl instead of the live sensor), PET_FAKE_EXECUTOR=1 (simulated run),
 BRAIN_LLM=off (template fallbacks even with an API key), PET_WS_ORIGINS (extra allowed WebSocket
 Origin headers; the pet's file:// page and Origin-less clients always pass, a web page does not),
-PET_COOLDOWN_S / PET_MUTE_S (brain/gate.py), PET_PARK_TIMEOUT_S (executor/run.py).
+PET_MUTE_S (brain/gate.py, "Not now" default), PET_PARK_TIMEOUT_S (executor/run.py).
 """
 
 import asyncio
@@ -197,6 +197,14 @@ def scope_from_env() -> Scope:
         sheet=os.getenv("PET_SHEET") or None,
         origins=[o.strip() for o in origins.split(",") if o.strip()],
     )
+
+
+def _minutes(v) -> float | None:
+    """The pet's "Not now" pick (1, 2 or 5 min); anything else falls back to PET_MUTE_S."""
+    try:
+        return float(v) if v is not None and float(v) > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 # ---- traced pipeline steps (run in a worker thread) ------------------------------------------
@@ -414,9 +422,9 @@ class Brain:
                 await asyncio.wait_for(asyncio.shield(task), 10)
 
     async def _demo_restart(self, _msg: dict) -> None:
-        """The pet's demo restart: forget mutes and the offer cooldown (saved "never" stays)."""
+        """The pet's demo restart: forget mutes (saved "never" stays)."""
         self.watcher.clear_mutes()
-        log("demo:restart: mutes and cooldown cleared")
+        log("demo:restart: mutes cleared")
         await self.send({"type": "watch:state", "watching": self.watching})
 
     async def start_watching(self) -> None:
@@ -574,7 +582,7 @@ class Brain:
 
     def _ensure_draft(self, d: Decision) -> None:
         """Start the SOP draft (and its pet-suggestion trace) as soon as a candidate exists, so the
-        offer at the next natural break is usually sopReady."""
+        offer is usually sopReady by the time the user accepts."""
         cand = d.candidate
         if self.offer and self.offer.get("draft_for") == cand.id:
             return
@@ -674,7 +682,8 @@ class Brain:
         self._review_choices.append({"key": offer["key"], "choice": choice})
         self.feedback(msg.get("traceId") or offer.get("trace_id"), choice, msg.get("editedText"))
         if choice == "not_now":
-            until = self.watcher.mute(offer["key"], self.clock())
+            until = self.watcher.mute(offer["key"], self.clock(), _minutes(msg.get("muteMinutes")))
+            log(f"not now: {offer['key']} muted until {until}")
             self._end_offer()
             await self.send({"type": "pet:muted", "untilMs": until})
         elif choice == "never":
@@ -1002,8 +1011,8 @@ class Brain:
         run["answers"].append((q, pick))
         run["open"].discard(q.id)
         run["runner"].answer(q.id, pick)
-        if msg.get("scope") != "remember":
-            return
+        if msg.get("scope") != "remember" or pick in ("retry", "self", "skip", "none"):
+            return  # only a picked profile can become a rule
         # the rule proposal is an LLM call: never let Stop/Esc wait behind it in this handler
         task = asyncio.create_task(self._propose_rule(run, q, pick, prior))
         run.setdefault("bg", set()).add(task)
@@ -1139,9 +1148,6 @@ class Brain:
         self.run = None
         self.watcher.reset()
         self.watcher.busy = False
-        # the user accepted and the run finished: the anti-nagging cooldown is for offers that
-        # were ignored or declined, so a recall right after a discovery run may speak up
-        self.watcher.last_offer_ms = None
 
     async def _skills_decision(self, msg: dict) -> None:
         run = self.done
