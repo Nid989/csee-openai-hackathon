@@ -25,22 +25,13 @@ Details: [DEMO.md](DEMO.md) (pitch and live script), [PLAN_Reconciled_V2.md](PLA
 
 ### One-time setup
 1. Install [uv](https://docs.astral.sh/uv/) and a recent Node.js (22 or newer).
-2. Install dependencies:
+2. Run the setup (safe to run again, for example after a new dependency):
    ```bash
-   uv sync
-   (cd app && npm install)
+   ./setup.sh                # or: ./setup.sh @your-github-username
    ```
-3. Create your `.env` and fill in the keys (never commit it):
-   ```bash
-   cp .env.example .env
-   ```
-   Set `OPENAI_API_KEY`. Leave `LLM_MODEL` empty. The `LANGFUSE_*` keys are optional (empty = tracing off).
-4. Check that everything works offline, then with a live call:
-   ```bash
-   uv run pytest -q          # offline, needs no keys
-   uv run smoke.py           # expect: [openai] ok
-   ```
-5. macOS will ask for permissions on first run (Automation for Excel, Accessibility and Screen Recording for the terminal and Electron). Allow them.
+   It runs `uv sync` and `npm install` in `app/`, sets your handle (`git config hackathon.handle`), installs the hooks (gitleaks + ruff before each commit, task board after each pull), creates `.env` from `.env.example`, runs `uv run smoke.py` once a key is set, and prints the board.
+3. Put your keys in `.env` (never commit it): set `OPENAI_API_KEY`, leave `LLM_MODEL` empty. The `LANGFUSE_*` keys are optional (empty = tracing off). Then check: `uv run pytest -q` (offline) and `uv run smoke.py` (expect `[openai] ok`).
+4. macOS will ask for permissions on first run (Automation for Excel, Accessibility and Screen Recording for the terminal and Electron). Allow them.
 
 ### Every time: start the demo in dev mode with hot reload (steps 2, 3, 5 and 6 each keep running, so use a separate terminal tab for each; run everything from the repo root, `app/` for step 6)
 1. **Reset to a clean state** (nobody done yet, no saved skills, so the first routine is a discovery):
