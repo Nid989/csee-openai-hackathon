@@ -50,7 +50,10 @@ def test_run_scores_failure_from_ids_or_step_results():
 def test_trace_shape_and_scores_on_the_right_traces():
     out = subprocess.run(
         [sys.executable, "-m", "evals.trace_shape", "--json"],
-        capture_output=True, text=True, timeout=120, check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
     ).stdout
     result = json.loads(out.splitlines()[-1])
     by_root = {t["spans"][0][0]: t for t in result["traces"]}

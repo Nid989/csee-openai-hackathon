@@ -27,23 +27,28 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
   ```bash
   set -a && source .env && set +a && claude mcp add --transport http langfuse https://cloud.langfuse.com/api/public/mcp --scope local --header "Authorization: Basic $(printf '%s:%s' "$LANGFUSE_PUBLIC_KEY" "$LANGFUSE_SECRET_KEY" | base64)"
   ```
-- [ ] **WP-2 Trace shape (with M0/M1, until Sat 10:00).** T0006 adds two helpers in `ai/llm.py`: set `session_id` / `user_id` for a request, and `score(name, value, trace_id)`. T0008 wraps one decision as one trace, names from PLAN_Gerrit.md v3 §14: root `pet-suggestion` → `segment-tasks`, `label-steps`, `detect-pattern`, `gate` (quiet decisions traced too, with the reason); `draft-messages` and `explain-run` are own traces in the same session. `session_id` = capture `sessionId` (one watch period), `user_id` = `demo-user`.
+- [x] **WP-2 Trace shape (with M0/M1, until Sat 10:00).** T0006 adds two helpers in `ai/llm.py`: set `session_id` / `user_id` for a request, and `score(name, value, trace_id)`. T0008 wraps one decision as one trace, names from PLAN_Gerrit.md v3 §14: root `pet-suggestion` → `segment-tasks`, `label-steps`, `detect-pattern`, `gate` (quiet decisions traced too, with the reason); `draft-messages` and `explain-run` are own traces in the same session. `session_id` = capture `sessionId` (one watch period), `user_id` = `demo-user`.
   *Status 23:20:* T0006 half done (helpers live-tested). Open: T0008 wraps the brain requests (unassigned).
   *Check:* a fixture run (`demo/fixtures/two-leads.jsonl`) gives one session with suggestion + explain traces, stable names.
-- [ ] **WP-3 Code scores (Sat until 12:00).** No LLM, zero cost:
+  *Status 12.12:* done and tested offline: `uv run python -m evals.trace_shape` (test: `brain/tests/test_scores.py`). Root `pet-suggestion` (children `detect-pattern`, `draft-sop`, `gate`), own traces `draft-messages`, `run-skill`, `explain-run`, `patch-sop`, same session, user `demo-user`.
+- [x] **WP-3 Code scores (Sat until 12:00).** No LLM, zero cost:
   - `user_choice` (categorical, the values of `pet:choice`; PLAN_Reconciled_V2 / T0009 now: `accept` / `not_now` / `never`) on the suggestion trace. Pet → WebSocket `pet:choice {traceId, choice, editedTemplate?}` → T0008 feedback handler → `score()` (v3 §5, §14).
   - `message_edited` (boolean) when the user changes the first draft before approving; plus the edit distance as numeric `edit_ratio`.
   - `run_success_rate` (numeric, sent / planned rows) and `executor_step_failed` (boolean) on the explain trace, from the `RunReport`.
   - `secret_in_prompt` (boolean): regex for keys, emails, card-like numbers on the prompt text before the call.
   *Check:* clicking each pet button shows the score on the right trace.
+  *Status 12.12:* done. Placement: `user_choice` (`do_all|not_now|never`, as T0008 sends it) on `pet-suggestion`; `message_edited` + `edit_ratio` (mean change over the edited drafts) on `draft-messages`; `run_success_rate` (verified / planned rows, handed-back rows count as planned) + `executor_step_failed` on `explain-run`; `secret_in_prompt` before every `ask`/`ask_json`/`decide` (`ai/tracing.py check_prompt`, kinds only). Not yet clicked live with the real pet.
 - [ ] **WP-4 Online evaluators from Langfuse templates (Sat 10:00–14:00, with Annabell).** Her templates are distilled from failure patterns across Langfuse customers, so we use them first and write our own judge only for gaps. Hand the agent her prompt: "Install the Langfuse Agent Skill from github.com/langfuse/skills and use it to set up online evaluation for this application with Langfuse." Judge model `gpt-6-luna` where the template lets us choose.
   - **Assess agent execution quality** (decision model, 7 flags incl. tool loops, false action claims, wrong tool use, stops without handoff) on the run trace (`explain-run` with the RunReport). Covers our `false_success_claim`; keep the custom judge only if the template misses it.
   - **Tool call order** + **Required tool usage** (code, free) on the executor run: steps of the approved RunPlan, in order, none missing.
   - **Detect Prompt Injection** on the inputs of `label-steps` / `draft-messages`, **Detect PII Leakage** on the output of `draft-messages` (T0014, post review).
   - **Judge on One Quality Criterion** for `message_personalised` on `draft-messages`.
+  *Status 12.12:* **blocked on one human step:** the Langfuse project has no LLM connection (HTTP 412 on every LLM-based evaluator), and the template gallery is UI only. Exact steps and filters: `evals/README.md`. `uv run python -m evals.setup_evaluators --apply` creates our two judges (`message_personalised`, `false_success_claim`) once the connection exists. Keys check out (auth OK) once the doubled names in `.env` are removed.
   *Check:* each evaluator scores new traces within a minute; 5 traces per evaluator checked by hand agree. Show Annabell one session Sat 10–12 and ask which template she would add.
-- [ ] **WP-5 50 cases (optional, Sat afternoon).** Dataset of 50 leads incl. hard ones (same name twice, no profile, umlauts, empty note) in `evals/`. Run `draft-messages` as an experiment, compare two prompt versions by `message_personalised`, plus security scores from T0014 (`prompt_injection`, `pii_leakage`, `draft_policy_violation`, `sop_rejected_unsafe`) and review scores from T0015 (`sop_accepted`, `sop_edited`).
+- [x] **WP-5 50 cases (optional, Sat afternoon).** Dataset of 50 leads incl. hard ones (same name twice, no profile, umlauts, empty note) in `evals/`. Run `draft-messages` as an experiment, compare two prompt versions by `message_personalised`, plus security scores from T0014 (`prompt_injection`, `pii_leakage`, `draft_policy_violation`, `sop_rejected_unsafe`) and review scores from T0015 (`sop_accepted`, `sop_edited`).
   *Check:* experiment comparison view shows both runs.
+  *Status 12.12:* done. `evals/dataset/leads.jsonl` (50 leads, 25 hard), `evals/run_experiment.py` (v1 production prompt vs `evals/prompts/draft_v2.md`, dataset `leads-50`, `gpt-6-luna`, code checks + `message_personalised` judge). 5-lead smoke ran live and created both runs in Langfuse (v1 0.54, v2 0.50, so v2 is not better yet). Full 50 x 2 run not done (cost).
+  Security scores from T0014 and review scores from T0015 are not in the experiment yet.
 - [ ] **WP-6 Failure → fix → video (Sat 18:00–20:00, feature freeze).** Pick a session where the judge or `user_choice` shows a failure (e.g. `edit_message` after a generic draft, or a summary that claims 8/8 when one lead paused). Fix the prompt. Re-run the fixture. Record 60 s:
   1. 0–10 s: pet suggestion on stage, "every suggestion is a trace".
   2. 10–25 s: session view, the failing trace, scores panel (`user_choice = edit_message`, `message_personalised = 0.3`).
@@ -51,13 +56,17 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
   4. 40–55 s: new prompt version, same fixture, score now high; cost of the run.
   5. 55–60 s: "Users' reactions are our eval set."
   *Check:* video ≤ 60 s, file in the submission, link in `DEMO.md` (ask T0005).
+  *Status 12.12:* script and shot list ready in `evals/VIDEO.md` (prep checklist, timing, what to say). Recording and the real failure pick are human work.
 
 ## Needs from others
-- [ ] T0008 @unassigned: trace names and sessions as in WP-2; `traceId` in `pet:suggest`; forward `pet:shown` / `pet:choice` to the feedback handler that calls `score()` (v3 §14). By Sat 12:00.
+- [x] T0008 @unassigned: trace names and sessions as in WP-2; `traceId` in `pet:suggest`; forward `pet:shown` / `pet:choice` to the feedback handler that calls `score()` (v3 §14). By Sat 12:00.
 - [ ] T0009 @unassigned: send `pet:shown` and `pet:choice` with `traceId` (v3 §5). By Sat 12:00.
 - [x] T0006 @Duysburg: session + score helpers in `ai/llm.py` (WP-2). Done 23:20, usage in T0006 "For others".
 
 ## For others
+- **Evals toolbox (12.12):** `evals/README.md`. Trace shape check `uv run python -m evals.trace_shape`; 50-lead experiment `uv run python -m evals.run_experiment`; evaluator setup `uv run python -m evals.setup_evaluators`; video script `evals/VIDEO.md`.
+- **Open for a human:** (1) add an OpenAI connection in Langfuse (Settings -> LLM Connections) for the judges, (2) install the template evaluators from the gallery (table in `evals/README.md`), (3) fix `.env` (Langfuse keys with the variable name twice, `LLM_MODEL=openai`).
+- **Trace ids:** `pet:suggest.traceId` is now set at once (known before the draft finishes). `draft-messages` edits are scored on the draft trace, not on the suggestion.
 - Learnings and setup: `docs/langfuse-learnings.md`.
 - **Reading traces by script:** `GET /api/public/traces` and the SDK's `api.trace.list` are gone (HTTP 410 since 2026-11-16). Use `GET /api/public/v2/observations?fields=core,basic,usage&fromStartTime=…&toStartTime=…` with Basic auth (public:secret key), group rows by `traceId`, sum `totalCost` per trace. Scores: `GET /api/public/v3/scores?traceId=…` (v2 also 410; the v3 list rows carry no `traceId` field, filter by it instead).
 - Score names are fixed (dashboards and evaluators target them): `user_choice`, `message_edited`, `edit_ratio`, `run_success_rate`, `executor_step_failed`, `secret_in_prompt`, `false_success_claim`, `message_personalised`; security (T0014): `prompt_injection`, `pii_leakage` (templates), `draft_policy_violation`, `sop_rejected_unsafe`; review (T0015): `sop_accepted`, `sop_edited`.
@@ -71,3 +80,4 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
 - 00:55 WP-4 switched to Langfuse evaluator templates after the talk with Annabell
 - 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)
 - 12.12 @NoFunCode claimed (agents act for @NoFunCode)
+- 12.12 @NoFunCode (agent): WP-2/3 done and tested offline (`evals/trace_shape.py`), WP-5 dataset + experiment (5-lead smoke live), WP-6 script in `evals/VIDEO.md`; WP-4 blocked on an OpenAI connection in Langfuse (setup steps in `evals/README.md`)

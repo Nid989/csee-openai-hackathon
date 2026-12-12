@@ -2,7 +2,7 @@
 id: T0006
 title: Langfuse tracing and evals for the Langfuse challenge
 owner: "@NoFunCode"
-status: doing
+status: done
 priority: high
 paths: [ai/llm.py, smoke.py, tests/test_llm.py, .claude/skills/langfuse/, .env.example, .gitignore]
 ---
@@ -55,6 +55,7 @@ Every LLM call shows up in Langfuse with model, tokens and cost. Then one eval s
   score("edit_ratio", 0.25, trace_id)             # num  -> NUMERIC
   ```
   Score names are fixed in T0011 "For others". Verified live 23:20: session + user on every observation, scores on the trace.
+- **More helpers (12.12, T0011):** `new_trace_id()` + `with_trace_id(id)` (know a trace's id before its root step runs: `fn(..., **with_trace_id(tid))`), `add_span(name, trace_id, parent_id, input=, output=)` (late child span), `current_observation_id()`, `score(..., score_id=)` (same id overwrites), `check_prompt(*texts)` (scores `secret_in_prompt`, called by `ask`/`ask_json`/`decide` before the call, kinds only). All no-ops when tracing is off.
 - Short scripts must flush before exit: `from langfuse import get_client; get_client().flush()` (see `smoke.py`).
 - **Two Langfuse projects** in our org: `app` (keys in `.env`, see `.env.example`) and `coding-agents` (keys only in your agent's own config, below). Agent transcripts must not mix into the app's dashboards, evaluators and cost.
 - **Trace your coding agent (optional, per person).** Both plugins read the session transcript after each turn, fail open and never block the agent. They capture prompts, tool inputs and **full tool outputs**: if your agent reads a secret, it lands in Langfuse. Do not let agents read `.env`.
@@ -87,3 +88,4 @@ Every LLM call shows up in Langfuse with model, tokens and cost. Then one eval s
 - 23:20 `trace_context()`, `current_trace_id()`, `score()` in `ai/llm.py` for T0011 WP-2; 2 offline tests, verified live (session, user, BOOLEAN + CATEGORICAL scores on the trace)
 - 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)
 - 12.12 @NoFunCode claimed (agents act for @NoFunCode)
+- 12.12 @NoFunCode (agent): `secret_in_prompt` check, trace-id helpers, `add_span` and `score_id` in `ai/tracing.py`; tests in `tests/test_tracing_checks.py`
