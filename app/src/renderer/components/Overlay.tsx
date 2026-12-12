@@ -35,7 +35,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const cardH = card === 'question' ? 44 + (question!.options.length + 1) * 40
     : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76 : card ? 60 : 0;
 
-  const ears = phase === 'off' || acting || phase === 'done';
+  // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
+  // (T0014). Watching comes back from the tray or Cmd+Shift+.
+  const hidden = phase === 'off';
+  const ears = acting || phase === 'done';
   const islandW = card ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = menuBar + cardH;
   const left = (width - islandW) / 2;
@@ -50,12 +53,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat. The marble never blocks the desktop.
   useEffect(() => {
-    host.setRects([[left, 0, islandW, islandH], [width - petRight - petW, 2, petW, petH]]);
-  }, [left, islandW, islandH, petRight, petW, petH, width]);
+    host.setRects(hidden ? [] : [[left, 0, islandW, islandH], [width - petRight - petW, 2, petW, petH]]);
+  }, [hidden, left, islandW, islandH, petRight, petW, petH, width]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
-    if (phase === 'watching' || phase === 'muted' || phase === 'off') onWatch(phase === 'off');
+    if (phase === 'watching' || phase === 'muted') onWatch(false);
   };
 
   const small = Math.min(28, menuBar - 6);
@@ -69,7 +72,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
         <div className="island" style={{ borderRadius: card ? '0 0 30px 30px' : '0 0 10px 10px' }}>
           <div className="ear ear-right" style={{ height: menuBar }}>
-            {phase === 'off' && <GlassButton size={small} icon="play" tone="go" label="Start watching" onClick={() => onWatch(true)} />}
             {phase === 'working' && run && (
               <>
 <GlassButton size={small} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
@@ -149,8 +151,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
       {phase === 'working' && run?.note && <div className="note" style={{ left: width / 2, top: islandH + 8 }}><Check />{run.note}</div>}
 
-      <div className={`pet-seat ${phase === 'off' ? 'pet-off' : ''}`} style={{ right: petRight, top: 2, height: petH }}
-        role="button" aria-label={parked ? 'Open the parked question' : phase === 'off' ? 'Start watching' : 'Stop watching'}
+      <div className={`pet-seat ${hidden ? 'pet-hidden' : ''}`} aria-hidden={hidden} style={{ right: petRight, top: 2, height: petH }}
+        role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching'}
         onClick={onPetClick} onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
         <Pet kind={pet} mood={moodOf(view)} height={petH} holdsMarble={!acting} />
         {parked && <span className="badge" aria-hidden="true">{run?.parked || 1}</span>}

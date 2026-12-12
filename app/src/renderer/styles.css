@@ -119,8 +119,8 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .glass-btn.tone-stop { --tint: rgba(255, 69, 58, 0.55); }
 .glass-btn svg { position: relative; }
 
-.pet-seat { position: absolute; z-index: 11; cursor: pointer; transition: right 0.45s var(--spring), opacity 0.4s; }
-.pet-off { opacity: 0.55; filter: saturate(0.6); }
+.pet-seat { position: absolute; z-index: 11; cursor: pointer; transform-origin: right center; transition: right 0.45s var(--spring), opacity 0.4s, transform 0.45s var(--spring); }
+.pet-hidden { opacity: 0; transform: translateX(24px) scale(0.6); pointer-events: none; }
 
 .marble-cursor {
   position: absolute; left: 0; top: 0; z-index: 12; pointer-events: none;
