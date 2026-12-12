@@ -24,7 +24,14 @@ Done when: check M5 passes live (Preview, copying vendor, invoice number and tot
 - [ ] T0007/T0008 @NoFunCode: FYI, enricher in `sensor/observer.py` and source switch in `brain/server.py`, marked `T0024`.
 
 ## For others
-_(fill in: source id format, field names, how to seed/reset status.json)_
+- **Source id:** `pdf:<folder>`, e.g. `pdf:demo/invoices`. A relative folder resolves against the repo root. Env `PET_INVOICES` (default `demo/invoices`) sets the folder; `brain/server.py:invoices_source()` builds the id. It is added to the default `PET_WORKBOOKS` list.
+- **Records:** `PdfSource("pdf:demo/invoices").snapshot()` gives one `SourceRecord` per `*.pdf` (sorted by file name), `id` = InvoiceNo, `row` = index + 2. Columns: `InvoiceNo, Vendor, Date, Due, Net, VAT, Total, IBAN, Status`. Values are the text as printed (`1.234,50 €`), whitespace collapsed. PDFs without an invoice number are skipped.
+- **Layout the regexes read (T0028):** one `Label: value` per line. Labels (case-insensitive): `Invoice No` / `Invoice number` / `Invoice #`, `Vendor` / `From` / `Supplier`, `Date` / `Invoice date`, `Due` / `Due date`, `Net` / `Subtotal`, `VAT` / `VAT (19%)` / `Tax`, `Total` / `Total due` / `Amount due`, `IBAN`. Other layouts go to one cached `ask_json` call (cache: `$TMPDIR/pet-pdf-extract-cache.json`, keyed by the PDF's sha256).
+- **Status:** `<folder>/status.json` = `{"INV-2026-001": "Booked"}`. Reset: delete the file or write `{}`. Seed: write the keys you want. `PdfBook(source_id).write_field(id, "Status", "Booked")` writes only that key; any other header raises `ExcelError`. The executor writes "Booked" for `pdf:` sources (`executor/run.py:_done_status`).
+- **Sensor:** with Preview in front (or Chrome with a `.pdf` tab open), a pasteboard change becomes `copy` + `record_ref {source_id, record_id, field, row}` (app = Preview, app_class `spreadsheet`) only if the text equals a field of exactly one invoice. Comparison: trimmed, whitespace collapsed, case-insensitive; Net/VAT/Total also as numbers (`1.234,50 €` == `1234.50` == `1,234.50`); IBAN ignoring spaces. A vendor with two invoices is ambiguous and not recorded.
+- **Brain:** Preview in front switches the scope to `pdf:<PET_INVOICES>`. Chrome in front does not switch the scope (keeps the current one), so open the PDFs in Preview for the demo.
+- **Allowlist:** new app key `preview` (default on) in `brain/home.py`; it gates `pdf:` folders and adds `com.apple.Preview` to the bundle ids. `pdf:` entries may contain `/` (no `..`). The TypeScript `Allowlist` type in `app/` has no `preview` toggle yet; a missing key counts as on.
 
 ## Log
 - 15:00 created from T0022
+- 2026-12-12 sensor/pdf.py, executor/pdf.py, enricher (observer), source switch (server), PdfBook factory + "Booked" (run), `preview` allowlist key (home), tests. Open: live M5 check in Preview, 6 records from demo/invoices (T0028 not landed yet).

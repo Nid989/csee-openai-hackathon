@@ -2,7 +2,7 @@
 the user edits, the saved routines, and a debug recorder that writes replayable sessions.
 
     <skills root>/stats.json      {runs, rowsDone, secondsSaved, since}
-    <skills root>/allowlist.json  {apps: {chrome, excel, notes}, origins, workbooks}
+    <skills root>/allowlist.json  {apps: {chrome, excel, notes, preview}, origins, workbooks}
     recordings/<stamp>.jsonl      one Observation per line (PET_REPLAY plays it back)
 
 Env only seeds the allowlist defaults; once the user edits it, allowlist.json wins.
@@ -15,12 +15,14 @@ from pathlib import Path
 from brain.skills import SkillStore, _nodes
 from sensor.notes import NOTES_BUNDLE_ID, is_notes_source
 from sensor.observer import BROWSER_BUNDLE_IDS, EXCEL_BUNDLE_IDS, normalize_origin
+from sensor.pdf import PREFIX as PDF_PREFIX  # T0024
+from sensor.pdf import PREVIEW_BUNDLE_ID, is_pdf_source
 from sensor.schema import Observation, Scope, SourceSnapshot
 
 PET_SECONDS_PER_ROW = 6  # measured: the live e2e run does 8 leads in ~45 s
 DEFAULT_BY_HAND_S = 60.0  # a routine without a measured pace: a minute per row by hand
 MAX_ITEMS = 10
-APPS = ("chrome", "excel", "notes")
+APPS = ("chrome", "excel", "notes", "preview")  # T0024: preview = PDF invoices (Preview)
 
 
 def _read(path: Path) -> dict:
@@ -80,7 +82,7 @@ class Allowlist:
         extra = [default_scope.workbook] if default_scope.workbook else []
         wbs = list(dict.fromkeys([*default_workbooks, *extra]))
         self.defaults = {
-            "apps": {"chrome": True, "excel": True, "notes": True},
+            "apps": {a: True for a in APPS},
             "origins": list(default_scope.origins),
             "workbooks": wbs,
         }
@@ -106,7 +108,9 @@ class Allowlist:
         d = self.get()
         return [
             w for w in d["workbooks"]
-            if (d["apps"]["notes"] if is_notes_source(w) else d["apps"]["excel"])
+            if (d["apps"]["notes"] if is_notes_source(w)
+                else d["apps"]["preview"] if is_pdf_source(w)  # T0024
+                else d["apps"]["excel"])
         ]
 
     def scope(self, sheet: str | None = None) -> Scope:
@@ -129,6 +133,8 @@ class Allowlist:
             out |= EXCEL_BUNDLE_IDS
         if d["apps"]["notes"]:
             out.add(NOTES_BUNDLE_ID)
+        if d["apps"]["preview"]:  # T0024
+            out.add(PREVIEW_BUNDLE_ID)
         return out
 
 
@@ -148,6 +154,10 @@ def validate(raw: dict) -> dict:
         origins.append(norm)
     workbooks = [str(w).strip() for w in raw.get("workbooks") or [] if str(w).strip()]
     for w in workbooks:
+        if is_pdf_source(w):  # T0024: a PDF folder path, e.g. "pdf:demo/invoices"
+            if w == PDF_PREFIX or len(w) > 240 or ".." in w.removeprefix(PDF_PREFIX).split("/"):
+                raise ValueError(f"not an invoice folder: {w!r}")
+            continue
         if len(w) > 120 or w == "notes:" or "/" in w.removeprefix("notes:"):
             raise ValueError(f"not a workbook or notes folder: {w!r}")
     origins, workbooks = list(dict.fromkeys(origins)), list(dict.fromkeys(workbooks))

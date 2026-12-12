@@ -53,6 +53,8 @@ from sensor.ax import AXEvent, AXSensor, to_observation
 from sensor.frames import FrameRecorder, learning_paused, thumbnail_url
 from sensor.notes import NOTES_BUNDLE_ID, NotesSource, is_notes_source
 from sensor.notes import PREFIX as NOTES_PREFIX
+from sensor.pdf import PREFIX as PDF_PREFIX  # T0024
+from sensor.pdf import PREVIEW_BUNDLE_ID, PdfSource, is_pdf_source
 from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
 
 TICK_S = 0.25
@@ -128,6 +130,12 @@ def default_snapshot(scope: Scope) -> SourceSnapshot | None:
         except Exception as err:
             log(f"no notes snapshot ({err!r})")
             return None
+    if is_pdf_source(scope.workbook):  # T0024: a folder of invoice PDFs as the record source
+        try:
+            return PdfSource(scope.workbook).snapshot()
+        except Exception as err:
+            log(f"no pdf snapshot ({err!r})")
+            return None
     try:
         from sensor.api import ExcelSource
 
@@ -201,9 +209,15 @@ def allowed_workbooks() -> list[str]:
     them is the active workbook in Excel, so opening the fresh sheet keeps the pet watching."""
     raw = os.getenv("PET_WORKBOOKS") or ",".join(
         dict.fromkeys([os.getenv("PET_WORKBOOK", "leads.xlsx"), "leads-fresh-reordered.xlsx",
-                       NOTES_PREFIX + os.getenv("PET_NOTES_FOLDER", "Post ideas")])  # T0018
+                       NOTES_PREFIX + os.getenv("PET_NOTES_FOLDER", "Post ideas"),  # T0018
+                       invoices_source()])  # T0024
     )
     return [w.strip() for w in raw.split(",") if w.strip()]
+
+
+def invoices_source() -> str:
+    """T0024: the invoice PDF folder as a source id (env PET_INVOICES, default demo/invoices)."""
+    return PDF_PREFIX + os.getenv("PET_INVOICES", "demo/invoices")
 
 
 def _front_bundle() -> str | None:
@@ -229,6 +243,8 @@ def front_workbook() -> str | None:
     front = _front_bundle()
     if front == NOTES_BUNDLE_ID:
         return NOTES_PREFIX + os.getenv("PET_NOTES_FOLDER", "Post ideas")
+    if front == PREVIEW_BUNDLE_ID:  # T0024: a PDF viewer in front = the invoice folder
+        return invoices_source()
     if front is not None and front != "com.microsoft.Excel":
         return None
     if subprocess.run(["pgrep", "-x", "Microsoft Excel"], capture_output=True).returncode != 0:

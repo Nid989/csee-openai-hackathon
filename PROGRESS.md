@@ -44,6 +44,9 @@
 - 22:10, @Duysburg, T0011 Langfuse online evals + video planned. Needs from T0007/T0008/T0009: `traceId` through to the pet and `POST /feedback` for the user's choice (by Sat 12:00). Learnings: `docs/langfuse-learnings.md`
 - 22:45, @Duysburg, T0013 Discord bot: one message per task, no 🔥; ticked needs leave their message, empty messages are deleted. Old messages: delete by hand.
 - 2026-12-12 13:15, T0021 (@diersmann): the notch panel has 4 tabs (Start: KPIs, Learning Mode, debug recording · Apps: allowlist · Routines: saved skills · Settings). Changed outside my paths, marked `T0021`: `brain/server.py` (home:get, allowlist:set, record:toggle handlers, home:state sends, stats in `_finish`), `sensor/frames.py` (`learning_paused` takes the allowed set), `app/src/shared/{protocol.ts,settings.ts,engine.js}`, `app/src/renderer/{App.tsx,Overlay.tsx,lib/state.ts,lib/brain.ts,lib/previews.ts}`, `app/src/main/main.ts` (shoot list). `PET_SECONDS_PER_ROW` moved to `brain/home.py`.
+- 2026-12-12, @diersmann, T0024: PDF invoices as a source (`pdf:<folder>`, env `PET_INVOICES`). Small marked `# T0024` changes in shared files: sensor/observer.py (PDF enricher `poll_pdf_once`), brain/server.py (Preview in front -> pdf scope, pdf snapshot), executor/run.py (PdfBook factory, Status "Booked"), brain/home.py (allowlist app key `preview`). New dep `pypdf`.
+- 2026-12-12, @diersmann, T0027: workflow name on offers (`pet:suggest` optional `workflowName`/`workflowKey`), field table preflight (`Draft.fields`), Routines grouped by `workflowKey`; fake brain `--flow crm`. Only `app/` changed; brain side is a need for T0025 (shapes in T0027 "For others").
+- 2026-12-12, @diersmann, fix: merge 008d1f4 had dropped `live`/`capture`/`mouse`/`ax` setup in `Brain.__init__` (`brain/server.py`), so 11 brain tests failed and the live brain crashed. Restored from 008d1f4^1; FYI @NoFunCode.
 
 ## Demo checklist
 - [ ] Core flow works on a clean machine / the deployed URL
