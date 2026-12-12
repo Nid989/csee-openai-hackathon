@@ -1,5 +1,5 @@
 ---
-id: T0033
+id: T0034
 title: Test a CUA agent on one SOP workflow by itself
 owner: "@nikibecky"
 status: doing

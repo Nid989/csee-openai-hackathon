@@ -1,4 +1,4 @@
-# Testing a CUA agent on one SOP workflow (T0033)
+# Testing a CUA agent on one SOP workflow (T0034)
 
 Put the screen into a known starting state, let the agent run by itself, then compare the **target system** with a list of expected outcomes. The agent's own summary is a claim and is never read.
 
