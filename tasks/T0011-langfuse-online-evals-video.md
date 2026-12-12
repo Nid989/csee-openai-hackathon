@@ -31,7 +31,7 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
   *Status 23:20:* T0006 half done (helpers live-tested). Open: T0008 wraps the brain requests (unassigned).
   *Check:* a fixture run (`demo/fixtures/two-leads.jsonl`) gives one session with suggestion + explain traces, stable names.
 - [ ] **WP-3 Code scores (Sat until 12:00).** No LLM, zero cost:
-  - `user_choice` (categorical: `do_all` / `next_one` / `edit_message` / `not_now` / `never`) on the suggestion trace. Pet → WebSocket `pet:choice {traceId, choice, editedTemplate?}` → T0008 feedback handler → `score()` (v3 §5, §14).
+  - `user_choice` (categorical, the values of `pet:choice`; PLAN_Reconciled_V2 / T0009 now: `accept` / `not_now` / `never`) on the suggestion trace. Pet → WebSocket `pet:choice {traceId, choice, editedTemplate?}` → T0008 feedback handler → `score()` (v3 §5, §14).
   - `message_edited` (boolean) when the user changes the first draft before approving; plus the edit distance as numeric `edit_ratio`.
   - `run_success_rate` (numeric, sent / planned rows) and `executor_step_failed` (boolean) on the explain trace, from the `RunReport`.
   - `secret_in_prompt` (boolean): regex for keys, emails, card-like numbers on the prompt text before the call.

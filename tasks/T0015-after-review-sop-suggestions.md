@@ -13,7 +13,7 @@ After a watch session, the pet lists the routines it saw ("You messaged 5 leads 
 ## Context
 - Reuses [PLAN_Gerrit.md](../PLAN_Gerrit.md) v3: `Observation` → L1 `SemanticAction` → L2 `TaskInstance` (§5, §15) and the `Skill` schema and store (T0008). v3 already has live discovery and "Remember this routine?" after a run. **New here:** (1) one breadcrumb summary per task instance from a cheap model, (2) routines mined across the whole session, including ones the pet did not offer live or that the user answered with "Not now", (3) a review list of SOP suggestions. v3 lists "after-review" as stretch (§12).
 - Signals: the v3 table §15.1 covers clicks + element (S2), DOM/committed text (S3), open apps and windows (S1), navigation (S7) and outcomes (S8).
-- Security: every LLM step uses T0014 (`wrap_untrusted`, `check_skill`). SOP text is rendered from structured steps in code.
+- Security: every LLM step uses T0014 (`wrap_untrusted`, `filter_skill`). SOP text is rendered from structured steps in code.
 
 ### Decisions to take in the team chat (by scope freeze, Sat 12:00)
 - **D1 Screen recording.** Proposal from @Duysburg: record the screen as an input. v3 §7 forbids screenshots while watching (privacy; on-screen text is also an injection surface; vision tokens cost much more than events). **Recommendation:** no continuous recording. Optional: one screenshot per verified record after an approved run, as an image in the review (v3 §12 stretch).
@@ -26,7 +26,7 @@ Observations (sensor, redacted)            local events.jsonl = source of truth
   → L1/L2 TaskInstances (T0008, code)
   → digest-instance   (gpt-6-luna, ask_json)   → Breadcrumb per instance       ──► Langfuse trace
   → mine-routines     (code; Luna only names the group) → Routine candidates   ──► Langfuse trace
-  → draft-sop         (code renders SOP from steps; guard.check_skill)          ──► Langfuse trace
+  → draft-sop         (code renders SOP from steps; guard.filter_skill)         ──► Langfuse trace
   → review list in the pet: Save / Edit / Dismiss  → scores sop_accepted, sop_edited
   → Save → skills/*.json via the T0008 store → recall as in v3 §1
 ```
@@ -59,8 +59,8 @@ Cost: a digest call is about 2k tokens in and 150 out on Luna ($0.1 / $0.5 per M
   *Check:* `two-leads` and `noisy` fixtures give one breadcrumb per instance; no raw lead value in any summary (placeholders only).
 - [ ] **WP-2 Routines (Sat 11:00–13:00).** `review/mine.py`: group by `step_keys` (exact, then ≥ 80 % aligned with v3 §15.4 similarity), keep groups with ≥ 2 distinct records, completed only. Luna names the group.
   *Check:* `two-leads` → 1 routine; `noisy` → 0 routines.
-- [ ] **WP-3 SOP candidate (Sat 13:00–15:00).** `review/sop.py`: Routine → `Skill` candidate (v3 schema), `sop_markdown` rendered in code, `guard.check_skill` must pass.
-  *Check:* poisoned fixture (T0014) → candidate refused with a reason; clean fixture → valid `Skill` that T0008's recall accepts.
+- [ ] **WP-3 SOP candidate (Sat 13:00–15:00).** `review/sop.py`: Routine → `Skill` candidate (v3 schema), `sop_markdown` rendered in code, `guard.filter_skill` (T0014) removes poisoned parts or refuses.
+  *Check:* poisoned fixture (T0014) → poisoned part removed and listed, or candidate refused if the send step is poisoned; clean fixture → valid `Skill` that T0008's recall accepts.
 - [ ] **WP-4 Review list (after M2, needs T0009).** WebSocket `review:list` → list of Routines with summary, count, time; `review:decision {routineId, save|edit|dismiss}` → T0008 store. Scores `sop_accepted` (BOOLEAN), `sop_edited` (BOOLEAN) on the `draft-sop` trace.
   *Check:* save a routine, restart, the pet recalls it on a fresh sheet (same check as v3 M2).
 - [ ] **WP-5 Showcase (optional, D2).** The review reads breadcrumbs from Langfuse (v2 observations API) instead of local memory.
@@ -69,7 +69,7 @@ Cost: a digest call is about 2k tokens in and 150 out on Luna ($0.1 / $0.5 per M
 ## Needs from others
 - [ ] T0008 @unassigned: `TaskInstance` list per session (completed + abandoned) and a `save_skill(skill)` function in the store, so `review/` reuses them and does not copy them. By Sat 11:00 as a fixture dump is enough.
 - [ ] T0009 @unassigned: "Suggested SOPs" list in the skills drawer (WP-4), only after M2.
-- [ ] T0014 @Duysburg: `wrap_untrusted`, `check_skill`.
+- [ ] T0014 @Duysburg: `wrap_untrusted`, `filter_skill`.
 
 ## For others
 - Langfuse names: `digest-instance`, `mine-routines`, `draft-sop`; scores `sop_accepted`, `sop_edited`.
