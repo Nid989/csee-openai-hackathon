@@ -56,12 +56,17 @@ export const PREVIEWS: { label: string; view: View }[] = [
     estimate: { byHandMin: 10, petMin: 1 }, canSteer: true } } }, // the steer field
   { label: 'Offer recorded', view: { phase: 'offer', suggestion: { id: 'preview', message: 'You built 2 CRM records from 4 sources. Do the next account?', eligible: 3, workflowName: 'Sources → CRM',
     ...recorded, estimate: { byHandMin: 10, petMin: 1 } } } }, // T0031
+  // A workflow with no agent: recognised, "I can't do this one yet", Show me once instead of Do for me
+  { label: 'Offer learn', view: { phase: 'offer', suggestion: { id: 'preview', message: "This looks like: Credit note into the ERP. I can't do this one yet.", eligible: 1,
+    workflowName: 'Credit note into the ERP', workflowKey: 'credit_note_to_erp', learnOnly: true,
+    steps: [{ label: 'Open the credit note', app: 'sheet' }, { label: 'Open the ERP', app: 'browser' }, { label: 'Fill form', app: 'browser' }, { label: 'Book', app: 'browser' }] } } },
   { label: 'Maybe', view: { phase: 'watching', learning, candidates } }, // T0035
   { label: 'Maybe open', view: { phase: 'watching', learning, candidates, maybeOpen: true } },
   { label: 'Maybe search', view: { phase: 'watching', learning, candidates, searchText: 'add a new lead to the crm', search: { query: 'add a new lead to the crm', hits: [
     { key: 'lead_to_crm', name: 'Lead into the CRM', p: 0.92, apps: ['sheet', 'browser'] },
     { key: 'add-a-contact', name: 'Add a contact', p: 0.61, apps: ['sheet', 'browser'] },
   ] } } },
+  { label: 'Maybe nothing', view: { phase: 'watching', learning, candidates, searchText: 'refund a double payment', search: { query: 'refund a double payment', hits: [] } } },
   { label: 'Preflight CRM', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: CRM_SCENARIO.drafts, flagged: CRM_SCENARIO.flagged } } },
   { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
   { label: 'Preflight', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: SCENARIO.drafts, flagged: SCENARIO.flagged } } },

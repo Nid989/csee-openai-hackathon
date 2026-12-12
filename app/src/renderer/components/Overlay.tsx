@@ -355,7 +355,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                 <span className="dot dot-rec" aria-hidden="true" />Assist me
               </button>
             )}
-            {card === 'offer' && suggestion && !view.preparing && <span className="ear-pill ear-pill-news">Found a skill</span>}
+            {card === 'offer' && suggestion && !view.preparing && <span className="ear-pill ear-pill-news">{suggestion.learnOnly ? 'Not automated yet' : 'Found a skill'}</span>}
             {acting && run && ( // pause to look (Esc does the same), or cancel the whole run: nothing more is sent
               <>
                 {phase === 'working'

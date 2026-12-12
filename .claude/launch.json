@@ -4,16 +4,42 @@
     {
       "name": "erp",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "demo/erp", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "demo/erp",
+        "run",
+        "dev"
+      ],
       "port": 8792,
       "url": "http://127.0.0.1:8792"
     },
     {
       "name": "hr",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "python", "-m", "demo.hr.site"],
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "demo.hr.site"
+      ],
       "port": 8793,
       "url": "http://127.0.0.1:8793"
+    },
+    {
+      "name": "pet-previews",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "app",
+        "exec",
+        "--",
+        "vite",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173,
+      "url": "http://localhost:5173"
     }
   ]
 }

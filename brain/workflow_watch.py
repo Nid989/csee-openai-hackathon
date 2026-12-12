@@ -355,7 +355,7 @@ class WorkflowWatch(RecipeWatch):
         self.declined = None
         self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w, "steps": [label for _sid, label, _irr in d["steps"]], "said": []}
         if w not in AGENTS:  # recognised, but nothing can run it: no "Shall I finish it?" and no Accept
-            msg = f"This looks like: {d['name']}. I can't do this one yet. Do it once by hand while I watch, then save it under Routines."
+            msg = f"This looks like: {d['name']}. I can't do this one yet."  # the card adds how to show it once
         elif w in lv.finished:  # the person did one round by hand (one applicant, one invoice): offer the others
             msg = f"This looks like: {d['name']}. You did one by hand. Shall I do the others the same way?"
         else:

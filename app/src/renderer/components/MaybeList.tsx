@@ -23,6 +23,9 @@ export function maybeRows(view: View, query: string): { rows: Candidate[]; from:
   return { rows: answered ? view.search!.hits.slice(0, MAX_ROWS) : [], from: 'search', busy: !answered };
 }
 
+/** The query as the empty line quotes it: short enough that the line stays at two rows. */
+const clip = (q: string) => (q.length > 40 ? `${q.slice(0, 39)}…` : q);
+
 /** Panel height below the ear row. */
 export function maybeH(rows: number): number {
   return 8 + SEARCH_H + 8 + (rows ? rows * ROW_H : EMPTY_H) + 12;
@@ -39,7 +42,7 @@ export function MaybeList({ view, pet, query, onType, onPick, onClose }: {
   const { rows, from, busy } = maybeRows(view, query);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => () => host.setFocus(false), []); // never leave the overlay holding the keyboard
-  const empty = !query.trim() ? 'Not sure yet: describe what you are doing' : busy ? 'Looking…' : `Nothing stored matches “${query.trim()}”. Show me once: do it by hand while I watch, then save it under Routines.`;
+  const empty = !query.trim() ? 'Not sure yet: describe what you are doing' : busy ? 'Looking…' : `Nothing stored matches “${clip(query.trim())}”. Show me once: do it by hand while I watch, then save it under Routines.`;
 
   return (
     <div className="maybe">
