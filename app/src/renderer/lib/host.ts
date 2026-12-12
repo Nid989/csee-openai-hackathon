@@ -13,21 +13,17 @@ export interface PetHost {
   onPet(fn: (pet: string) => void): Off;
   onWatch(fn: (watching: boolean) => void): Off;
   onEscape(fn: () => void): Off;
-  onRestart(fn: () => void): Off;
-  onReview(fn: () => void): Off;
-  onDetailed(fn: (on: boolean) => void): Off;
   /** Index into the last setRects list the cursor is over (-1: none), from main's cursor poll. */
   onHover(fn: (index: number) => void): Off;
   // T0020: the notch settings panel
-  detailedChanged(on: boolean): void;
   quit(): void;
 }
 
 const noop = () => () => {};
 export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
   setHit() {}, setRects() {}, setRunActive() {}, setFocus() {}, setPet() {}, watchChanged() {},
-  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop, onReview: noop, onDetailed: noop, onHover: noop,
-  detailedChanged() {}, quit() {},
+  onPet: noop, onWatch: noop, onEscape: noop, onHover: noop,
+  quit() {},
 };
 
 const params = new URLSearchParams(location.search);
@@ -39,6 +35,4 @@ export const launch = {
   notch: Number(params.get('notch')) || 200,
   useBrain: params.get('brain') !== 'off',
   preview: params.get('preview'),
-  /** The design's full cards (chips, time saved, "What I did"); tray: Detailed cards. */
-  detailed: params.get('cards') === 'detailed',
 };

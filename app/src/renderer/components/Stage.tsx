@@ -95,7 +95,7 @@ export function Stage({ view, pet, source, send, onWatch, onAnswered, onPet, onR
           <Marble size={52} theme={pet} />
         </div>
 
-        <Overlay view={view} pet={pet} detailed={launch.detailed} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} onAnswered={onAnswered} settings={settings} />
+        <Overlay view={view} pet={pet} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} onAnswered={onAnswered} settings={settings} />
       </div>
 
       <div className="controls">

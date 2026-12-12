@@ -18,8 +18,6 @@ const petArg = process.argv.find((a) => a.startsWith('--pet='))?.slice(6);
 type PetKind = 'felix' | 'pip' | 'clippy';
 let pet: PetKind = petArg === 'pip' || petArg === 'clippy' ? petArg : 'felix';
 let watching = true;
-// --cards=detailed: the design's full cards (chips, time saved, "What I did"); tray toggle.
-let detailed = process.argv.includes('--cards=detailed');
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let escRegistered = false;
@@ -28,7 +26,7 @@ function createWindow() {
   const display = screen.getPrimaryDisplay();
   const { bounds, workArea } = display;
   const menuBar = Math.max(24, workArea.y - bounds.y);
-  const query: Record<string, string> = { mode, pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}), ...(tokenArg ? { token: tokenArg } : {}), ...(detailed ? { cards: 'detailed' } : {}) };
+  const query: Record<string, string> = { mode, pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}), ...(tokenArg ? { token: tokenArg } : {}) };
 
   if (mode === 'stage') {
     win = new BrowserWindow({
@@ -108,19 +106,12 @@ function buildTray() {
     tray.setToolTip('Pet');
   }
   // T0020: the menu comes from the settings registry, the notch panel shows the same list.
-  const state: SettingsState = { watching, pet, detailed };
+  const state: SettingsState = { watching, pet };
   tray.setContextMenu(Menu.buildFromTemplate(trayItems(state, {
-    toggle: (id, next) => id === 'watching' ? setWatching(next) : setDetailed(next, true),
+    toggle: (_id, next) => setWatching(next),
     choose: (_id, value) => setPet(value),
-    action: (id) => id === 'quit' ? app.quit() : send(id === 'review' ? 'review:open' : 'demo:restart'),
+    action: () => app.quit(),
   })));
-}
-
-// T0020: `tell` = the change came from the tray, so the renderer must follow.
-function setDetailed(next: boolean, tell: boolean) {
-  detailed = next;
-  if (tell) send('cards:detailed', detailed);
-  buildTray();
 }
 
 // The renderer tells us when the pointer is over something clickable, so the rest stays click-through.
@@ -172,7 +163,6 @@ ipcMain.handle('pet:get', () => pet);
 ipcMain.on('pet:set', (_e, next: PetKind) => setPet(next));
 ipcMain.on('watch:changed', (_e, next: boolean) => { watching = next; buildTray(); });
 // T0020: the notch panel changes settings in the renderer and tells main, so the tray follows.
-ipcMain.on('settings:detailed', (_e, next: boolean) => setDetailed(!!next, false));
 ipcMain.on('settings:quit', () => app.quit());
 
 app.whenReady().then(() => {

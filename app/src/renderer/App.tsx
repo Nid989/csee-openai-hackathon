@@ -18,7 +18,6 @@ export function App() {
   const [view, dispatch] = useReducer(reducer, initialView);
   const [pet, setPet] = useState<PetKind>(launch.pet);
   const [source, setSource] = useState<Source>('demo');
-  const [detailed, setDetailed] = useState(launch.detailed);
   const [size, setSize] = useState({ w: innerWidth, h: innerHeight });
   const brain = useRef<Brain | null>(null);
   const viewRef = useRef(view);
@@ -42,9 +41,6 @@ export function App() {
       host.onPet((p) => setPet(petKind(p))),
       host.onWatch((on) => b.send({ type: 'watch:toggle', watching: on })),
       host.onEscape(cancel),
-      host.onRestart(() => b.restart()),
-      host.onReview(() => b.send({ type: 'review:list' })),
-      host.onDetailed(setDetailed),
     ];
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
     const onResize = () => setSize({ w: innerWidth, h: innerHeight });
@@ -65,10 +61,10 @@ export function App() {
   const choosePet = (p: PetKind) => { setPet(p); host.setPet(p); };
   // T0020: the notch panel; the same SETTINGS also build the tray menu in main.
   const settings: Settings = {
-    state: { watching: view.phase !== 'off', pet, detailed },
-    toggle: (id, next) => { if (id === 'watching') onWatch(next); else { setDetailed(next); host.detailedChanged(next); } },
+    state: { watching: view.phase !== 'off', pet },
+    toggle: (_id, next) => onWatch(next),
     choose: (_id, value) => choosePet(value),
-    action: (id) => { if (id === 'review') send({ type: 'review:list' }); else if (id === 'restart') brain.current?.restart(); else host.quit(); },
+    action: () => host.quit(),
     // T0021: the notch home
     refresh: () => send({ type: 'home:get' }),
     setAllowlist: (allowlist) => { dispatch({ kind: 'allowlist', allowlist }); send({ type: 'allowlist:set', allowlist }); },
@@ -81,5 +77,5 @@ export function App() {
         onRestart={() => brain.current?.restart()} onPreview={(v) => dispatch({ kind: 'set', view: v })} settings={settings} />
     );
   }
-  return <Overlay view={view} pet={pet} detailed={detailed} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} settings={settings} />;
+  return <Overlay view={view} pet={pet} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} settings={settings} />;
 }
