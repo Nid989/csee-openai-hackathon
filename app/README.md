@@ -6,7 +6,6 @@ A cat sits beside the MacBook notch holding a marble. It offers to take over a r
 cd app
 npm install
 npm start            # overlay over the real notch (tray icon: watch on/off, pet, restart, quit)
-npm run stage        # mock desktop with every state, for demos without a notch
 npm run fake-brain   # scripted brain on ws://127.0.0.1:8787/pet (add -- --fast); otherwise the app runs the same script built in
 npm test             # engine + fake brain tests
 npm run shoot        # screenshots of every state into shots/

@@ -290,7 +290,7 @@ export function createEngine({
     if (phase === 'running' && activeRunId && !currentLead) advanceQueue(activeRunId);
   };
 
-  // T0021: the notch home, faked so stage mode and previews show it without a brain.
+  // T0021: the notch home, faked so previews show it without a brain.
   /** @type {import('./protocol.ts').Home} */
   const home = {
     stats: { runs: 3, rowsDone: 21, secondsSaved: 47 * 60, since: now() - 3 * 86_400_000 },

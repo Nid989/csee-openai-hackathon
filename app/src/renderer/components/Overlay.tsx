@@ -26,9 +26,9 @@ interface Props {
 }
 
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
-const EAR = 84;              // visible black beside the notch, room for two controls
+const EAR = 62;              // visible black beside the notch, kept narrow to leave menu-bar space
 const PANEL = 460;
-const EAR_OPEN = 150;        // T0032: hovered, the ears widen for the bigger pet and Assist me
+const EAR_OPEN = 130;        // T0032: hovered, the ears widen for the bigger pet and Assist me
 const CHIN = 14;             // T0032: hovered, the island hangs a little below the menu bar, so the pet can grow
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const ACT_H = 48;          // the live activity row under the menu bar
@@ -99,7 +99,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const [dragging, setDragging] = useState(false);
   const [hoverAt, setHoverAt] = useState(-1);
   useEffect(() => host.onHover(setHoverAt), []);
-  const [pointerIn, setPointerIn] = useState(false); // stage mode has no cursor poll
+  const [pointerIn, setPointerIn] = useState(false); // plain browser: no cursor poll from main
   const [panelOpen, setPanelOpen] = useState(false);
   // Never while the pet is held: then the whole screen is rect 0, which is not the island.
   // Only while idle: while Assist me is on the pet is out of the notch and the ear already holds Stop.

@@ -9,11 +9,10 @@
     "build": "vite build && node scripts/build-main.mjs",
     "start": "npm run build && electron . --mode=overlay",
     "dev": "node scripts/dev.mjs",
-    "stage": "npm run build && electron . --mode=stage",
     "fake-brain": "node scripts/fake-brain.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test tests/",
-    "shoot": "npm run build && electron . --mode=stage --shoot=shots && electron . --mode=overlay --shoot=shots"
+    "shoot": "npm run build && electron . --shoot=shots"
   },
   "dependencies": {
     "react": "^19.3.1",

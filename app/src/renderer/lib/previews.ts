@@ -1,4 +1,4 @@
-// Fixed states for the stage's preview buttons and for screenshots (npm run shoot).
+// Fixed states for screenshots (npm run shoot) and ?preview=<name>.
 import { CRM_SCENARIO, SCENARIO } from '../../shared/scenario.js'; // T0027: CRM_SCENARIO
 import type { Forecast, Home } from '../../shared/protocol';
 import type { View } from './state';

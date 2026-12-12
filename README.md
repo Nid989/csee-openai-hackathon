@@ -66,7 +66,7 @@ Details: [DEMO.md](DEMO.md) (pitch and live script), [PLAN_Reconciled_V2.md](PLA
 | `npm run dev` | `app/src/renderer` (React, CSS) | The pet window reloads. |
 | `npm run dev` | `app/src/main`, `app/src/preload` | Electron restarts. |
 
-For the stage or a plain run without reload, use `uv run python -m brain`, `uv run python -m demo.site` and `npm start` instead (`npm run dev -- --mode=stage` opens the mock desktop with reload).
+For the stage or a plain run without reload, use `uv run python -m brain`, `uv run python -m demo.site` and `npm start` instead.
 
 ### Use it
 1. Do leads 1 and 2 by hand: copy the name, search, open the profile, "Message", send, write "Sent" in Excel.
@@ -84,7 +84,6 @@ Keys: `Cmd+Shift+.` toggles watching, `Esc` stops a run. Tray icon: watching on/
 | `uv run python -m demo.reset` | Reset with leads 1 and 2 already done (rehearsal state). `--clean` for nobody done. |
 | `uv run pytest -q` | Python tests (offline). |
 | `cd app && npm test` | Pet UI engine tests. |
-| `cd app && npm run stage` | Mock desktop showing every pet state, no notch or brain needed (`npm run dev -- --mode=stage` for the same with hot reload). |
 | `cd app && npm run fake-brain` | Scripted fake brain on ws://127.0.0.1:8787/pet for UI work. |
 | `uv run ruff check . && uv run ruff format --check .` | Lint (also run by CI). |
 
