@@ -12,6 +12,9 @@ interface Sheet {
   cellH: number;
   counts: number[];
   label: string;
+  /** Draw the cell this much bigger, feet still on the box's bottom edge, when the art leaves a lot
+   * of empty cell above it (Clippy's rest pose fills ~70% of the cell; Felix and Pip ~95%). */
+  zoom?: number;
 }
 
 const STANDARD = [6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8];
@@ -19,7 +22,7 @@ const STANDARD = [6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8];
 export const SHEETS: Record<PetKind, Sheet> = {
   felix: { url: './felix/felix-spritesheet.webp', cellW: 192, cellH: 208, counts: STANDARD, label: 'Felix the cat' },
   pip: { url: './pip/pip-spritesheet.webp', cellW: 192, cellH: 208, counts: STANDARD, label: 'Pip' },
-  clippy: { url: './clippy/clippy-spritesheet.webp', cellW: 100, cellH: 208, counts: [6, 8, 8, 4, 5, 8, 6, 6, 6, 4, 4], label: 'Clippy' },
+  clippy: { url: './clippy/clippy-spritesheet.webp', cellW: 100, cellH: 208, counts: [6, 8, 8, 4, 5, 8, 6, 6, 6, 4, 4], label: 'Clippy', zoom: 1.3 },
 };
 
 type Cell = readonly [row: number, col: number];
@@ -74,7 +77,8 @@ function useCell(kind: PetKind, mood: Mood): Cell {
 export function Sprite({ kind, mood, height = 64, width }: { kind: PetKind; mood: Mood; height?: number; width: number }) {
   const sheet = SHEETS[kind];
   const [row, col] = useCell(kind, mood);
-  const w = (height * sheet.cellW) / sheet.cellH;
+  const h = height * (sheet.zoom ?? 1);
+  const w = (h * sheet.cellW) / sheet.cellH;
   return (
     <div className="pets-sprite" role="img" aria-label={sheet.label} style={{ width, height }}>
       <div
@@ -82,9 +86,9 @@ export function Sprite({ kind, mood, height = 64, width }: { kind: PetKind; mood
         style={{
           backgroundImage: `url('${sheet.url}')`,
           width: w,
-          height,
-          backgroundSize: `${8 * w}px ${sheet.counts.length * height}px`,
-          backgroundPosition: `${-col * w}px ${-row * height}px`,
+          height: h,
+          backgroundSize: `${8 * w}px ${sheet.counts.length * h}px`,
+          backgroundPosition: `${-col * w}px ${-row * h}px`,
         }}
       />
     </div>
