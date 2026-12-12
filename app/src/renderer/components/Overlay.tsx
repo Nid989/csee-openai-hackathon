@@ -13,7 +13,6 @@ import { isParkNote, moodOf, type View } from '../lib/state';
 import { ForecastCard, forecastH, QuietCard, quietH, quietKey } from './ForecastCard'; // T0030
 import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
 import { withFieldEdits } from '../lib/workflows'; // T0027
-import { EAR as PEEK_EAR, Peek } from './Peek'; // T0020
 import { OFFER_W, OfferCard, offerH } from './OfferCard'; // T0031
 
 interface Props {
@@ -81,13 +80,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // T0020: hovering the notch grows the island into the settings panel. Cards always win, and it
   // stays shut while the pet acts. Hover comes from main's cursor poll (index 0 = the island).
   const [dragging, setDragging] = useState(false);
-  const [pulling, setPulling] = useState(false); // T0020: the peek is held
   const [hoverAt, setHoverAt] = useState(-1);
   useEffect(() => host.onHover(setHoverAt), []);
   const [pointerIn, setPointerIn] = useState(false); // stage mode has no cursor poll
   const [panelOpen, setPanelOpen] = useState(false);
-  // Never while the pet or the peek is held: then the whole screen is rect 0, which is not the island.
-  const panelOK = !!settings && !card && !acting && !dragging && !pulling;
+  // Never while the pet is held: then the whole screen is rect 0, which is not the island.
+  const panelOK = !!settings && !card && !acting && !dragging;
   const overIsland = hoverAt === 0 || pointerIn;
   // T0031: hovering near the notch opens the full view, while off and while watching alike. After
   // "Assist me" it stays shut until the pointer has left, or it would reopen right under the cursor.
@@ -146,13 +144,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const catHidden = hidden;
   // T0031: while it watches (and while it offers) the pet lives inside the island, not beside it.
   const inIsland = !hidden && (phase === 'watching' || phase === 'muted' || card === 'offer');
-  useEffect(() => { if (!catHidden) setSummoned(false); }, [catHidden]);
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
   const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
-  // T0020: the peek was dragged out: the real pet took over the drag, so the cat you grabbed is the
-  // one that comes out. It stays shown until watching starts (phase is still 'off' until main answers).
-  const [summoned, setSummoned] = useState(false);
   const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
   // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
   const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
@@ -169,17 +163,14 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat (index 0 and 1). The marble never blocks the desktop.
-  // T0020: while the cat hides, index 1 is the peek.
-  const petShown = (!catHidden && !inIsland) || (summoned && dragging);
-  const peeking = catHidden && !wide && !summoned;
-  const [peekRect, setPeekRect] = useState<number[]>(NO_RECT);
+  const petShown = !catHidden && !inIsland;
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
-    host.setRects(dragging || pulling ? [[0, 0, width, height]] : [
+    host.setRects(dragging ? [[0, 0, width, height]] : [
       // T0031: the shut island catches the pointer a little around it too (hover near the notch opens it)
-      wide ? [left, 0, islandW, islandH] : [left - NEAR, 0, islandW + NEAR * 2, islandH + NEAR], !petShown ? (peeking ? peekRect : NO_RECT) : [pos.x, pos.y, petW, petH],
+      wide ? [left, 0, islandW, islandH] : [left - NEAR, 0, islandW + NEAR * 2, islandH + NEAR], !petShown ? NO_RECT : [pos.x, pos.y, petW, petH],
     ]);
-  }, [petShown, peeking, peekRect, dragging, pulling, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
+  }, [petShown, dragging, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
@@ -213,32 +204,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     if (near) { setSide(dockSide); try { localStorage.setItem(SIDE_KEY, dockSide); } catch { /* lasts until restart */ } }
     setFree(near ? null : pos);
     savePos(near ? null : pos);
-  };
-
-  // T0020: the peek hands its drag over: the real pet appears with the grabbed ear point under the
-  // pointer, leaning like the peek did, and straightens up as it comes out (`pet-unpeek`). From here
-  // it is an ordinary pet drag: dropped near a seat it docks, anywhere else it stays.
-  const earX = petW * (side === 'right' ? 1 - PEEK_EAR[pet].x : PEEK_EAR[pet].x), earY = petH * PEEK_EAR[pet].y;
-  const live = useRef({ onMove, onUp, onWatch });
-  live.current = { onMove, onUp, onWatch };
-  const onGrab = (at: { x: number; y: number }) => {
-    const x = at.x - earX, y = at.y - earY;
-    grab.current = { px: at.x, py: at.y, x, y, moved: true };
-    setFree({ x, y });
-    setDragging(true);
-    setSummoned(true);
-    const move = (e: PointerEvent) => live.current.onMove(e);
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      live.current.onUp();
-      live.current.onWatch(true);
-      setTimeout(() => setSummoned(false), 2000); // watching did not start: hide again
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
   };
 
   // T0020: ear buttons keep at least 6 px above and below inside the menu bar.
@@ -474,18 +439,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         </div>
       </div>
 
-      {peeking && (
-        <Peek pet={pet} side={side} edge={side === 'right' ? left + islandW : left} menuBar={menuBar} asleep={false} onRect={setPeekRect} onPulling={setPulling}
-          onGrab={onGrab} onPull={() => onWatch(true)} />
-      )}
-
-      <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dragging ? 'is-dragging' : ''} ${summoned && dragging ? 'pet-unpeek' : ''}`} aria-hidden={!petShown}
+      <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dragging ? 'is-dragging' : ''}`} aria-hidden={!petShown}
         style={{
           left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round((free ? 24 : petW) * (side === 'right' && !free ? -1 : 1))}px`,
-          ...(summoned && dragging && {
-            transformOrigin: `${earX}px ${earY}px`,
-            ['--from-rot' as string]: `${side === 'right' ? PEEK_EAR[pet].rot : -PEEK_EAR[pet].rot}deg`, ['--from-scale' as string]: PEEK_EAR[pet].scale / box.scale,
-          }),
         }}
         role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : 'Stop watching (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
