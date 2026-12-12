@@ -9,22 +9,35 @@ import '../notch.css';
 
 const PULL = 36; // px of drag that counts as pulling it out
 
+/** Per pet: which vertical slice peeks out (fractions of its box width) and how tall it is
+ * (multiple of the menu bar). Felix shows an ear and an eye, Pip one eye of its round face,
+ * Clippy its eyes; all stay inside the menu bar. */
+const PEEK: Record<PetKind, { hide: number; show: number; scale: number }> = {
+  felix: { hide: 0.44, show: 0.42, scale: 1.45 },
+  pip: { hide: 0.4, show: 0.5, scale: 1.25 },
+  clippy: { hide: 0.18, show: 0.72, scale: 1.3 },
+};
+
 export function Peek({ pet, edge, menuBar, asleep, onPull, onRect }: {
   pet: PetKind;
   /** x of the island's right edge, window px: the cat hides left of it. */
   edge: number; menuBar: number; asleep: boolean;
-  onPull: () => void;
+  /** Pulled out: `at` is where it was let go (window px), none for a plain click. */
+  onPull: (at?: { x: number; y: number }) => void;
   /** Its visible box, so the click-through overlay lets the pointer in. */
   onRect: (r: number[]) => void;
 }) {
-  const h = Math.round(menuBar * 1.6);
+  // Stays inside the menu bar: the head rises from behind the island, cut at its bottom edge.
+  const fit = PEEK[pet];
+  const h = Math.round(menuBar * fit.scale);
   const w = h * PET_BOX[pet].ratio;
-  const showW = Math.round(w * 0.62);
+  const showW = Math.round(w * fit.show);
+  const hideW = w * fit.hide; // this much stays behind the island
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null);
   const [pulled, setPulled] = useState(false);
   const grab = useRef<{ x: number; y: number } | null>(null);
 
-  useEffect(() => { onRect([edge, 0, showW + 6, h + 4]); }, [edge, showW, h]);
+  useEffect(() => { onRect([edge, 0, showW + 4, menuBar]); }, [edge, showW, menuBar]);
 
   const down = (e: ReactPointerEvent) => {
     if (asleep || e.button !== 0) return;
@@ -35,13 +48,14 @@ export function Peek({ pet, edge, menuBar, asleep, onPull, onRect }: {
     if (!grab.current) return;
     setDrag({ dx: Math.max(0, e.clientX - grab.current.x), dy: Math.max(0, e.clientY - grab.current.y) });
   };
-  const up = () => {
+  const up = (e: ReactPointerEvent) => {
     if (!grab.current) return;
     grab.current = null;
     const far = drag ? Math.hypot(drag.dx, drag.dy) : 0;
     setDrag(null);
     // A click counts too: nobody should have to discover the gesture first.
-    if (far >= PULL || far < 4) { setPulled(true); onPull(); }
+    if (far < 4) { setPulled(true); onPull(); }
+    else if (far >= PULL) { setPulled(true); onPull({ x: e.clientX, y: e.clientY }); }
   };
   // Pulled: it springs out and fades while the full cat takes its seat.
   useEffect(() => { if (pulled) { const t = setTimeout(() => setPulled(false), 900); return () => clearTimeout(t); } }, [pulled]);
@@ -49,15 +63,15 @@ export function Peek({ pet, edge, menuBar, asleep, onPull, onRect }: {
   const stretch = drag ? Math.min(1, Math.hypot(drag.dx, drag.dy) / PULL) : 0;
   return (
     <div className={`peek ${asleep ? 'peek-asleep' : ''} ${pulled ? 'peek-pulled' : ''} ${drag ? 'is-pulling' : ''}`}
-      style={{ left: edge, width: showW + 6, height: h + 4 }}
+      style={{ left: edge, width: showW + 4, height: menuBar }}
       role={asleep ? 'img' : 'button'}
       aria-label={asleep ? 'Learning paused: a private app is in front' : 'Pull the cat out to start Learning Mode'}
       title={asleep ? 'Paused: a private app is in front' : 'Pull me out to start learning'}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
       <div className="peek-cat" style={{
-        left: -w + showW, width: w, height: h,
-        transform: drag ? `translate(${drag.dx * 0.5}px, ${drag.dy * 0.5}px) rotate(${6 + stretch * 8}deg)` : undefined,
+        left: -hideW, width: w, height: h,
+        transform: drag ? `translate(${drag.dx * 0.5}px, ${drag.dy * 0.5}px) rotate(${stretch * 8}deg)` : undefined,
       }}>
         <Pet kind={pet} mood={asleep ? 'sulk' : stretch > 0.6 ? 'attentive' : 'idle'} height={h} />
       </div>

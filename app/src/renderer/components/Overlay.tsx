@@ -65,7 +65,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const overIsland = hoverAt === 0 || pointerIn;
   useEffect(() => {
     if (!panelOK) return setPanelOpen(false);
-    const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 250 : 400);
+    const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 90 : 300);
     return () => clearTimeout(t);
   }, [overIsland, panelOK]);
   const settingsOpen = !!settings && ((panelOK && panelOpen) || (!card && !!view.settingsOpen));
@@ -96,6 +96,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
   const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
   const [dragging, setDragging] = useState(false);
+  const [landing, setLanding] = useState(false); // T0020: pulled out of the notch, no slide
   const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
   const dockX = width - petRight - petW;
   const pos = free ? { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) } : { x: dockX, y: 2 };
@@ -319,10 +320,19 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
         hover={stepsHover} onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
 
       {peeking && (
-        <Peek pet={pet} edge={left + islandW} menuBar={menuBar} asleep={!hidden} onPull={() => onWatch(true)} onRect={setPeekRect} />
+        <Peek pet={pet} edge={left + islandW} menuBar={menuBar} asleep={!hidden} onRect={setPeekRect}
+          onPull={(at) => {
+            // Dragged out: the pet appears where it was let go (centred under the pointer), without
+            // sliding over from its old seat. A click keeps its usual seat.
+            if (at) {
+              const p = { x: clamp(at.x - petW / 2, 0, width - petW), y: clamp(at.y - petH * 0.4, 0, height - petH) };
+              setFree(p); savePos(p); setLanding(true); setTimeout(() => setLanding(false), 600);
+            }
+            onWatch(true);
+          }} />
       )}
 
-      <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''} ${dragging ? 'is-dragging' : ''}`} aria-hidden={catHidden}
+      <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''} ${dragging ? 'is-dragging' : ''} ${landing ? 'pet-landing' : ''}`} aria-hidden={catHidden}
         style={{ left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round(free ? 24 : petW)}px` }}
         role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
