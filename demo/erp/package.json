@@ -1,0 +1,21 @@
+{
+  "name": "acme-erp",
+  "private": true,
+  "description": "T0028: mock ERP 'ACME Finanzen' for Flow C (invoice PDFs -> ERP). Port 8792.",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p ${PORT:-8792}",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p ${PORT:-8792}"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5"
+  }
+}

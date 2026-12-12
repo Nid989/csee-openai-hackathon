@@ -1,0 +1,8 @@
+node_modules/
+.next/
+.next-test/
+next-env.d.ts
+*.tsbuildinfo
+.erp-state.json
+.erp-state.json.tmp
+AGENTS.md

@@ -4,7 +4,7 @@
     uv run python -m demo.reset            # rehearsal state: leads 1 and 2 already done by hand
     uv run python -m demo.reset --clean    # nothing done: you do the first two live on stage
 
-Clears the mock site's conversations and rewrites the Status column of both workbooks by header
+Clears the mock site's conversations and the ERP's invoices (T0028), and rewrites the Status column of both workbooks by header
 name (in Excel when the workbook is open there, in the file otherwise). Also drops the executor
 ledger for a clean run: pass --keep-ledger to leave it. --clean also empties the skill store the
 brain uses (skills/, or PET_SKILLS_DIR), so the first routine is a discovery again: pass
@@ -33,6 +33,24 @@ def reset_site(seed: bool) -> str:
     except (urllib.error.URLError, OSError):
         site.reset_state(seed=seed)
         return "site not running: wrote a fresh state file"
+
+
+ERP_URL = "http://127.0.0.1:8792"  # T0028: the Next.js mock ERP in demo/erp/
+ERP_STATE = data.DEMO_DIR / "erp" / ".erp-state.json"
+
+
+def reset_erp(seed: bool) -> str:  # T0028
+    try:
+        req = urllib.request.Request(f"{ERP_URL}/__reset?seed={int(seed)}", method="POST")
+        urllib.request.urlopen(req, timeout=2)
+        return "running ERP reset"
+    except (urllib.error.URLError, OSError):
+        # not running: no state file means the seeded start; an empty list means nothing booked
+        if seed:
+            ERP_STATE.unlink(missing_ok=True)
+        else:
+            ERP_STATE.write_text('{"invoices": [], "just_booked": null, "log": ["Demo zurückgesetzt · 0 Rechnungen bereits gebucht"]}', encoding="utf-8")
+        return "ERP not running: reset its state file"
 
 
 async def reset_status(clean: bool) -> list[str]:
@@ -66,6 +84,7 @@ def main() -> None:
     ap.add_argument("--keep-skills", action="store_true", help="with --clean: keep saved skills")
     args = ap.parse_args()
     print(reset_site(seed=not args.clean))
+    print(reset_erp(seed=not args.clean))  # T0028
     for line in asyncio.run(reset_status(args.clean)):
         print(line)
     if not args.keep_ledger and DEFAULT_PATH.exists():
