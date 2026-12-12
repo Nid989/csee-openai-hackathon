@@ -65,3 +65,5 @@
 - 2026-12-12 09:40, T0018: Flow B "post content" is built as a second test case (replaces the 09:10 teaser decision). Mock feed (`/feed`, `/api/post`), `demo/posts.xlsx`, offline test: the miner finds the post routine unchanged. Finding: the "Post" click is not marked irreversible (`brain/plan.py`), so the executor would publish without approval; needs to T0008/T0010 in T0018.
 
 - 2026-12-12 09:45, T0018: Flow B takes its post ideas from a notes app (data ingestion), to show that Marble ingests many kinds of data points (Excel, notes, DOM, clicks, typed values). Excel `demo/posts.xlsx` is the fallback until the notes adapter exists. Rule: irreversible actions (send, publish) are tagged `irreversible` and run only after approval.
+
+- 10:20, @Duysburg, T0018 fixed directly in brain/ and executor/ (fbd9821, @NoFunCode please review): posting is tagged irreversible, the preflight approves the pasted post text, delivery check sees `post-item`. 240 tests green, not yet run live. Notes app source still open.
