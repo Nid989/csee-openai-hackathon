@@ -4,7 +4,7 @@ the detector tick, the LLM steps and the executor run, in one asyncio process.
     uv run python -m brain
 
 Env: PET_TOKEN (require ?token=), PET_PORT (8787), PET_FEEDBACK_PORT (8788, POST /feedback),
-PET_WORKBOOK (leads.xlsx), PET_SHEET, PET_ORIGINS (http://127.0.0.1:8790, comma separated),
+PET_WORKBOOK (leads.xlsx), PET_SHEET, PET_ORIGINS (comma separated, default :8790 and :8793),
 PET_REPLAY (fixture .jsonl instead of the live sensor), PET_FAKE_EXECUTOR=1 (simulated run),
 BRAIN_LLM=off (template fallbacks even with an API key), PET_WS_ORIGINS (extra allowed WebSocket
 Origin headers; the pet's file:// page and Origin-less clients always pass, a web page does not),
@@ -37,6 +37,7 @@ from brain.capture_trace import (
     to_jpeg,
 )
 from brain.capture_trace import log as capture_log
+from brain.forecast_live import LiveForecast
 from brain.gate import Decision, Watcher
 from brain.home import PET_SECONDS_PER_ROW, Allowlist, Recorder, Stats
 from brain.home import routines as saved_routines
@@ -248,7 +249,7 @@ def front_workbook() -> str | None:
 
 
 def scope_from_env() -> Scope:
-    origins = os.getenv("PET_ORIGINS", "http://127.0.0.1:8790")
+    origins = os.getenv("PET_ORIGINS", "http://127.0.0.1:8790,http://127.0.0.1:8793")
     return Scope(
         workbook=os.getenv("PET_WORKBOOK", "leads.xlsx"),
         sheet=os.getenv("PET_SHEET") or None,
@@ -449,7 +450,17 @@ class Brain:
             front_workbook if sensor_factory is default_sensor else None
         )
         self.workbooks = self.allowlist.workbooks()
-        self.capture = CaptureStream(USER_ID)  # the sensor stream as capture-stream traces
+        self.forecast = LiveForecast(self.send, agent_active=self._agent_active, log=log)  # T0029
+        # sensor stream as capture-stream traces (T0021: + screenshots, mouse, dataset; live only)
+        live = sensor_factory is default_sensor
+        self.capture = CaptureStream(USER_ID, cursor_fn=cursor_position if live else None,
+                                     screen=self.screen)
+        self.mouse = MouseRecorder(self.capture) if live else None
+        # Apple Accessibility sensor (sensor/ax.py): live only, goes to Langfuse; AX_FEED_MINER=on
+        # also lets the miner read it (off by default: the Chrome/Excel sensors already cover it)
+        self.ax: AXSensor | None = None
+        self._ax_live = live
+        self._loop: asyncio.AbstractEventLoop | None = None
         # Learning Mode (T0016): window frames per human action, live sensor only
         self.frames = FrameRecorder(TracedFrameBuffer(self._frame_ready)) if live else None
         self._learn_since = 0
@@ -495,6 +506,8 @@ class Brain:
         self.clients.add(ws)
         await ws.send(json.dumps({"type": "watch:state", "watching": self.watching}))
         await ws.send(json.dumps(self.home_state()))  # T0021
+        if self.forecast.case:  # T0029: a pet that reconnects sees the open forecast
+            await ws.send(json.dumps(self.forecast.state()))
         try:
             async for raw in ws:
                 try:
@@ -530,6 +543,9 @@ class Brain:
             "home:get": self._home_get,  # T0021
             "allowlist:set": self._allowlist_set,
             "record:toggle": self._record_toggle,
+            "forecast:finish": self.forecast.finish,  # T0029
+            "forecast:ok": self.forecast.ok,
+            "forecast:stop": self.forecast.stop,
         }
         fn = handlers.get(kind)
         if fn:
@@ -600,7 +616,12 @@ class Brain:
             self._start_ax(loop)
         log(f"watching, session {self.session_id}, scope {self.scope.model_dump()}")
 
+    def _agent_active(self, on: bool) -> None:
+        if self.sensor and hasattr(self.sensor, "set_agent_active"):
+            self.sensor.set_agent_active(on)
+
     async def stop_watching(self) -> None:
+        await self.forecast.reset()  # T0029: not watching = no forecast, and nothing keeps acting
         self.watching = False
         for t in self.tasks:
             t.cancel()
@@ -641,6 +662,8 @@ class Brain:
         self.recorder.add(obs)
         if obs.actor == "human":
             self._review_obs.append(obs)
+        if self.watching and obs.app.app_class == "browser":
+            self.forecast.observe(obs)  # T0029
         self.watcher.ingest(obs)
 
     async def _replay(self, path: str) -> None:

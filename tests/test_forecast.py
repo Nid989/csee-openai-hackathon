@@ -1,4 +1,4 @@
-"""T0022: code's checks on the predicted steps. No model call."""
+"""T0029: code's checks on the predicted steps. No model call."""
 
 from brain.forecast import ACTIONS, RawForecast, RawStep, build_prompt, check, load
 from evals.forecast import baseline
@@ -7,9 +7,11 @@ PAST, OPEN = load("past_cases"), load("open_cases")
 CASE = OPEN[0]  # Clara wants a call; past cases H01-H03
 
 
-def raw(*actions, similar=("H01", "H02", "H03"), draft="Hi Clara, does Tuesday suit you?"):
+def raw(*actions, similar=("H01", "H02", "H03"), draft="Hi Clara, does Tuesday suit you?",
+        note="", slot=""):
     return RawForecast(situation="wants a call", similar_cases=list(similar),
-                       steps=[RawStep(action=a, detail="x") for a in actions], draft=draft)
+                       steps=[RawStep(action=a, detail="x") for a in actions], draft=draft,
+                       manager_note=note, slot=slot)
 
 
 def actions(fc):
@@ -58,3 +60,20 @@ def test_draft_with_a_foreign_address_is_withheld():
 def test_baseline_continues_like_the_channel():
     case = next(c for c in OPEN if c.channel == "team_chat")
     assert baseline(case, [], PAST) == case.steps
+
+
+def test_an_unread_cv_is_neither_sent_nor_guessed():
+    case = next(c for c in OPEN if c.id == "A13")
+    assert "bootcamp" not in build_prompt(case, [], PAST)
+    assert "bootcamp" in build_prompt(case, ["open_cv"], PAST)
+    plan = raw(*(next(c for c in PAST if c.id == "H16").steps), similar=("H16", "H17", "H18"))
+    fc = check(plan, case, [], PAST)
+    assert actions(fc) == ["open_cv", "open_role"] and "CV" in fc.more and not fc.draft
+
+
+def test_slot_must_be_a_free_one():
+    case = next(c for c in OPEN if c.id == "A02")
+    plan = {"similar": ("H04", "H05", "H06")}
+    steps = ("check_calendar", "create_invite")
+    assert check(raw(*steps, slot="Tue 15 Dec 10:00", **plan), case, [], PAST).slot
+    assert not check(raw(*steps, slot="Sun 20 Dec 23:00", **plan), case, [], PAST).slot

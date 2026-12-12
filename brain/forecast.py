@@ -1,4 +1,4 @@
-"""Forecast: predict the recruiter's next steps, several ahead, for one applicant (T0022).
+"""Forecast: predict the recruiter's next steps, several ahead, for one applicant (T0029).
 
     uv run python -m brain.forecast A01                        # from the incoming message
     uv run python -m brain.forecast A01 --done check_calendar  # re-forecast after a step
@@ -21,7 +21,8 @@ from ai.llm import ask_json, observe
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "demo" / "hr"
 PROMPT = ROOT / "ai" / "prompts" / "forecast.md"
-MIN_SUPPORT = 0.5  # cut where fewer than half of the similar cases went this way
+MIN_SUPPORT = 0.5  # shown only if more than half of the similar cases went this way
+CV_CLOSED = "(attached, not opened yet)"
 MAX_STEPS = 6
 
 # action -> (label, app, visible to others)
@@ -51,6 +52,7 @@ class Case(BaseModel):
     channel: str
     message: str
     thread: list[str] = Field(default_factory=list)
+    cv: str = ""
     steps: list[str] = Field(default_factory=list)  # what the recruiter really did
 
 
@@ -64,6 +66,8 @@ class RawForecast(BaseModel):  # what the model returns
     similar_cases: list[str]
     steps: list[RawStep]
     draft: str
+    manager_note: str
+    slot: str
 
 
 class Step(BaseModel):
@@ -84,6 +88,9 @@ class Forecast(BaseModel):
     cut: list[str] = Field(default_factory=list)  # predicted, but too weak to show
     draft: str = ""
     draft_problem: str = ""  # why the draft was withheld
+    manager_note: str = ""  # the question for the hiring manager
+    slot: str = ""  # the calendar slot the applicant picked
+    more: str = ""  # why the forecast stops early
 
 
 def load(name: str) -> list[Case]:
@@ -105,17 +112,24 @@ def support(path: list[str], similar: list[Case]) -> int:
     )
 
 
+def cv_unread(case: Case, done: list[str]) -> bool:
+    return bool(case.cv) and "open_cv" not in done
+
+
 def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Forecast:
     """Code's verdict on the model's prediction."""
     by_id = {c.id: c for c in past}
     similar = [by_id[i] for i in dict.fromkeys(raw.similar_cases) if i in by_id][:3]
+    unread = cv_unread(case, done)
+    if unread:  # nobody knows yet what the CV says: count every application, whatever came of it
+        similar = [c for c in past if c.cv]
     steps: list[Step] = []
     cut: list[str] = []
     path = list(done)
     for s in raw.steps[:MAX_STEPS]:
         path.append(s.action)
         seen = support(path, similar)
-        if cut or s.action not in ACTIONS or not similar or seen / len(similar) < MIN_SUPPORT:
+        if cut or s.action not in ACTIONS or not similar or seen / len(similar) <= MIN_SUPPORT:
             cut.append(s.action)
             continue
         label, app, visible = ACTIONS[s.action]
@@ -126,15 +140,26 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
         fields = {"Name": case.applicant, "Company": case.current_company}
         ok, problem = check_draft(raw.draft, fields)
         draft = raw.draft if ok else ""
+    note = raw.manager_note.strip()
+    if not any(s.action == "ask_hiring_manager" for s in steps) or not check_draft(note, {})[0]:
+        note = ""
+    slot = raw.slot if raw.slot in company()["free_slots"] else ""
+    if not any(s.action == "create_invite" for s in steps):
+        slot = ""
+    more = ""
+    if cut and steps:
+        more = "Then it depends on the CV" if unread else "After that I'm not sure yet"
     return Forecast(case_id=case.id, situation=raw.situation[:120],
                     similar_cases=[c.id for c in similar], steps=steps, cut=cut,
-                    draft=draft, draft_problem=problem)
+                    draft=draft, draft_problem=problem, manager_note=note, slot=slot, more=more)
 
 
 def build_prompt(case: Case, done: list[str], past: list[Case]) -> str:
     info = company()
     # never `case.steps`: for an open case that is the answer
     current = {**case.model_dump(exclude={"steps"}), "done_steps": done}
+    if cv_unread(case, done):
+        current["cv"] = CV_CLOSED  # the model sees the CV only after the recruiter opened it
     values = {
         "actions": ", ".join(ACTIONS),
         "slots": ", ".join(info["free_slots"]),
@@ -163,8 +188,8 @@ def show(case: Case, fc: Forecast) -> str:
         out.append(f"  {i}. {s.label}: {s.detail}  (seen {s.seen} of {s.of}){ok}")
     if not fc.steps:
         out.append("  No forecast: this does not look like a past case.")
-    if fc.cut:
-        out.append(f"  Not shown, too unsure: {', '.join(fc.cut)}")
+    if fc.more:
+        out.append(f"  … {fc.more}")
     if fc.draft or fc.draft_problem:
         out += ["", f"Draft: {fc.draft or 'withheld, ' + fc.draft_problem}"]
     return "\n".join(out)

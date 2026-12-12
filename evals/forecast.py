@@ -1,4 +1,4 @@
-"""How far ahead is the forecast right? Held-out open cases vs. what the recruiter did (T0022).
+"""How far ahead is the forecast right? Held-out open cases vs. what the recruiter did (T0029).
 
     uv run python -m evals.forecast          # about 45 cheap calls; LLM_CACHE=on replays them
 
@@ -43,10 +43,15 @@ def main() -> None:
         start = [p == c.steps for p, (c, k) in zip(preds, points, strict=True) if k == 0]
         print(line + f"   {sum(start)}/{len(start)}")
 
-    print("\nMisses:")
+    shown = [(a, t) for p, (c, k) in zip(runs["forecast"], points, strict=True)
+             for a, t in zip(p, [*c.steps[k:], *[None] * 6], strict=False)]
+    print(f"\nOf the {len(shown)} steps shown, {sum(a == t for a, t in shown)} were right.")
+    print("\nNot the whole rest:")
     for (c, k), p in zip(points, runs["forecast"], strict=True):
-        if p != c.steps[k:]:
-            print(f"  {c.id} after {k}: predicted {p}, did {c.steps[k:]}")
+        rest = c.steps[k:]
+        if p != rest:
+            kind = "stopped early" if p == rest[: len(p)] else "WRONG"
+            print(f"  {c.id} after {k}, {kind}: predicted {p}, did {rest}")
     withheld = [f"{f.case_id}: {f.draft_problem}" for f in got if f.draft_problem]
     print(f"\nDrafts withheld by the guard: {len(withheld)}", *withheld, sep="\n  ")
 
