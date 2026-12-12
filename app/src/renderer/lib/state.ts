@@ -32,6 +32,8 @@ export interface View {
   learning?: Learning;
   /** T0020: previews only, the notch settings panel stays open. */
   settingsOpen?: boolean;
+  /** T0032: previews only: the island as it is while hovered (wide, gear), pet picker still shut. */
+  peek?: boolean;
   /** T0021: previews only, the tab the open panel shows. */
   settingsTab?: Tab;
   /** T0021: the notch home (KPIs, saved routines, allowlist, recorder); kept across every phase. */

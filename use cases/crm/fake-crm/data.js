@@ -39,7 +39,7 @@
     const S = {
       v: 1,
       user: { name: 'Erik Kiessig', first: 'Erik', credits: 0 },
-      ui: { breezeOpen: true, collapsed: {}, guideHidden: {}, chats: [], chatId: null },
+      ui: { breezeOpen: false, collapsed: {}, guideHidden: {}, chats: [], chatId: null },
       companies: [], contacts: [], deals: [], segments: [], forms: [], campaigns: [],
       emails: [], pages: [], posts: [], dashboards: [], workflows: [], tasks: [],
       meetings: [], calls: [], notes: [], apps: [], aeo: { domain: 'sprocket-demo.example', prompts: [] },

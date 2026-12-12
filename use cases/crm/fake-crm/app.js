@@ -246,7 +246,7 @@
       { r: 'dashboards', label: 'Dashboards', icon: 'dash' },
       { r: 'workflows', label: 'Workflows', icon: 'flow', badge: true } ] },
   ];
-  const navItem = (i) => `<a class="nav-item" href="#/${i.r}" data-route="${i.r}" data-testid="nav-${i.r}">${A.ic(i.icon)}<span>${esc(i.label)}</span>${i.badge ? `<span class="badge" title="In Ihrem Tarif eingeschränkt">${A.ic('info')}</span>` : ''}</a>`;
+  const navItem = (i) => `<a class="nav-item" href="#/${i.r}" data-route="${i.r}" data-testid="nav-${i.r}" title="${esc(i.label)}">${A.ic(i.icon)}<span>${esc(i.label)}</span>${i.badge ? `<span class="badge" title="In Ihrem Tarif eingeschränkt">${A.ic('info')}</span>` : ''}</a>`;
 
   A.guideSteps = () => [
     { key: 'contacts', title: 'Ihre vorhandenen Kontakte hinzufügen', text: 'Organisieren, tracken und verwalten Sie Ihre wertvollen Leads in Ihrer Sprocket-Kontaktdatenbank.', cta: 'Kontakte hinzufügen', act: 'guide-contacts', done: A.S.contacts.length > 0 },
@@ -283,7 +283,7 @@
       <div class="body">
         <nav class="sidebar" aria-label="Hauptnavigation">
           ${nav}
-          <a class="nav-item nav-more" href="#/mehr" data-route="mehr" data-testid="nav-mehr">${A.ic('more')}<span>Mehr</span><span class="chev">${A.ic('chevr')}</span></a>
+          <a class="nav-item nav-more" href="#/mehr" data-route="mehr" data-testid="nav-mehr" title="Mehr">${A.ic('more')}<span>Mehr</span><span class="chev">${A.ic('chevr')}</span></a>
           <button class="btn-upgrade" data-action="upgrade" data-testid="nav-upgrade">Upgrade auf Starter</button>
           <div class="nav-fill"></div>
           <div class="guide-mini"><b>Complete your setup and reach your goals faster.</b><button data-action="open-guide" data-testid="start-guide">${A.ic('compass')} Continue</button></div>

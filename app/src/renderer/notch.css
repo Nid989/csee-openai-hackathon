@@ -121,3 +121,12 @@
 /* ---------- T0031: the simple home: Assist me, pet ---------- */
 .status-watching { background: rgba(255, 90, 78, 0.18); color: var(--rec); }
 .notch-quit { align-self: flex-end; margin: -8px 0 0; font-size: 11.5px; padding: 2px 4px; }
+
+/* ---------- T0032: idle pet in the ear, hover widens it, the gear opens the pet picker ---------- */
+.ear-pet-art { display: inline-flex; transform-origin: left center; transition: transform 0.35s var(--spring); }
+.ear-pet-art.is-big { transform: scale(1.3); }
+.icon-btn[aria-pressed="true"] { background: rgba(255, 255, 255, 0.24); }
+.island-open .ear-pet { padding-left: 6px; }
+/* a bigger pet in the picker too */
+.pet-tile { height: 54px; }
+.pet-tile-art { height: 46px; }

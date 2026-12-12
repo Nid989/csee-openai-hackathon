@@ -1,4 +1,5 @@
 import { WebSocketServer } from 'ws';
+import { readFileSync } from 'node:fs'; // T0032
 import { createEngine } from '../src/shared/engine.js';
 import { SCENARIOS } from '../src/shared/scenario.js'; // T0027
 
@@ -18,6 +19,7 @@ function parseArgs(argv) {
   let fast = false;
   let port = DEFAULT_PORT;
   let flow = 'outreach'; // T0027
+  let steps = ''; // T0032: folder with steps.json + JPEGs (see use cases/crm/workflow)
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -31,6 +33,8 @@ function parseArgs(argv) {
       flow = argv[++i];
     } else if (arg.startsWith('--flow=')) { // T0027
       flow = arg.slice('--flow='.length);
+    } else if (arg === '--steps' && i + 1 < argv.length) { // T0032
+      steps = argv[++i];
     } else if (arg === '--help' || arg === '-h') {
       printUsage();
       process.exit(0);
@@ -53,11 +57,11 @@ function parseArgs(argv) {
     process.exit(1);
   }
 
-  return { fast, port, flow };
+  return { fast, port, flow, steps };
 }
 
 function printUsage() {
-  console.log('Usage: node scripts/fake-brain.mjs [--fast] [--port N] [--flow outreach|crm]');
+  console.log('Usage: node scripts/fake-brain.mjs [--fast] [--port N] [--flow outreach|crm] [--steps DIR]');
   console.log('  --fast    Divide all scenario timings by 10');
   console.log('  --flow F  Scenario: outreach (default) or crm (Leads → CRM)'); // T0027
   console.log(`  --port N  Port to listen on (default ${DEFAULT_PORT})`);
@@ -81,7 +85,18 @@ function scaleScenario(base, factor) {
   };
 }
 
-const { fast, port, flow } = parseArgs(process.argv.slice(2));
+const { fast, port, flow, steps: stepsDir } = parseArgs(process.argv.slice(2));
+
+// T0032: offers carry the steps + screenshots recorded from a real run (same shape the brain sends, brain/step_shots.py)
+let stepPack = null;
+if (stepsDir) {
+  const meta = JSON.parse(readFileSync(`${stepsDir}/steps.json`, 'utf8'));
+  stepPack = {
+    steps: meta.map((m) => ({ label: m.label, app: m.app ?? 'browser' })),
+    frames: meta.map((m) => `data:image/jpeg;base64,${readFileSync(`${stepsDir}/${m.file}`).toString('base64')}`),
+  };
+  console.log(`offers carry ${stepPack.steps.length} recorded steps from ${stepsDir}`);
+}
 const scenario = fast ? scaleScenario(SCENARIOS[/** @type {keyof typeof SCENARIOS} */ (flow)], 10) : SCENARIOS[/** @type {keyof typeof SCENARIOS} */ (flow)]; // T0027
 
 const wss = new WebSocketServer({ host: HOST, port, path: PATH });
@@ -95,7 +110,7 @@ wss.on('connection', (ws, req) => {
   const engine = createEngine({
     scenario,
     send: (/** @type {BrainMsg} */ brainMsg) => {
-      const line = JSON.stringify(brainMsg);
+      const line = JSON.stringify(stepPack && brainMsg.type === 'pet:suggest' ? { ...brainMsg, ...stepPack } : brainMsg); // T0032
       console.log(`[#${connId} ->] ${line}`);
       if (ws.readyState === ws.OPEN) {
         ws.send(line);

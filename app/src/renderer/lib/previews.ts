@@ -64,6 +64,8 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Review frames', view: { phase: 'watching', review: [{ id: 'preview', name: 'Message a lead', summary: 'Copied {Name}, searched it, sent greeting', count: 5, totalS: 720, offeredLive: false, frames: [1, 2, 3, 4, 5, 6].map(frame) }] } },
   { label: 'Not now', view: { phase: 'muted' } },
   { label: 'Off', view: { phase: 'off' } },
+  { label: 'Hover', view: { phase: 'off', peek: true } }, // T0032: idle island hovered
+  { label: 'Hover watching', view: { phase: 'watching', learning, peek: true } },
   { label: 'Settings', view: { phase: 'off', settingsOpen: true, home: { ...home, stats: { runs: 0, rowsDone: 0, secondsSaved: 0, since: 0 }, recording: { on: false } } } }, // T0020
   { label: 'Settings start', view: { phase: 'watching', learning, settingsOpen: true, home } }, // T0021: notch tabs
   { label: 'Settings apps', view: { phase: 'watching', settingsOpen: true, settingsTab: 'apps', home } },

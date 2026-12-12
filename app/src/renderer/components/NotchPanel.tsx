@@ -21,7 +21,7 @@ export interface Settings {
 }
 
 /** Height of the panel below the menu bar, so the island can grow to fit it. */
-export const NOTCH_PANEL_H = 108; // padding 14 + pets 46 + gap 8 + Quit 20 + padding 20
+export const NOTCH_PANEL_H = 116; // padding 14 + pets 54 + gap 8 + Quit 20 + padding 20
 
 export function NotchPanel({ settings, status, top }: {
   settings: Settings; top: number;
@@ -47,7 +47,11 @@ function SettingRows({ settings }: { settings: Settings; status?: string }) {
       {SETTINGS.map((s) => s.kind === 'choice' ? (
         <div key={s.id} className="setting-choice" role="radiogroup" aria-label={s.label}>
           {s.options.map((o) => (
-            <PetTile key={o.id} kind={o.id as PetKind} label={o.label} on={state[s.id] === o.id} onPick={() => settings.choose(s.id, o.id)} />
+            <button key={o.id} type="button" role="radio" aria-checked={state[s.id] === o.id}
+              className={`pet-tile ${state[s.id] === o.id ? 'is-on' : ''}`} onClick={() => settings.choose(s.id, o.id)}>
+              <span className="pet-tile-art"><Pet kind={o.id} mood={state[s.id] === o.id ? 'attentive' : 'idle'} height={42} /></span>
+              <span>{o.label}</span>
+            </button>
           ))}
         </div>
       ) : null)}

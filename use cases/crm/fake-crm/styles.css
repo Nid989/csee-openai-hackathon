@@ -185,3 +185,75 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 13px; }
 .scorebox { font-size: 44px; font-weight: 600; line-height: 1; } .scorebox small { font-size: 16px; color: var(--muted); }
 
 .grow { flex: 1; }
+
+
+/* ===================================================================================================
+   Polish + compact mode ("half-window"): Zephyr starts collapsed (data.js: breezeOpen:false), and below 980 px
+   the app turns into an icon rail with a calm top bar, sticky first columns in tables and a Zephyr drawer.
+   Labels are visually hidden, not display:none, so link/button names stay readable for assistive tech and for cua-driver.
+   =================================================================================================== */
+.main { box-shadow: 0 1px 3px rgba(20, 35, 55, .08); }
+.card { box-shadow: 0 1px 2px rgba(20, 35, 55, .05); transition: box-shadow .15s, transform .15s; }
+.card:hover { box-shadow: 0 4px 14px rgba(20, 35, 55, .08); }
+.kpi { border-top: 3px solid var(--accent); }
+.btn.primary { box-shadow: 0 1px 2px rgba(232, 73, 31, .35); }
+.btn { transition: background .12s, box-shadow .12s; }
+.tbl tbody tr { transition: background .1s; }
+.tbl tbody tr:hover td { background: #f1f8fc; }
+.tbl td { white-space: nowrap; }
+.tbl th { letter-spacing: .02em; text-transform: uppercase; font-size: 11px; }
+.nav-item { transition: background .12s; }
+.nav-item.active { background: linear-gradient(90deg, #405973, #374c62); }
+.av { background: linear-gradient(135deg, #d9ebf4, #bcd9e8); }
+.chip { font-weight: 500; }
+.modal { animation: pop-in .14s ease-out; }
+@keyframes pop-in { from { transform: translateY(8px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (max-width: 980px) {
+  /* top bar: icons only */
+  .topbar { gap: 2px; padding: 0 8px 0 10px; }
+  .search { width: auto; flex: 1 1 140px; max-width: 280px; min-width: 96px; }
+  .tb-btn { font-size: 0; gap: 0; min-width: 32px; justify-content: center; }
+  .tb-btn .ic { width: 17px; height: 17px; }
+  .tb-btn .avatar-dot { width: 18px; height: 18px; background: linear-gradient(135deg, #fff, #cfe4ee); }
+  .tb-btn[data-testid="tb-user"] .ic, .tb-btn[data-testid="tb-credits"] { display: none; }
+  .tb-btn[data-testid="tb-upgrade"], .tb-sep, .tb-btn[data-testid="tb-help"], .tb-btn[data-testid="tb-marketplace"] { display: none; }
+
+  /* sidebar: icon rail (labels stay in the DOM, visually hidden) */
+  .sidebar { width: 52px; padding: 8px 5px; align-items: stretch; }
+  .nav-item { justify-content: center; padding: 9px 0; margin: 2px 0; }
+  .nav-item .ic { width: 18px; height: 18px; }
+  .nav-item span, .nav-sec { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; padding: 0; margin: -1px; }
+  .nav-sec-items { border-top: 1px solid #44596d; margin: 8px 6px 0; padding-top: 6px; }
+  .nav-sec-items .nav-item { margin: 2px -6px; }
+  .nav-gap { height: 8px; }
+  .nav-more .chev, .btn-upgrade, .guide-mini { display: none; }
+
+  /* Zephyr as a drawer over the page instead of squeezing it */
+  .breeze { position: fixed; top: 56px; right: 8px; bottom: 8px; width: min(380px, calc(100vw - 76px)); margin: 0; z-index: 60; box-shadow: 0 16px 48px rgba(15, 30, 50, .4); }
+
+  /* page */
+  .main { margin: 6px; }
+  .page { padding: 16px 16px 32px; }
+  h1 { font-size: 20px; }
+  .page-head { gap: 8px; margin-bottom: 12px; }
+  .toolbar input[type=search] { flex: 1 1 160px; width: auto; min-width: 120px; }
+  .hero { font-size: 26px; margin: 12px 0 16px; }
+  .g2, .g3, .g4 { grid-template-columns: 1fr 1fr; }
+  .detail { grid-template-columns: 1fr; }
+  .detail .right { grid-column: auto; }
+  .editor { grid-template-columns: 1fr; }
+  .bar-row .lab { width: 96px; }
+  .guide-card { flex-wrap: wrap; }
+
+  /* tables: scroll sideways, keep checkbox + name in view */
+  .tbl-wrap { border-radius: 10px; box-shadow: inset -12px 0 10px -12px rgba(20, 35, 55, .25); }
+  .tbl th, .tbl td { padding: 8px 10px; white-space: nowrap; }
+  .tbl th.chk, .tbl td.chk { position: sticky; left: 0; z-index: 2; background: #fff; }
+  .tbl th:nth-child(2), .tbl td:nth-child(2) { position: sticky; left: 34px; z-index: 1; background: #fff; box-shadow: 8px 0 8px -8px rgba(20, 35, 55, .22); }
+  .tbl th.chk, .tbl th:nth-child(2) { background: #f5f8fa; z-index: 3; }
+  .tbl tbody tr:hover td.chk, .tbl tbody tr:hover td:nth-child(2) { background: #f1f8fc; }
+
+  .modal { width: 100%; }
+}
+@media (max-width: 560px) { .g2, .g3, .g4 { grid-template-columns: 1fr; } }

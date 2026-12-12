@@ -26,6 +26,8 @@ interface Props {
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
 const EAR = 84;              // visible black beside the notch, room for two controls
 const PANEL = 460;
+const EAR_OPEN = 150;        // T0032: hovered, the ears widen for the gear and Assist me / stop
+const CHIN = 14;             // T0032: hovered, the island hangs a little below the menu bar, so the pet can grow
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const ACT_H = 48;          // the live activity row under the menu bar
 const STEP_H = 30;         // one row of the unfolded step list
@@ -113,7 +115,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   }, [starting, phase]);
   const assist = () => { setPanelOpen(false); setHoverBlocked(true); setStarting(true); onWatch(true); };
   const stopAssist = () => { setStarting(false); onWatch(false); };
-  const settingsOpen = !!settings && ((panelOK && panelOpen) || (!card && !!view.settingsOpen));
+  // T0032: hover only widens the island (pet, gear, Assist me / stop); the gear opens the pet picker below.
+  const expanded = !!settings && ((panelOK && panelOpen) || (!card && !!(view.settingsOpen || view.peek)));
+  const [gearOn, setGearOn] = useState(false);
+  useEffect(() => { if (!expanded) setGearOn(false); }, [expanded]);
+  const petsOpen = expanded && (gearOn || !!view.settingsOpen);
+  const head = menuBar + (expanded ? CHIN : 0); // the row of the pet and the ear controls
 
   // While it acts the island is a live activity: the step being done, the lead, the progress.
   // Hover (or a click on the pet) unfolds the whole plan; a card on the island always wins.
@@ -129,8 +136,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const unfolded = activity && !!run && plan.steps.length > 0 && (activityHover || stepsPinned);
   const activityH = !activity ? 0 : ACT_H + messageH(run?.message) + (unfolded ? plan.steps.length * STEP_H + 12 : 0);
 
-  const wide = !!card || settingsOpen || activity;
-  const panelH = card ? cardH : settingsOpen ? NOTCH_PANEL_H : activityH;
+  const wide = !!card || petsOpen || activity;
+  const panelH = card ? cardH : petsOpen ? NOTCH_PANEL_H : activityH;
 
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
   // (T0014). Watching comes back from the tray or Cmd+Shift+.
@@ -139,9 +146,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const learning = phase === 'watching' && !card ? view.learning : undefined;
   // T0031: watching = the mascot sits in the island's left ear, a stop button in the right one.
   const watchEars = (phase === 'watching' || phase === 'muted' || !hidden && phase === 'off') && card !== 'offer';
-  const ears = acting || phase === 'done' || !!learning || watchEars;
-  const islandW = card === 'offer' ? OFFER_W : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
-  const islandH = menuBar + panelH;
+  // T0032: idle (Assist me off) shows the pet alone in the left ear: no red dot, no stop button.
+  const earPet = watchEars || (hidden && !card);
+  const ears = acting || phase === 'done' || !!learning || earPet;
+  const expandedW = Math.max(PANEL, NOTCH + EAR_OPEN * 2);
+  const islandW = card === 'offer' ? OFFER_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  const islandH = head + panelH;
   // T0020: the island grows with a bounce but shrinks without one: a spring that overshoots while
   // shrinking makes it briefly narrower than its end size, and the cat hiding behind it shows.
   const growW = useGrowing(islandW), growH = useGrowing(islandH);
@@ -159,7 +169,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // T0031: paused no longer hides it: the mascot dozes in the ear instead.
   const catHidden = hidden;
   // T0031: while it watches (and while it offers) the pet lives inside the island, not beside it.
-  const inIsland = !hidden && (phase === 'watching' || phase === 'muted' || phase === 'off' || card === 'offer');
+  const inIsland = phase === 'watching' || phase === 'muted' || phase === 'off' || card === 'offer';
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
   const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
@@ -239,15 +249,15 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     <div className="overlay" style={{ width, height }}>
       {acting && <div className="edge-glow" aria-hidden="true" />}
 
-      <div className={`island-wrap ${wide ? 'island-wide' : ''} ${settingsOpen && !card ? 'island-settings' : ''}`} style={{
+      <div className={`island-wrap ${wide || expanded ? 'island-wide' : ''} ${petsOpen && !card ? 'island-settings' : ''} ${expanded ? 'island-open' : ''}`} style={{
         // Centred by transform, so only width animates and the centre never drifts.
         left: '50%', transform: 'translateX(-50%)', width: islandW, height: islandH, minWidth: NOTCH, minHeight: menuBar,
         transition: `width var(--island-t) ${growW ? 'var(--spring)' : SHRINK}, height var(--island-t) ${growH ? 'var(--spring)' : SHRINK}`,
       }}
         onPointerEnter={() => { host.setHit(true); setPointerIn(true); }} onPointerLeave={() => { host.setHit(false); setPointerIn(false); }}>
-        <div className="island" style={{ borderRadius: wide ? '0 0 30px 30px' : '0 0 10px 10px' }}>
+        <div className="island" style={{ borderRadius: wide ? '0 0 30px 30px' : expanded ? '0 0 20px 20px' : '0 0 10px 10px' }}>
           {activity && (waiting > 0 || !!view.held) && (
-            <div className="ear ear-left" style={{ height: menuBar }}>
+            <div className="ear ear-left" style={{ height: head }}>
               {waiting > 0 ? (
                 <button type="button" className="ear-pill ear-pill-warn" onClick={() => setLaterId(null)} title="Answer the question you put aside">
                   <span className="warn">?</span>{waiting} waiting
@@ -257,18 +267,20 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               )}
             </div>
           )}
-          {watchEars && (
-            <div className="ear ear-left" style={{ height: menuBar }}>
-              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => { boopEar(); setPanelOpen((o) => !o); }}
-                aria-label={view.learning?.paused ? 'Assist me is paused: a private app is in front. Open home' : 'Assist me is on. Open home'}
-                title={view.learning?.paused ? 'Assist me is paused: a private app is in front' : 'Assist me is on · hover or click for home'}
+          {earPet && (
+            <div className="ear ear-left" style={{ height: head }}>
+              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => setGearOn((o) => !o)}
+                aria-label={hidden ? 'Choose your pet' : view.learning?.paused ? 'Assist me is paused: a private app is in front. Choose your pet' : 'Assist me is on. Choose your pet'}
+                title={hidden ? 'Choose your pet' : view.learning?.paused ? 'Assist me is paused: a private app is in front' : 'Assist me is on'}
                 onPointerEnter={() => host.setHit(true)}>
-                <span className="boop" ref={earBoop}><Pet kind={pet} mood={view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 6} /></span>
-                {view.learning?.paused && <span className="ear-z" aria-hidden="true">z</span>}
+                <span className={`ear-pet-art ${expanded ? 'is-big' : ''}`}>
+                  <Pet kind={pet} mood={hidden ? 'idle' : view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 2} />
+                </span>
+                {!hidden && (view.learning?.paused ? <span className="ear-z" aria-hidden="true">z</span> : <span className="dot dot-rec ear-rec" aria-hidden="true" />)}
               </button>
             </div>
           )}
-          <div className="ear ear-right" style={{ height: menuBar }}>
+          <div className="ear ear-right" style={{ height: head }}>
             {/* No clock or step count: only news. Routines it found wait here for the after-review. */}
             {learning && view.forecast && fcHidden === view.forecast.caseId && view.forecast.steps.length > 0 && (
               <button type="button" className="ear-pill" onClick={() => setFcHidden(null)} title="Show the forecast">{view.forecast.steps.length} ahead</button>
@@ -276,13 +288,16 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {learning && !!review?.length && (
               <span className="count count-news" aria-label={`${review.length} routines found`}>{review.length} found</span>
             )}
+            {expanded && !card && ( // T0032: the small settings gear; it opens the pet picker
+              <GlassButton size={small} icon="gear" label="Choose your pet" pressed={gearOn} onClick={() => setGearOn((o) => !o)} />
+            )}
             {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
               <button type="button" className="ear-stop" style={{ height: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
                 aria-label="Stop Assist me" title="Stop Assist me">
                 <span className="ear-stop-glyph" aria-hidden="true" />Stop
               </button>
             )}
-            {hidden && settingsOpen && ( // T0031: the home's one action while off: start
+            {hidden && expanded && ( // T0031: the home's one action while off: start
               <button type="button" className="ear-assist" onClick={assist} onPointerEnter={() => host.setHit(true)}>
                 <span className="dot dot-rec" aria-hidden="true" />Assist me
               </button>
@@ -459,8 +474,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
           {activity && <Activity run={run} plan={plan} paused={phase === 'paused'} pet={pet} top={menuBar} unfolded={unfolded} />}
 
-          {settingsOpen && settings && (
-            <NotchPanel key={view.settingsTab ?? 'start'} settings={settings} top={menuBar} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Watching'}
+          {petsOpen && settings && (
+            <NotchPanel key={view.settingsTab ?? 'start'} settings={settings} top={head} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Watching'}
               home={view.home} tab={view.settingsTab} />
           )}
 
