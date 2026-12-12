@@ -10,6 +10,7 @@ import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
 import { host, launch } from '../lib/host';
 import { isParkNote, moodOf, type View } from '../lib/state';
+import { ForecastCard, forecastH } from './ForecastCard'; // T0029
 import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
 import { EAR as PEEK_EAR, Peek } from './Peek'; // T0020
 
@@ -43,6 +44,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const [reply, setReply] = useState('');
   const [snoozing, setSnoozing] = useState<string | null>(null); // "Not now" was clicked: pick 1, 2 or 5 min
   const acting = phase === 'working' || phase === 'paused';
+  const [fcHidden, setFcHidden] = useState<string | null>(null); // T0029: hidden for this applicant; the ear brings it back
+  const forecasting = view.forecast?.status === 'acting' || view.forecast?.status === 'ask';
 
   // Which card the island shows, most urgent first. A parked question rides on top of the running work.
   const card =
@@ -53,9 +56,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : question && laterId !== question.id ? 'question'
     : view.cua && cuaSeen !== view.cua.runId ? 'cua'
     : phase === 'done' && result?.canSave ? 'save'
+    : view.forecast && !acting && phase !== 'off' && fcHidden !== view.forecast.caseId ? 'forecast' // T0029
     : routine && !acting ? 'review'
     : null;
-  const cardH = card === 'question' ? 44 + (question!.options.length + 2) * 40
+  const cardH = card === 'forecast' ? forecastH(view.forecast!) : card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76
     : card === 'offer' ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0)
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
@@ -249,6 +253,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
           <div className="ear ear-right" style={{ height: menuBar }}>
             {/* No clock or step count: only news. Routines it found wait here for the after-review. */}
+            {learning && view.forecast && fcHidden === view.forecast.caseId && view.forecast.steps.length > 0 && (
+              <button type="button" className="ear-pill" onClick={() => setFcHidden(null)} title="Show the forecast">{view.forecast.steps.length} ahead</button>
+            )}
             {learning && !!review?.length && (
               <span className="count count-news" aria-label={`${review.length} routines found`}>{review.length} found</span>
             )}
@@ -401,6 +408,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             </Card>
           )}
 
+          {card === 'forecast' && view.forecast && (
+            <ForecastCard f={view.forecast} pet={pet} top={menuBar} send={send} onHide={() => setFcHidden(view.forecast!.caseId)} />
+          )}
+
           {card === 'save' && result && (
             <Card top={!!view.did?.length && (
               <div className="did">
@@ -462,6 +473,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         {parked && <span className="badge" aria-hidden="true">{run?.parked || 1}</span>}
       </div>
 
+      {forecasting && view.forecast?.target && <MarbleCursor pet={pet} start={{ x: pos.x + petW * 0.3, y: pos.y + petH * 0.8 }} target={{ x: view.forecast.target.fx * width, y: view.forecast.target.fy * height }} paused={view.forecast.status === 'ask'} />}
       {acting && <MarbleCursor pet={pet} start={{ x: pos.x + petW * 0.3, y: pos.y + petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
     </div>
   );

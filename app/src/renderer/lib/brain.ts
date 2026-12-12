@@ -21,6 +21,7 @@ function normalize(m: any): BrainMsg {
     allowlist: { ...m.allowlist, apps: { chrome: true, excel: true, notes: true, ...m.allowlist?.apps }, origins: m.allowlist?.origins ?? [], workbooks: m.allowlist?.workbooks ?? [] },
     recording: m.recording ?? { on: false },
   };
+  if (m.type === 'forecast:state') return { ...m, did: m.did ?? [], steps: m.steps ?? [], ask: m.ask ?? null, target: m.target ?? null };
   if (m?.type === 'run:question') return { ...m, options: (m.options ?? []).map((o: any) => ({ ...o, evidence: o.evidence ?? [] })) };
   return m;
 }

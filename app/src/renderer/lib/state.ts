@@ -1,5 +1,5 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Chip, Draft, Flag, Estimate, Home, Learning, Mood, Option, Phase, PlanStep, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Phase, PlanStep, Routine, Target } from '../../shared/protocol';
 import type { Tab } from '../../shared/settings';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
@@ -36,6 +36,8 @@ export interface View {
   settingsTab?: Tab;
   /** T0021: the notch home (KPIs, saved routines, allowlist, recorder); kept across every phase. */
   home?: Home;
+  /** T0029: the recruiter's next steps; kept across phases until watching goes off. */
+  forecast?: Forecast;
 }
 
 export const initialView: View = { phase: 'off' };
@@ -46,8 +48,14 @@ export function reduce(view: View, msg: BrainMsg): View {
     const { type: _type, ...home } = msg;
     return { ...view, home };
   }
+  if (msg.type === 'forecast:clear') return { ...view, forecast: undefined };
+  if (msg.type === 'forecast:state') {
+    const { type: _type, ...forecast } = msg;
+    return { ...view, forecast };
+  }
   const next = step(view, msg);
-  const kept = next.home || !view.home ? next : { ...next, home: view.home };
+  const home = next.home || !view.home ? next : { ...next, home: view.home };
+  const kept = home.phase === 'off' ? { ...home, forecast: undefined } : home.forecast || !view.forecast ? home : { ...home, forecast: view.forecast };
   return kept.phase === 'off' || kept.learning ? kept : { ...kept, learning: view.learning };
 }
 
@@ -143,8 +151,8 @@ function dropQuestions(view: View, gone: (q: Question) => boolean): View {
 }
 
 export function moodOf(view: View): Mood {
-  if (view.question || view.rule) return 'asking';
-  if (view.preparing) return 'working';
+  if (view.question || view.rule || view.forecast?.status === 'ask') return 'asking';
+  if (view.preparing || view.forecast?.status === 'acting') return 'working';
   switch (view.phase) {
     case 'offer': case 'preflight': return 'attentive';
     case 'working': return 'working';

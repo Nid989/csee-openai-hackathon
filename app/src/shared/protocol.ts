@@ -31,6 +31,14 @@ export interface Allowlist { apps: { chrome: boolean; excel: boolean; notes: boo
 export interface Recording { on: boolean; since?: number; path?: string; count?: number }
 export interface Home { stats: Stats; routines: SavedRoutine[]; allowlist: Allowlist; recording: Recording }
 
+/** T0029: the next steps of the recruiter, forecast several ahead (brain/forecast_live.py). */
+export interface ForecastStep { action: string; label: string; detail: string; app: string; /** others can see it */ needsOk: boolean; /** similar past cases that went on like this */ seen: number; of: number }
+export interface Forecast {
+  caseId: string; name: string; status: 'thinking' | 'ready' | 'acting' | 'ask' | 'finished';
+  situation: string; did: string[]; steps: ForecastStep[]; /** why it stops early */ more: string; note: string;
+  ask: { id: string; text: string } | null; target: Target | null;
+}
+
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
   | ({ type: 'learn:state' } & Learning)
@@ -54,7 +62,9 @@ export type BrainMsg =
   | { type: 'cua:ask'; runId: string; askId: string; prompt: string; options: string[] }
   | { type: 'review:saved'; routineId: string; saved: boolean; decision: string; skillId?: string; removed?: string[]; refused?: boolean; reason?: string }
   // T0021: the notch home (on connect, on home:get, after a save, a run, an allowlist change).
-  | ({ type: 'home:state' } & Home);
+  | ({ type: 'home:state' } & Home)
+  | ({ type: 'forecast:state' } & Forecast)
+  | { type: 'forecast:clear' };
 
 export type PetMsg =
   | { type: 'watch:toggle'; watching: boolean }
@@ -76,4 +86,8 @@ export type PetMsg =
   // T0021: notch home. allowlist:set is refused whole on a bad entry (the brain echoes what it stored).
   | { type: 'home:get' }
   | { type: 'allowlist:set'; allowlist: Allowlist }
-  | { type: 'record:toggle'; recording: boolean };
+  | { type: 'record:toggle'; recording: boolean }
+  // T0029: do the forecast steps; every step others can see needs its own forecast:ok.
+  | { type: 'forecast:finish' }
+  | { type: 'forecast:ok'; askId: string }
+  | { type: 'forecast:stop' };

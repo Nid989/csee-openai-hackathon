@@ -1,6 +1,6 @@
 // Fixed states for the stage's preview buttons and for screenshots (npm run shoot).
 import { SCENARIO } from '../../shared/scenario.js';
-import type { Home } from '../../shared/protocol';
+import type { Forecast, Home } from '../../shared/protocol';
 import type { View } from './state';
 
 const steps = [
@@ -24,6 +24,16 @@ const home: Home = {
   allowlist: { apps: { chrome: true, excel: true, notes: false }, origins: ['http://127.0.0.1:8790', 'https://www.linkedin.com'], workbooks: ['leads.xlsx', 'leads-fresh-reordered.xlsx', 'notes:Post ideas'] },
   recording: { on: true, since: Date.now() - 42_000, count: 17 },
 };
+// T0029: an applicant of demo/hr, as brain/forecast_live.py sends it
+const forecast: Forecast = {
+  caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
+  steps: [
+    { action: 'open_role', label: 'Check the role facts', detail: 'Compare Simon’s CV with Python, SQL and production pipelines', app: 'sheet', needsOk: false, seen: 3, of: 3 },
+    { action: 'add_to_tracker', label: 'Add to the applicant sheet', detail: 'Log the application and note the gaps in his CV', app: 'sheet', needsOk: false, seen: 3, of: 3 },
+    { action: 'ask_hiring_manager', label: 'Ask the hiring manager', detail: 'Ask whether to proceed given the gaps', app: 'chat', needsOk: true, seen: 3, of: 3 },
+  ],
+};
+
 export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Watching', view: { phase: 'watching' } },
   { label: 'Learning', view: { phase: 'watching', learning } },
@@ -48,4 +58,6 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Settings apps', view: { phase: 'watching', settingsOpen: true, settingsTab: 'apps', home } },
   { label: 'Settings routines', view: { phase: 'watching', settingsOpen: true, settingsTab: 'routines', home } },
   { label: 'Settings settings', view: { phase: 'watching', settingsOpen: true, settingsTab: 'settings', home } },
+  { label: 'Forecast', view: { phase: 'watching', learning, forecast } }, // T0029
+  { label: 'Forecast-ask', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'ask', steps: [forecast.steps[2]], ask: { id: 'a', text: 'Simon Falk applied for Data Engineer, but his CV shows no production work with Python, SQL or pipelines, only a weekend bootcamp. Should we still invite him?' } } } },
 ];
