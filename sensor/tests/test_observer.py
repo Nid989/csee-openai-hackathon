@@ -462,3 +462,36 @@ async def _wait_for(predicate: object, timeout: float = 3.0) -> None:
             return
         await asyncio.sleep(0.03)
     raise AssertionError("Timed out waiting for expected Observation")
+
+
+def test_excel_copy_seen_after_switching_to_chrome_still_counts() -> None:
+    """Cmd+C in Excel, then straight to Chrome before the next ~0.85 s poll: still an Excel copy
+    of the selected cell. A different clipboard text after leaving Excel is not."""
+    async def _run() -> None:
+        events: list[Observation] = []
+        front = [("com.microsoft.Excel", "Microsoft Excel")]
+        pb = [10]
+        clip = ["Jan Weber"]
+        snap, h_row, headers = build_snapshot_from_grid(
+            "leads.xlsx", "Leads", 1, 1, [["LeadID", "Name"], ["L01", "Jan Weber"]])
+        state = ExcelLiveState(
+            workbook_name="leads.xlsx", sheet_name="Leads", is_front_workbook=True,
+            sel_row=2, sel_col=2, header_row=h_row, col_headers=headers, snapshot=snap)
+        sensor = SensorImpl(
+            Scope(workbook="leads.xlsx", sheet="Leads", origins=[]), events.append, "sess-late",
+            clipboard_reader=lambda: clip[0], frontmost_provider=lambda: front[0],
+            pasteboard_count_provider=lambda: pb[0], excel_poller=lambda: state)
+        sensor._running = True
+        sensor._baseline_pb_count = sensor._last_pb_count = pb[0]
+        await sensor.poll_excel_once()  # selection of B2
+        front[0] = ("com.google.Chrome", "Google Chrome")
+        pb[0] += 1
+        await sensor.poll_excel_once()
+        assert [e.kind for e in events] == ["selection", "copy"]
+        assert events[-1].record_ref == events[0].record_ref
+        clip[0] = "text copied on the page"
+        pb[0] += 1
+        await sensor.poll_excel_once()
+        assert [e.kind for e in events] == ["selection", "copy"]
+
+    asyncio.run(_run())
