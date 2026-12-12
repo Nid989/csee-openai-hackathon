@@ -10,3 +10,8 @@ __pycache__/
 .claude/settings.local.json
 .codex/langfuse.json
 .notify-state.json
+
+# T0021: personal data (debug recordings, notch stats and allowlist)
+recordings/
+skills/stats.json
+skills/allowlist.json

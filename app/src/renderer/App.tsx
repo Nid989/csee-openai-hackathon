@@ -1,18 +1,18 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { BrainMsg, PetKind, PetMsg } from '../shared/protocol';
+import type { Allowlist, BrainMsg, PetKind, PetMsg } from '../shared/protocol';
 import { Overlay } from './components/Overlay';
 import { Stage } from './components/Stage';
 import { connectBrain, type Brain, type Source } from './lib/brain';
 import { host, launch } from './lib/host';
-import { answered, initialView, reduce, type View } from './lib/state';
+import { answered, initialView, reduce, withAllowlist, type View } from './lib/state';
 import { PREVIEWS } from './lib/previews';
 import { petKind } from './pets/Pet';
 import type { Settings } from './components/NotchPanel';
 
 type Answer = 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept';
-type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View } | { kind: 'answered'; what: Answer };
+type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View } | { kind: 'answered'; what: Answer } | { kind: 'allowlist'; allowlist: Allowlist };
 // Local answers go through the reducer so a brain reply that lands in the same tick (rule card) is not overwritten.
-const reducer = (v: View, a: Action) => (a.kind === 'msg' ? reduce(v, a.msg) : a.kind === 'answered' ? answered(v, a.what) : a.view);
+const reducer = (v: View, a: Action) => (a.kind === 'msg' ? reduce(v, a.msg) : a.kind === 'answered' ? answered(v, a.what) : a.kind === 'allowlist' ? withAllowlist(v, a.allowlist) : a.view);
 
 export function App() {
   const [view, dispatch] = useReducer(reducer, initialView);
@@ -69,6 +69,10 @@ export function App() {
     toggle: (id, next) => { if (id === 'watching') onWatch(next); else { setDetailed(next); host.detailedChanged(next); } },
     choose: (_id, value) => choosePet(value),
     action: (id) => { if (id === 'review') send({ type: 'review:list' }); else if (id === 'restart') brain.current?.restart(); else host.quit(); },
+    // T0021: the notch home
+    refresh: () => send({ type: 'home:get' }),
+    setAllowlist: (allowlist) => { dispatch({ kind: 'allowlist', allowlist }); send({ type: 'allowlist:set', allowlist }); },
+    record: (on) => send({ type: 'record:toggle', recording: on }),
   };
 
   if (launch.mode === 'stage') {

@@ -38,6 +38,8 @@ from brain.capture_trace import (
 )
 from brain.capture_trace import log as capture_log
 from brain.gate import Decision, Watcher
+from brain.home import PET_SECONDS_PER_ROW, Allowlist, Recorder, Stats
+from brain.home import routines as saved_routines
 from brain.mining import RoutineCandidate, Session
 from brain.mining_trace import MiningTrace
 from brain.plan import RoutinePlan, build_plan, sop_to_plan
@@ -390,9 +392,6 @@ def step_chips(tokens: list[str], limit: int = 3) -> list[dict]:
     return (keep + rest)[:limit]
 
 
-PET_SECONDS_PER_ROW = 6  # measured: the live e2e run does 8 leads in ~45 s
-
-
 def offer_estimate(mean_duration_s: float | None, n: int) -> dict | None:
     """Minutes by hand (the user's own mean per lead) vs. the pet's measured pace, for n rows."""
     if not mean_duration_s or n <= 0:
@@ -416,7 +415,13 @@ class Brain:
         workbook_fn: Callable[[], str | None] | None = None,
     ) -> None:
         self.store = store or SkillStore()
-        self.scope = scope or scope_from_env()
+        # T0021: the user's allowlist (skills/allowlist.json, env seeds the defaults). An explicit
+        # scope (tests, replays) wins until the user edits the allowlist.
+        self.allowlist = Allowlist(self.store.root, scope_from_env(), allowed_workbooks())
+        self.scope = scope or self.allowlist.scope(os.getenv("PET_SHEET") or None)
+        self.stats = Stats(self.store.root)
+        rec_dir = os.getenv("PET_RECORDINGS_DIR") or Path(__file__).parent.parent / "recordings"
+        self.recorder = Recorder(Path(rec_dir))  # debug recordings, replayable with PET_REPLAY
         self.sensor_factory, self.snapshot_fn = sensor_factory, snapshot_fn
         self.run_factory = run_factory if run_factory is not None else default_run_factory()
         self.clock = clock
@@ -443,17 +448,8 @@ class Brain:
         self.workbook_fn = workbook_fn if workbook_fn is not None else (
             front_workbook if sensor_factory is default_sensor else None
         )
-        self.workbooks = allowed_workbooks()
-        # sensor stream as capture-stream traces (T0021: + screenshots, mouse, dataset; live only)
-        live = sensor_factory is default_sensor
-        self.capture = CaptureStream(USER_ID, cursor_fn=cursor_position if live else None,
-                                     screen=self.screen)
-        self.mouse = MouseRecorder(self.capture) if live else None
-        # Apple Accessibility sensor (sensor/ax.py): live only, goes to Langfuse; AX_FEED_MINER=on
-        # also lets the miner read it (off by default: the Chrome/Excel sensors already cover it)
-        self.ax: AXSensor | None = None
-        self._ax_live = live
-        self._loop: asyncio.AbstractEventLoop | None = None
+        self.workbooks = self.allowlist.workbooks()
+        self.capture = CaptureStream(USER_ID)  # the sensor stream as capture-stream traces
         # Learning Mode (T0016): window frames per human action, live sensor only
         self.frames = FrameRecorder(TracedFrameBuffer(self._frame_ready)) if live else None
         self._learn_since = 0
@@ -476,7 +472,10 @@ class Brain:
             return
         from sensor.observer import get_frontmost_app
 
-        state = (len(self._review_obs), learning_paused(get_frontmost_app()))
+        state = (
+            len(self._review_obs),
+            learning_paused(get_frontmost_app(), self.allowlist.bundle_ids()),
+        )
         if state == self._learn_sent:
             return
         self._learn_sent = state
@@ -495,6 +494,7 @@ class Brain:
     async def handler(self, ws: ServerConnection) -> None:
         self.clients.add(ws)
         await ws.send(json.dumps({"type": "watch:state", "watching": self.watching}))
+        await ws.send(json.dumps(self.home_state()))  # T0021
         try:
             async for raw in ws:
                 try:
@@ -527,6 +527,9 @@ class Brain:
             "review:list": self._review_list,
             "review:decision": self._review_decision,
             "demo:restart": self._demo_restart,
+            "home:get": self._home_get,  # T0021
+            "allowlist:set": self._allowlist_set,
+            "record:toggle": self._record_toggle,
         }
         fn = handlers.get(kind)
         if fn:
@@ -612,6 +615,8 @@ class Brain:
             self.ax.stop()
             self.ax = None
         self.capture.close("watch off")
+        if self.recorder.on:
+            log(f"recording saved: {self.recorder.stop()}")
         log("watching off")
 
     def _start_ax(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -633,6 +638,7 @@ class Brain:
 
     def ingest(self, obs: Observation) -> None:
         self.capture.add(obs)
+        self.recorder.add(obs)
         if obs.actor == "human":
             self._review_obs.append(obs)
         self.watcher.ingest(obs)
@@ -661,6 +667,7 @@ class Brain:
         if snap:
             self.watcher.snapshot = snap
             self.capture.snapshot(snap)
+            self.recorder.snapshot(snap)
         self._last_snapshot = time.monotonic()
         return self.watcher.snapshot
 
@@ -838,6 +845,7 @@ class Brain:
             origin=origin,
             skill_id=cand.matched_skill_id,
             trace_id=trace_id,
+            by_hand_s=getattr(d.routine, "mean_duration_s", None),
         )
         self.watcher.busy = True
         await self.send(
@@ -943,6 +951,7 @@ class Brain:
             "records": records,
             "origin": "recall" if offer["origin"] == "recall" else "discover",
             "skill_id": offer.get("skill_id"),
+            "by_hand_s": offer.get("by_hand_s"),  # T0021: for the time-saved stats
             "trace_id": offer.get("trace_id") or _trace,
             "draft_trace_id": draft_trace_id,
             "source_id": snap.source_id if snap else "",
@@ -1361,6 +1370,9 @@ class Brain:
         if refused:
             done_msg["saveRefused"] = refused
         await self.send(done_msg)
+        if verified:
+            self.stats.record_run(verified, run.get("by_hand_s"))
+        await self.send(self.home_state())
         session, sop = self.session_id, run["sop"]
         explain_trace_id = llm.new_trace_id()
         planned = len(run["plan"].records) if run.get("plan") else 0
@@ -1401,6 +1413,7 @@ class Brain:
             md = writer.skill_md(run["sop"], summary)  # rendered in code from the clean SOP
             saved = self.store.save(run["sop"], md, run["values"], plan=run.get("routine_plan"))
             log(f"skill saved: skills/{saved.id}/ (v{saved.version})")
+            await self.send(self.home_state())
         else:
             log("just this once: nothing saved")
         self.done = None
@@ -1514,6 +1527,51 @@ class Brain:
                 "removed": updated.removed,
             }
         )
+        await self.send(self.home_state())
+
+    # ---- notch home (T0021) ----
+    def home_state(self) -> dict:
+        return {
+            "type": "home:state",
+            "stats": self.stats.get(),
+            "routines": saved_routines(self.store),
+            "allowlist": self.allowlist.get(),
+            "recording": self.recorder.state(),
+        }
+
+    async def _home_get(self, _msg: dict) -> None:
+        await self.send(self.home_state())
+
+    async def _allowlist_set(self, msg: dict) -> None:
+        try:
+            saved = self.allowlist.set(msg.get("allowlist") or {})
+        except ValueError as err:
+            log(f"allowlist refused: {err}")
+            await self.send(self.home_state())  # the panel snaps back to what is stored
+            return
+        self.scope = self.allowlist.scope(self.scope.sheet)
+        self.workbooks = self.allowlist.workbooks()
+        log(f"allowlist: {saved}")
+        if self.watching and not self.run and not self.replay:  # sensor restarts on the new scope
+            recording = self.recorder.on
+            await self.stop_watching()
+            await self.start_watching()
+            if recording:
+                self.recorder.start()
+        await self.send(self.home_state())
+        await self.send({"type": "watch:state", "watching": self.watching})
+
+    async def _record_toggle(self, msg: dict) -> None:
+        if msg.get("recording"):
+            if not self.watching:
+                await self.start_watching()
+                await self.send({"type": "watch:state", "watching": self.watching})
+            path = self.recorder.start()
+            self.recorder.snapshot(self.watcher.snapshot)
+            log(f"recording to {path}")
+        elif self.recorder.on:
+            log(f"recording saved: {self.recorder.stop()}")
+        await self.send(self.home_state())
 
 
 def _values(records: list[SourceRecord]) -> list[str]:
