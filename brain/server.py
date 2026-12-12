@@ -25,8 +25,9 @@ from websockets.asyncio.server import ServerConnection, serve
 
 import ai.llm as llm
 from brain import writer
-from brain.gate import Watcher
-from brain.pipeline import TaskInstance, segment
+from brain.gate import Decision, Watcher
+from brain.mining import RoutineCandidate, Session
+from brain.plan import RoutinePlan, build_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
 from brain.skills import SkillStore, add_rule_to_sop
 from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
@@ -167,20 +168,33 @@ def scope_from_env() -> Scope:
 
 
 @llm.observe(name="detect-pattern")
-def _detect_span(cand: Candidate) -> dict:
-    return {
+def _detect_span(cand: Candidate, routine: RoutineCandidate | None) -> dict:
+    out = {
         "result": "matched_skill" if cand.matched_skill_id else "candidate",
         "candidate": cand.id,
         "confidence": cand.confidence,
         "llm_calls": 0,
     }
+    if routine is not None:
+        out.update(method="prefixspan", support=routine.support, steps=len(routine.tokens),
+                   score=round(routine.score, 2), params=[p.name for p in routine.params])
+    return out
 
 
 @llm.observe(name="pet-suggestion")
-def suggestion_trace(cand: Candidate, instances: list[TaskInstance], snapshot, saved: Sop | None):
-    _detect_span(cand)
-    sop = saved or writer.draft_sop(cand, instances, snapshot)
-    return sop, llm.current_trace_id()
+def suggestion_trace(
+    cand: Candidate,
+    routine: RoutineCandidate | None,
+    sessions: list[Session],
+    snapshot,
+    saved: Sop | None,
+) -> tuple[Sop, RoutinePlan | None, str | None]:
+    """The LLM runs only here, on a found candidate (rule 4): never while watching."""
+    _detect_span(cand, routine)
+    if saved is not None:
+        return saved, None, llm.current_trace_id()
+    sop, plan = writer.draft_sop(routine, sessions, snapshot)
+    return sop, plan, llm.current_trace_id()
 
 
 # ---- the brain ----------------------------------------------------------------------------------
@@ -384,37 +398,51 @@ class Brain:
         decision = self.watcher.tick(self.clock())
         cand = decision.candidate
         if cand and not self.watcher.busy:
-            self._ensure_draft(cand)
+            self._ensure_draft(decision)
         if decision.action == "offer":
-            await self._offer(cand, decision.key)
+            await self._offer(decision)
 
-    def _ensure_draft(self, cand: Candidate) -> None:
+    def _ensure_draft(self, d: Decision) -> None:
         """Start the SOP draft (and its pet-suggestion trace) as soon as a candidate exists, so the
         offer at the next natural break is usually sopReady."""
+        cand = d.candidate
         if self.offer and self.offer.get("draft_for") == cand.id:
             return
         saved = self.store.get(cand.matched_skill_id) if cand.matched_skill_id else None
-        instances = segment(self.watcher.observations, self.watcher.snapshot)
+        if saved is None and d.routine is None:
+            return
         snap = self.watcher.snapshot
         session = self.session_id
+        if d.routine is not None:
+            log(
+                f"discovery: PrefixSpan pattern {d.routine.key} support={d.routine.support} "
+                f"steps={len(d.routine.tokens)} score={d.routine.score:.1f} "
+                f"params={[p.name for p in d.routine.params]}"
+            )
+            for t in d.routine.tokens:
+                log(f"  pattern | {t}")
+        else:
+            log(f"recall: skill {cand.matched_skill_id} matched after {d.recall_steps} live steps")
 
         def work():
             with llm.trace_context(session_id=session, user_id=USER_ID):
-                return suggestion_trace(cand, instances, snap, saved)
+                return suggestion_trace(cand, d.routine, d.sessions, snap, saved)
 
         self.offer = {
             "draft_for": cand.id,
             "sop_task": asyncio.ensure_future(asyncio.to_thread(work)),
-            "instances": instances,
+            "routine": d.routine,
+            "sessions": d.sessions,
         }
 
-    async def _offer(self, cand: Candidate, key: str | None) -> None:
-        self._ensure_draft(cand)
+    async def _offer(self, d: Decision) -> None:
+        cand, key = d.candidate, d.key
+        self._ensure_draft(d)
         offer = self.offer
         task = offer["sop_task"]
         trace_id = None
         if task.done() and not task.exception():
-            trace_id = task.result()[1]
+            trace_id = task.result()[2]
         origin = "recall" if cand.matched_skill_id else "discovery"
         n = len(cand.remaining_entities)
         if origin == "recall":
@@ -483,11 +511,21 @@ class Brain:
 
     async def _preflight(self, offer: dict) -> None:
         cand: Candidate = offer["candidate"]
+        plan: RoutinePlan | None = None
         try:
-            sop, _trace = await offer["sop_task"]
+            sop, plan, _trace = await offer["sop_task"]
         except Exception as err:
             log(f"SOP draft failed ({err!r}), template SOP")
-            sop = writer.template_sop(cand, offer["instances"], self.watcher.snapshot)
+            if cand.matched_skill_id:
+                sop = self.store.get(cand.matched_skill_id)
+            else:
+                rc, sessions = offer["routine"], offer["sessions"]
+                plan = build_plan(rc, sessions)
+                sop = writer.template_sop(rc, sessions, self.watcher.snapshot, plan)
+        log(f"SOP {sop.id} “{sop.name}”: " + " | ".join(
+            f"{n.id} {n.type} {n.verb}{' !' if n.risk else ''}"
+            f" {((n.target.hints or {}).get('testid') if n.target else None) or ''}".rstrip()
+            for sg in sop.subgoals for n in sg.nodes))
         snap = await self.refresh_snapshot() or self.watcher.snapshot
         records = [r for r in (snap.records if snap else []) if r.id in cand.remaining_entities]
         run_id = f"run-{uuid.uuid4().hex[:8]}"
@@ -504,6 +542,7 @@ class Brain:
             "phase": "preflight",
             "preflight": pf,
             "sop": sop,
+            "routine_plan": plan,
             "records": records,
             "origin": "recall" if offer["origin"] == "recall" else "discover",
             "skill_id": offer.get("skill_id"),
@@ -830,7 +869,7 @@ class Brain:
             return
         if msg.get("decision") == "save":
             _summary, md = await run["explain"]
-            saved = self.store.save(run["sop"], md, run["values"])
+            saved = self.store.save(run["sop"], md, run["values"], plan=run.get("routine_plan"))
             log(f"skill saved: skills/{saved.id}/ (v{saved.version})")
         else:
             log("just this once: nothing saved")

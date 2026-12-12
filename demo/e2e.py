@@ -15,8 +15,11 @@ What it does:
   4. plays the pet: accept, approve the preflight without the flagged rows, answer Jan Weber with
      the option whose evidence says "company matches" (scope remember), save the proposed rule,
      skills:decision save on run:done;
-  5. recall: opens demo/leads-fresh-reordered.xlsx, does N001 by hand up to the compose panel and
-     expects an origin=recall offer for the saved skill, then runs it (no save prompt).
+  5. recall: opens demo/leads-fresh-reordered.xlsx, does only the first 3 steps of N001 by hand (copy
+     the name, click search, paste) and expects an origin=recall offer for the saved skill, then runs
+     it (no save prompt).
+Routine-rule checks: discovery came from a PrefixSpan pattern (brain log), skills/<id>/plan.json holds
+the step JSON {step, app, action, target, fallback, verify}, recall matched after <= 3 live steps.
 At the end it runs `demo.reset` (rehearsal state) and stops the processes it started.
 """
 
@@ -240,6 +243,10 @@ async def scenario(args, brain_log: Path, skills_dir: Path) -> Check:
         return check
     done, seen = await run_offer(pet, check, origin="discovery", skill_id=None, phase="discovery",
                                  answer_rows={"L003"}, timeout=args.run_timeout)
+    blog = brain_log.read_text()
+    m = re.search(r"discovery: PrefixSpan pattern (\w+) support=(\d+) steps=(\d+)", blog)
+    check(bool(m) and int(m.group(2)) >= 2,
+          f"discovery came from a PrefixSpan pattern ({m.group(0) if m else 'no pattern line in the brain log'})")
     after = site_state()
 
     # who got a message during the run
@@ -307,6 +314,12 @@ async def scenario(args, brain_log: Path, skills_dir: Path) -> Check:
     leaked = sorted(v for v in values if re.search(rf"\b{re.escape(v)}\b", blob, re.IGNORECASE))
     check(not leaked, f"skills/{skill_id}/ has no names, companies or profile ids (leaked: {leaked})")
     check(not re.search(r"[\w.+-]+@[\w-]+\.\w+", blob), f"skills/{skill_id}/ has no email addresses")
+    plan_path = dirs[0] / "plan.json"
+    steps = json.loads(plan_path.read_text()).get("steps", []) if plan_path.exists() else []
+    fields = {"step", "app", "action", "target", "fallback", "verify"}
+    check(bool(steps) and all(fields <= set(st) for st in steps),
+          f"skills/{skill_id}/plan.json has {len(steps)} steps with the step JSON fields {sorted(fields)}")
+    check(any(st.get("irreversible") for st in steps), "plan.json marks the send step irreversible")
     sop = json.loads((dirs[0] / "sop.json").read_text())
     learned = [r for sg in sop["subgoals"] for n in sg["nodes"] for r in n.get("learnedRules", n.get("learned_rules", []))]
     check(any(r.get("valueFrom") == "lead.company" for r in learned),
@@ -329,12 +342,15 @@ async def scenario(args, brain_log: Path, skills_dir: Path) -> Check:
     before = site_state()
     reh = await asyncio.create_subprocess_exec(sys.executable, "-m", "demo.rehearse", "--workbook",
                                                "leads-fresh-reordered.xlsx", "--leads", "N001",
-                                               "--stop-at-compose", cwd=ROOT)
+                                               "--stop-at-search", cwd=ROOT)
     if await reh.wait() != 0:
         check(False, "rehearse N001 exited 0")
         return check
     done2, _seen2 = await run_offer(pet, check, origin="recall", skill_id=skill_id, phase="recall",
                                    answer_rows=set(), timeout=args.run_timeout)
+    m = re.search(r"recall: skill (\S+) matched after (\d+) live steps", brain_log.read_text())
+    check(bool(m) and m.group(1) == skill_id and int(m.group(2)) <= 3,
+          f"recall fired after <= 3 steps ({m.group(0) if m else 'no recall line in the brain log'})")
     after = site_state()
     new2 = {pid for pid, msgs in after.items() if len(msgs) > len(before.get(pid, []))}
     want = {"p-ravi-menon", "p-clara-dubois", "p-oskar-lund", "p-yuki-tanaka"}

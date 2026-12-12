@@ -1,12 +1,19 @@
 # ruff: noqa: E501
 """RunImpl: replays an approved typed SOP over the approved records (executor/api.py is the contract).
 
-Per record, per SopNode: EXECUTE | DECIDE | GENERATE through the ranked driver registry. Rules:
+Per record, per SopNode: EXECUTE | DECIDE | GENERATE. Rules:
+  * Every EXECUTE/GENERATE step goes through `step_loop.run_step` over the lanes (routine rule 6):
+    API -> selector (Playwright / AppleScript) -> vision, each observe -> act -> verify. The lane that
+    acted is reported in Progress ("via vision", "via api") and in the report's results.
   * DECIDE is code: name filter, rules, learned rules. Exactly one left -> go on; otherwise the record
     is PARKED (Question, blocking=False) and the run continues with the next record.
-  * Every send is verified in the conversation DOM; only then "Sent" is written to the spreadsheet.
+  * Irreversible steps (rule 8): `confirm` is True only for a record whose draft was approved in the
+    preflight (`plan.drafts`); anything else is handed back, never sent. The send is verified (API state
+    or the conversation DOM); only then "Sent" is written to the spreadsheet.
   * The ledger (run_id + record_id) makes a retry, resume or cancel unable to send twice.
-  * pause() halts between steps, cancel() stops and counts the rest as skipped.
+  * pause() and cancel() reach into the running step through the step loop's cancel event: a paused
+    step stops before its next phase and is redone after resume (a send is never redone: its delivery
+    is checked instead); cancel() stops and counts the rest as skipped.
 """
 
 from __future__ import annotations
@@ -31,8 +38,11 @@ from executor.drivers import (
     infer_app_class,
 )
 from executor.excel import ExcelBook
+from executor.lanes import Lane, SelectorLane, default_lanes
 from executor.ledger import Ledger
 from executor.rules import MissingInput, decide, header_value, question_options, subst
+from executor.step_loop import StepResult as LaneResult
+from executor.step_loop import run_step
 from sensor.schema import SourceRecord
 
 HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
@@ -45,6 +55,16 @@ VERB_LABEL = {"navigate": "Open", "click": "Click", "input": "Type in", "paste":
 
 class Cancelled(Exception):
     pass
+
+
+class _Stop:
+    """The step loop's cancel event: set while the run is cancelled or paused."""
+
+    def __init__(self, run: RunImpl) -> None:
+        self.run = run
+
+    def is_set(self) -> bool:
+        return self.run._cancelled or not self.run._running.is_set()
 
 
 class AbortRun(Exception):
@@ -102,19 +122,27 @@ class RunImpl:
         workbook_path: str | None = None,
         pace: float = 0.25,
         park_timeout: float | None = 300.0,
-        recovery=None,
+        lanes: list[Lane] | None = None,
     ) -> None:
         self.plan = plan
         self.hooks = hooks
         self.sop = plan.sop.model_copy(deep=True)  # learned rules live on this copy
         self.nodes: list[SopNode] = [n for sg in self.sop.subgoals for n in sg.nodes]
         self.ledger = ledger or Ledger()
-        self.drivers: list[Driver] = drivers if drivers is not None else [
-            BrowserDriver(), ExcelDriver(ExcelBook(plan.source_id, workbook_path)),
-        ]
+        if drivers is None:
+            browser, excel = BrowserDriver(), ExcelDriver(ExcelBook(plan.source_id, workbook_path))
+            self.drivers: list[Driver] = [browser, excel]
+            # API -> selector -> vision (rule 6); the selector and vision lanes share the run's page
+            self.lanes: list[Lane] = lanes or default_lanes(browser.page, excel, browser=browser)
+        else:  # tests / custom drivers: the selector lane over exactly these drivers
+            self.drivers = drivers
+            b = next((d for d in drivers if d.can_handle("browser", SopNode(id="", goal="", type="EXECUTE",
+                                                                            verb="click"))), None)
+            e = next((d for d in drivers if d is not b), None)
+            self.lanes = lanes or [SelectorLane(b, e)]
         self.pace = pace
         self.park_timeout = park_timeout
-        self.recovery = recovery  # P1 hook: async (node, ctx, error) -> bool, e.g. the computer-use lane
+        self._stop = _Stop(self)
 
         self.outcomes: dict[str, str] = {}
         self.parked: dict[str, Parked] = {}
@@ -320,33 +348,21 @@ class RunImpl:
                 return f"expected {check.kind} {what or ''}".strip()
         return None
 
-    async def _step(self, node: SopNode, drv: Driver, ctx: StepCtx, retries: int) -> StepResult:
-        res = StepResult(False, "not run")
-        for attempt in range(retries + 1):
-            try:
-                res = await drv.execute(node, ctx)
-                if res.ok:
-                    why = await self._check_expects(node, drv, ctx)
-                    if why is None:
-                        return res
-                    res = StepResult(False, why, res.via)
-            except (MissingInput, DriverUnavailable, Cancelled):
-                raise
-            except StepError as e:
-                res = StepResult(False, str(e), drv.name)
-                if e.dispatched:
-                    break
-            except Exception as e:
-                res = StepResult(False, f"{type(e).__name__}: {e}"[:200], drv.name)
-            if attempt < retries:
-                await asyncio.sleep(0.4)
-        if self.recovery is not None and not res.ok and retries:
-            try:
-                if await self.recovery(node, ctx, res.note or ""):
-                    return StepResult(True, "recovered", "computer_use")
-            except Exception:
-                pass
-        return res
+    async def _confirm(self, node: SopNode, ctx: StepCtx) -> bool:
+        """Rule 8: an irreversible step may act only for a record approved in the preflight."""
+        return ctx.record.id in self.plan.drafts
+
+    async def _lane_step(self, node: SopNode, ctx: StepCtx) -> LaneResult:
+        """One reversible step over the lanes; a pause mid-step redoes the step after resume."""
+        while True:
+            res = await run_step(node, ctx, self.lanes, self._confirm, self._stop)
+            if res.status != "cancelled":
+                return res
+            await self._gate()  # raises Cancelled on cancel; returns on resume
+
+    @staticmethod
+    def _lane_note(res: LaneResult) -> str | None:
+        return f"via {res.lane}" if res.ok and res.lane in ("api", "vision") else None
 
     async def _run_record(self, rec: SourceRecord, forced: dict[str, str]) -> _Pending:
         run_id = self.plan.run_id
@@ -390,21 +406,22 @@ class RunImpl:
                     continue
                 if node.verb == "write_field" and (not ctx.verified or (node.field or "").lower() == "status"):
                     continue  # the Status write happens once, after verification (_finish_status)
-                drv = self._driver_for(node)
                 is_send = self._is_send(node)
                 ann = _Announcer(self, rec, node, defer=is_send)
                 ctx.announce = ann
                 if is_send:
-                    res = await self._send(rec, node, drv, ctx)
+                    res = await self._send(rec, node, ctx)
                     if isinstance(res, _Pending):
                         return res
-                    await self._emit(rec, node, ann.point, note="delivery verified", verified=True)
-                    self._log(rec, node, True, res.via, "delivery verified in the conversation")
+                    note = "delivery verified" + (f" (via {res.lane})" if res.lane != "selector" else "")
+                    await self._emit(rec, node, ann.point, note=note, verified=True)
+                    self._log(rec, node, True, res.lane, f"delivery verified ({res.note})")
                     continue
-                res = await self._step(node, drv, ctx, retries=0 if node.risk == "irreversible" else 1)
-                if not ann.announced:
-                    await self._emit(rec, node, res.screen_point, note=res.note if res.ok else None)
-                self._log(rec, node, res.ok, res.via or drv.name, res.note)
+                res = await self._lane_step(node, ctx)
+                lane_note = self._lane_note(res)
+                if not ann.announced or lane_note:
+                    await self._emit(rec, node, ann.point, note=lane_note or (res.note if res.ok else None))
+                self._log(rec, node, res.ok, res.lane or "-", res.note if res.ok else "; ".join(res.attempts))
                 if not res.ok:
                     return _Pending("failed", f"{node.id}: {res.note}")
             except MissingInput as e:
@@ -422,54 +439,83 @@ class RunImpl:
             id="auto-status", goal="Mark the lead as Sent", type="EXECUTE", app_class="spreadsheet",
             verb="write_field", field="Status", slot=ValueRef(kind="constant", source="Sent"),
         )
-        try:
-            drv = self._driver_for(node)
-            res = await self._step(node, drv, ctx, retries=1)
-        except Exception as e:
-            res = StepResult(False, str(e), "excel")
+        res = LaneResult(False, "", "not run", False, "failed")
+        for _attempt in range(2):
+            try:
+                res = await self._lane_step(node, ctx)
+            except Cancelled:
+                res = await run_step(node, ctx, self.lanes, self._confirm)  # a verified row always gets its write
+            except Exception as e:
+                res = LaneResult(False, "", f"{type(e).__name__}: {e}"[:200], False, "failed")
+            if res.ok:
+                break
+            await asyncio.sleep(0.4)
         await self._emit(rec, node, None, note=res.note if not res.ok else "marked Sent")
-        self._log(rec, node, res.ok, res.via, res.note)
+        self._log(rec, node, res.ok, res.lane or "excel", res.note)
         if res.ok:
             self.ledger.mark(self.plan.run_id, rec.id, "verified", status_written=True)
             return _Pending("verified", "resumed: wrote the missing Status" if resume else None)
         # delivered but the sheet write failed: still a verified delivery, the ledger remembers the rest
         return _Pending("verified", f"delivered; Status write failed ({res.note}); a resume will retry it")
 
-    async def _send(self, rec: SourceRecord, node: SopNode, drv: Driver, ctx: StepCtx):
+    async def _send(self, rec: SourceRecord, node: SopNode, ctx: StepCtx):
+        """The irreversible step: confirmed by the preflight approval, sent through ONE lane (the step
+        loop never retries it in another lane), then verified before anything is written."""
         run_id = self.plan.run_id
         if not self.ledger.can_send(run_id, rec.id):
             return _Pending("unknown", "ledger blocks a second send")
+        if not await self._confirm(node, ctx):
+            self._log(rec, node, False, "-", "not approved in the preflight: handed back, never sent")
+            return _Pending("handed_back", "irreversible step not approved: handed back, never sent")
+        await self._gate()
+        drv = self._driver_for(node)  # the browser: delivery is checked in the conversation DOM
         before = await drv.sent_count() if hasattr(drv, "sent_count") else 0
         url = await drv.current_url() if hasattr(drv, "current_url") else None
         self.ledger.mark(run_id, rec.id, "pending", url=url, text=ctx.message_text, target=ctx.selected)
-        res = StepResult(False, "not run")
         try:
-            res = await drv.execute(node, ctx)
-        except StepError as e:
-            if not e.dispatched:  # the click never reached the page: safe to forget
-                self.ledger.discard(run_id, rec.id)
-                self._log(rec, node, False, drv.name, str(e))
-                return _Pending("failed", f"{node.id}: {e}")
-            res = StepResult(False, str(e), drv.name)
+            res = await run_step(node, ctx, self.lanes, self._confirm, self._stop)
         except DriverUnavailable:
             self.ledger.mark(run_id, rec.id, "unknown")
             raise
-        except Exception as e:
-            res = StepResult(False, f"{type(e).__name__}: {e}"[:200], drv.name)
-        verified = False
-        if hasattr(drv, "verify_delivery"):
+        except MissingInput:
+            self.ledger.discard(run_id, rec.id)
+            raise
+        if not res.lane:  # nothing reached the app: safe to forget
+            self.ledger.discard(run_id, rec.id)
+            if res.status == "handed_back":
+                return _Pending("handed_back", res.note)
+            if res.status == "cancelled":
+                await self._gate()  # cancel raises; a pause before acting retries the send
+                return await self._send(rec, node, ctx)
+            self._log(rec, node, False, "-", "; ".join(res.attempts) or res.note)
+            await self._emit(rec, node, ctx.announce.point if hasattr(ctx.announce, "point") else None,
+                             note="could not send")
+            return _Pending("failed", f"{node.id}: {res.note}")
+        # a lane acted: Sent only after verification (API state or the conversation DOM)
+        verified = res.ok and res.verified
+        if res.lane == "api":
+            with contextlib.suppress(Exception):  # show the delivered message to the human
+                await self._show_conversation(drv, ctx)
+        elif hasattr(drv, "verify_delivery"):
             verified = await drv.verify_delivery(ctx, ctx.message_text, ctx.selected, sent_before=before)
-        if verified:
-            why = await self._check_expects(node, drv, ctx)
-            verified = why is None
+            if verified:
+                verified = await self._check_expects(node, drv, ctx) is None
         if not verified:
             self.ledger.mark(run_id, rec.id, "unknown")
-            self._log(rec, node, False, drv.name, "could not verify the delivery")
-            await self._emit(rec, node, res.screen_point, note="could not verify the delivery")
-            return _Pending("unknown", "send clicked but the message did not appear in the conversation")
+            self._log(rec, node, False, res.lane, f"could not verify the delivery ({res.note})")
+            await self._emit(rec, node, None, note="could not verify the delivery")
+            return _Pending("unknown", "send acted but the message was not verified in the conversation")
         self.ledger.mark(run_id, rec.id, "verified", text=ctx.message_text, target=ctx.selected)
         ctx.verified = True
         return res
+
+    async def _show_conversation(self, drv, ctx: StepCtx) -> None:
+        if not (ctx.selected and ctx.start_url and hasattr(drv, "page")):
+            return
+        page = await drv.page(ctx)
+        base = re.match(r"https?://[^/]+", ctx.start_url)
+        if base:
+            await page.goto(f"{base.group(0)}/messages/{ctx.selected}", wait_until="load")
 
     async def _decide(self, rec: SourceRecord, node: SopNode, index: int, ctx: StepCtx,
                       forced: dict[str, str]):

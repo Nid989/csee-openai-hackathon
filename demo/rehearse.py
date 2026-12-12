@@ -3,7 +3,7 @@
 
     uv run python -m demo.reset --clean
     uv run python -m demo.rehearse                       # leads.xlsx: L001, L002, end to end
-    uv run python -m demo.rehearse --workbook leads-fresh-reordered.xlsx --leads N001 --stop-at-compose
+    uv run python -m demo.rehearse --workbook leads-fresh-reordered.xlsx --leads N001 --stop-at-search
 
 Per lead, like a person at the keyboard:
   Excel   select the Name cell (AppleScript) and press Cmd+C (System Events, Excel frontmost)
@@ -96,7 +96,7 @@ def header_index(columns: list[str], name: str) -> int:
     return next(i for i, c in enumerate(columns) if c.strip().lower() == name.lower())
 
 
-async def do_lead(page, workbook: str, sheet: str, lead_id: str, pid: int, stop_at_compose: bool) -> None:
+async def do_lead(page, workbook: str, sheet: str, lead_id: str, pid: int, stop_at: str | None) -> None:
     snap = ExcelSource(workbook, sheet).snapshot()
     rec = next(r for r in snap.records if r.id == lead_id)
     get = {k.strip().lower(): v for k, v in rec.fields.items()}
@@ -116,7 +116,7 @@ async def do_lead(page, workbook: str, sheet: str, lead_id: str, pid: int, stop_
     # 2. Chrome: search by pasting, open the right profile
     front_pid(pid)
     await asyncio.sleep(0.5)
-    if not page.url.startswith(SITE) or "/search" in page.url or "/profile" in page.url:
+    if page.url.rstrip("/") != SITE:  # e.g. a conversation page the pet left open after a send
         await page.goto(f"{SITE}/", wait_until="load")
     await page.bring_to_front()
     box = page.get_by_test_id("search-input")
@@ -128,6 +128,9 @@ async def do_lead(page, workbook: str, sheet: str, lead_id: str, pid: int, stop_
     typed = await box.input_value()
     if typed.strip() != name:
         raise RuntimeError(f"paste did not land in the search box: {typed!r} (expected {name!r})")
+    if stop_at == "search":
+        say(f"{lead_id}: stopped after pasting the name into the search box")
+        return
     await page.get_by_test_id("search-submit").click()
     await page.wait_for_load_state("load")
     await page.wait_for_selector('[data-testid^="result-"], [data-testid="no-results"]')
@@ -148,7 +151,7 @@ async def do_lead(page, workbook: str, sheet: str, lead_id: str, pid: int, stop_
     await asyncio.sleep(0.8)
     await page.get_by_test_id("message-button").click()
     await asyncio.sleep(0.8)
-    if stop_at_compose:
+    if stop_at == "compose":
         say(f"{lead_id}: stopped at the empty compose panel")
         return
 
@@ -174,14 +177,14 @@ async def do_lead(page, workbook: str, sheet: str, lead_id: str, pid: int, stop_
     say(f"{lead_id}: Status = Sent ({status_cell})")
 
 
-async def rehearse(workbook: str, sheet: str, leads: list[str], pause: float, stop_at_compose: bool) -> None:
+async def rehearse(workbook: str, sheet: str, leads: list[str], pause: float, stop_at: str | None) -> None:
     pid = chrome_pid()
     async with async_playwright() as pw:
         browser = await pw.chromium.connect_over_cdp(CDP)
         pages = [p for c in browser.contexts for p in c.pages]
         page = next((p for p in pages if p.url.startswith(SITE)), None) or pages[0]
         for i, lead in enumerate(leads):
-            await do_lead(page, workbook, sheet, lead, pid, stop_at_compose and i == len(leads) - 1)
+            await do_lead(page, workbook, sheet, lead, pid, stop_at if i == len(leads) - 1 else None)
             if i < len(leads) - 1:
                 say(f"pause {pause:.1f} s")
                 await asyncio.sleep(pause)
@@ -196,9 +199,11 @@ def main() -> None:
     ap.add_argument("--leads", default="L001,L002", help="comma separated LeadIDs")
     ap.add_argument("--pause", type=float, default=2.5, help="s between leads (natural break)")
     ap.add_argument("--stop-at-compose", action="store_true", help="last lead: stop after clicking Message")
+    ap.add_argument("--stop-at-search", action="store_true",
+                    help="last lead: stop after pasting the name into the search box (first 3 steps)")
     a = ap.parse_args()
     asyncio.run(rehearse(a.workbook, a.sheet, [x.strip() for x in a.leads.split(",") if x.strip()], a.pause,
-                         a.stop_at_compose))
+                         "search" if a.stop_at_search else "compose" if a.stop_at_compose else None))
 
 
 if __name__ == "__main__":

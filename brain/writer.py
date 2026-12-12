@@ -1,6 +1,6 @@
 """The four LLM steps (§8 T0008), each with a deterministic template fallback.
 
-    draft_sop(candidate, instances, snapshot)   -> Sop       /sop/draft   (trace span draft-sop)
+    draft_sop(routine, sessions, snapshot)      -> (Sop, RoutinePlan)  /sop/draft (span draft-sop)
     plan(sop, records, run_id)                  -> Preflight /plan        (draft-messages)
     patch(question, pick, prior, columns)       -> (Rule, sentence) | None   /sop/patch
     explain(report, sop)                        -> (summary, SKILL.md)       /explain
@@ -19,9 +19,9 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel
 
 import ai.llm as llm
-from brain.pipeline import TaskInstance, prefix_tokens, routine_key, sheet_name
+from brain.mining import RoutineCandidate, Session
+from brain.plan import RoutinePlan, name_routine, plan_to_sop
 from brain.schema import (
-    Candidate,
     Check,
     Preflight,
     Question,
@@ -31,10 +31,12 @@ from brain.schema import (
     Subgoal,
     ValueRef,
 )
-from sensor.schema import SourceRecord, SourceSnapshot, Target
+from sensor.schema import Observation, SourceRecord, SourceSnapshot, Target
 
 PROMPTS = Path(__file__).resolve().parent.parent / "ai" / "prompts"
 MAX_LEN = 300
+SAME_ACTION_MS = 150  # a form submit fired by a button click is that click
+TRIGGER_LEN = 3  # recall offers after the first 2-3 steps of a saved routine
 PLACEHOLDER = re.compile(r"\{([^{}.]+)(?:\.(first))?\}")
 
 
@@ -128,6 +130,12 @@ def _record_values(snapshot: SourceSnapshot | None, rid: str) -> dict[str, str]:
 # ---- /sop/draft -----------------------------------------------------------------------------
 
 
+def sheet_name(snapshot: SourceSnapshot | None) -> str:
+    if snapshot and "!" in snapshot.source_id:
+        return snapshot.source_id.split("!", 1)[1]
+    return "Sheet"
+
+
 def _same(node: SopNode, target: Target | None) -> bool:
     a, b = node.target, target
     return bool(a and b and a.role == b.role and a.label == b.label)
@@ -162,31 +170,65 @@ def _candidates_from(target: Target, name_header: str) -> dict:
     return out
 
 
-def template_sop(
-    cand: Candidate, instances: list[TaskInstance], snapshot: SourceSnapshot | None
-) -> Sop:
-    """Build the typed SOP from the latest round, citing the matching events of both rounds."""
-    by_id = {i.id: i for i in instances}
-    rounds = [by_id[i] for i in cand.evidence_instance_ids if i in by_id]
-    inst = rounds[-1]
-    values = _record_values(snapshot, inst.record_id)
-    sheet = sheet_name(snapshot)
-    first_param = next((s.bound_field for s in inst.steps if s.bound_field), "Name")
+def _same_action(submit: Observation, click: Observation | None) -> bool:
+    """A form `submit` fired by a button click (same ~ms, either order) is that click."""
+    return (submit.kind == "submit" and click is not None and click.kind == "click"
+            and click.app == submit.app and abs(click.ts - submit.ts) <= SAME_ACTION_MS)
 
-    def evidence(token: str, own_id: str) -> list[str]:
-        ids = [own_id]
-        for other in rounds[:-1]:
-            hit = next((s.obs.id for s in other.steps if s.token == token), None)
-            if hit:
-                ids.append(hit)
-        return ids
+
+def _aligned(rc: RoutineCandidate, sessions: list[Session]) -> tuple[int, list[list[Observation]]]:
+    """(latest supporting session index, per pattern step the observation of every supporting
+    session, latest last)."""
+    sids = sorted(rc.session_indices, key=lambda i: sessions[i].end_ts)
+    per_step = [
+        [sessions[sid].observations[rc.pattern.positions[sid][i]] for sid in sids]
+        for i in range(len(rc.tokens))
+    ]
+    return sids[-1], per_step
+
+
+def template_sop(
+    rc: RoutineCandidate,
+    sessions: list[Session],
+    snapshot: SourceSnapshot | None,
+    plan: RoutinePlan,
+) -> Sop:
+    """The executable SOP: `plan_to_sop(plan)` (rule 7: one node per mined step, name and
+    description from the plan) merged with what executor/ needs from the recorded events of
+    the latest round: driver hints (testids), the DECIDE node with candidates_from, the
+    GENERATE node and message_template, the write-back, irreversible send + its proof."""
+    base = plan_to_sop(plan, f"sop-{rc.key}", 1)
+    base_nodes = [n for sg in base.subgoals for n in sg.nodes]
+    last, per_step = _aligned(rc, sessions)
+    record_id = next(
+        (str(o.record_ref["record_id"]) for o in sessions[last].observations
+         if o.record_ref and o.record_ref.get("record_id")),
+        "",
+    )
+    values = _record_values(snapshot, record_id)
+    sheet = sheet_name(snapshot)
+    sheet_params = [p for p in rc.params if p.field]
+    first_param = sheet_params[0].field if sheet_params else "Name"
+    clips = {
+        o.clip_hash: str((o.record_ref or {}).get("field"))
+        for o in sessions[last].observations
+        if o.kind == "copy" and o.clip_hash and (o.record_ref or {}).get("field")
+    }
 
     nodes: list[SopNode] = []
     seen_paste = has_decide = False
     message_template = ""
-    for s in inst.steps:
-        o = s.obs
+    last_click: Observation | None = None
+    for i, (step_obs, bnode) in enumerate(zip(per_step, base_nodes, strict=True)):
+        o = step_obs[-1]
+        prev_click = last_click
+        if o.kind == "click":
+            last_click = o
+        nxt = per_step[i + 1][-1] if i + 1 < len(per_step) else None
         app = o.app.app_class
+        bound = (o.record_ref or {}).get("field") or (
+            clips.get(o.clip_hash or "") if o.kind == "paste" else None
+        ) or next((p.field for p in rc.params if p.field and i in p.positions), None)
         domain = urlsplit(o.url).netloc if o.url else o.doc_ref
         target = None
         if o.target:
@@ -197,130 +239,83 @@ def template_sop(
                 hints=_clean_hints(o.target.hints, values),
                 via=o.target.via,
             )
-        base = {
-            "id": f"n{len(nodes) + 1}",
-            "evidence_event_ids": evidence(s.token, o.id),
+        risk = bnode.risk
+        base_kw = {
+            "id": bnode.id,
+            "evidence_event_ids": [x.id for x in reversed(step_obs)],
             "app_class": app,
             "domain": domain,
             "target": target,
+            "risk": risk,
         }
         label = (target.label if target else None) or (target.role if target else "")
         if o.kind == "copy":
-            nodes.append(
-                SopNode(
-                    **base,
-                    type="EXECUTE",
-                    verb="read_field",
-                    field=s.bound_field,
-                    goal=f"Read {s.bound_field} from the row",
-                    slot=ValueRef(kind="binding", source=f"{sheet}!header={s.bound_field}"),
-                )
-            )
+            nodes.append(SopNode(
+                **base_kw, type="EXECUTE", verb="read_field", field=bound,
+                goal=f"Read {bound} from the row",
+                slot=ValueRef(kind="binding", source=f"{sheet}!header={bound}"),
+            ))
         elif o.kind == "paste":
             seen_paste = True
-            nodes.append(
-                SopNode(
-                    **base,
-                    type="EXECUTE",
-                    verb="paste",
-                    goal=f"Paste {s.bound_field} into {label}",
-                    slot=ValueRef(kind="binding", source=f"{sheet}!header={s.bound_field}"),
-                )
-            )
+            nodes.append(SopNode(
+                **base_kw, type="EXECUTE", verb="paste", goal=f"Paste {bound} into {label}",
+                slot=ValueRef(kind="binding", source=f"{sheet}!header={bound}"),
+            ))
         elif (
-            o.kind == "click"
-            and seen_paste
-            and not has_decide
-            and target
-            and target.role in ("link", "listitem")
-            and "{" in (target.label or "")
+            o.kind == "click" and seen_paste and not has_decide and target
+            and target.role in ("link", "listitem") and "{" in (target.label or "")
         ):
             has_decide = True
-            field = first_param.lower()
-            nodes.append(
-                SopNode(
-                    **base,
-                    type="DECIDE",
-                    verb="click",
-                    goal=f"Pick the matching {first_param}",
-                    candidates_from=_candidates_from(target, first_param),
-                    rules=[
-                        Rule(
-                            id=f"r-{field}",
-                            field=field,
-                            op="equals",
-                            value_from=f"lead.{field}",
-                            added_by="sop_writer",
-                        )
-                    ],
-                    question=f"Which {{{first_param}}}?",
-                )
-            )
+            fld = first_param.lower()
+            nodes.append(SopNode(
+                **base_kw, type="DECIDE", verb="click", goal=f"Pick the matching {first_param}",
+                candidates_from=_candidates_from(target, first_param),
+                rules=[Rule(id=f"r-{fld}", field=fld, op="equals", value_from=f"lead.{fld}",
+                            added_by="sop_writer")],
+                question=f"Which {{{first_param}}}?",
+            ))
         elif o.kind == "click" and app == "spreadsheet":
             continue  # selecting a cell is how the human reads it; the record already has the value
         elif o.kind == "click":
-            nodes.append(SopNode(**base, type="EXECUTE", verb="click", goal=f"Click {label}"))
+            nodes.append(SopNode(**base_kw, type="EXECUTE", verb="click", goal=f"Click {label}"))
         elif o.kind == "text_commit" and (o.record_ref or {}).get("field"):
             fld = o.record_ref["field"]
-            nodes.append(
-                SopNode(
-                    **base,
-                    type="EXECUTE",
-                    verb="write_field",
-                    field=fld,
-                    goal=f"Write {o.text or ''} to {fld}".strip(),
-                    slot=ValueRef(kind="constant", source=o.text or ""),
-                )
-            )
-        elif (
-            o.kind == "text_commit"
-            and nodes
-            and nodes[-1].verb == "paste"
-            and _same(nodes[-1], target)
-        ):
-            nodes[-1].evidence_event_ids.append(o.id)  # the field's commit after the paste
+            nodes.append(SopNode(
+                **base_kw, type="EXECUTE", verb="write_field", field=fld,
+                goal=f"Write {o.text or ''} to {fld}".strip(),
+                slot=ValueRef(kind="constant", source=o.text or ""),
+            ))
+        elif (o.kind == "text_commit" and nodes and nodes[-1].verb == "paste"
+              and _same(nodes[-1], target)):
+            nodes[-1].evidence_event_ids.extend(x.id for x in step_obs)  # commit after the paste
         elif o.kind == "text_commit" and re.fullmatch(r"\{[^{}.]+\}", templatize(o.text, values)):
             fld = templatize(o.text, values)[1:-1]
-            nodes.append(
-                SopNode(
-                    **base,
-                    type="EXECUTE",
-                    verb="input",
-                    goal=f"Type {fld} into {label}",
-                    slot=ValueRef(kind="binding", source=f"{sheet}!header={fld}"),
-                )
-            )
+            nodes.append(SopNode(
+                **base_kw, type="EXECUTE", verb="input", goal=f"Type {fld} into {label}",
+                slot=ValueRef(kind="binding", source=f"{sheet}!header={fld}"),
+            ))
         elif o.kind == "text_commit":
             message_template = templatize(o.text, values) or message_template
-            nodes.append(
-                SopNode(
-                    **base,
-                    type="GENERATE",
-                    verb="input",
-                    goal=f"Write the message in {label}",
-                    slot=ValueRef(kind="generated"),
-                    hint="message_template",
-                    max_len=MAX_LEN,
-                )
-            )
+            nodes.append(SopNode(
+                **base_kw, type="GENERATE", verb="input", goal=f"Write the message in {label}",
+                slot=ValueRef(kind="generated"), hint="message_template", max_len=MAX_LEN,
+            ))
         elif o.kind in ("submit", "key_command"):
             if o.kind == "key_command" and (o.key or "").lower() not in ("enter", "return"):
                 continue
             after_text = any(n.type == "GENERATE" for n in nodes)
-            if nodes and nodes[-1].verb == "click" and _same(nodes[-1], target):
-                nodes[-1].evidence_event_ids.append(o.id)  # click on Send + form submit = one step
-                if after_text:
+            if _same_action(o, nxt):
+                continue  # the button click right after is the same user action
+            fired_by_click = _same_action(o, prev_click)
+            if nodes and nodes[-1].verb == "click" and (_same(nodes[-1], target) or fired_by_click):
+                nodes[-1].evidence_event_ids.extend(x.id for x in step_obs)  # click + form submit
+                if after_text or risk:
                     nodes[-1].risk = "irreversible"
                 continue
-            nodes.append(
-                SopNode(
-                    **base,
-                    type="EXECUTE",
-                    verb="submit",
-                    goal=f"Submit {label}".strip(),
-                    risk="irreversible" if after_text else None,
-                )
-            )
+            nodes.append(SopNode(
+                **{**base_kw, "risk": "irreversible" if after_text or risk else None},
+                type="EXECUTE", verb="submit", goal=f"Submit {label}".strip(),
+            ))
         elif o.kind == "outcome" and nodes:
             # the step that caused a verified outcome after a written message is the send
             m = re.search(r'data-testid="([^"]+)"', str((o.outcome or {}).get("evidence", "")))
@@ -328,10 +323,10 @@ def template_sop(
                 proof = Target(role="other", hints={"testid": m.group(1)}, via="dom")
                 nodes[-1].expect.append(Check(kind="target_visible", target=proof))
             else:
-                nodes[-1].expect.append(Check(kind="state_changed", target=target))
+                nodes[-1].expect.append(Check(kind="state_changed", target=nodes[-1].target))
             if any(n.type == "GENERATE" for n in nodes):
                 nodes[-1].risk = "irreversible"
-            nodes[-1].evidence_event_ids.append(o.id)
+            nodes[-1].evidence_event_ids.extend(x.id for x in step_obs)
 
     subgoals: list[Subgoal] = []
     for n in nodes:
@@ -341,121 +336,35 @@ def template_sop(
 
     if not message_template and any(n.type == "GENERATE" for n in nodes):
         message_template = "Hi {" + first_param + ".first}, great to connect!"
-    columns = [p["name"] for p in cand.params]
+    columns = [p.field for p in sheet_params]
     for col in placeholders(message_template):
         if col not in columns:
             columns.append(col)
     for n in nodes:
         if n.verb == "write_field" and n.field and n.field not in columns:
             columns.append(n.field)
-    return Sop(
-        id=f"sop-{routine_key(inst.tokens)}",
-        version=1,
-        name=f"{sheet} routine",
-        when_to_use=f"For each open row in {sheet}: "
-        + ", then ".join(
-            n.goal.lower()
-            for n in nodes
-            if n.type != "EXECUTE" or n.verb in ("paste", "submit", "write_field")
-        ),
-        not_for="Rows that are already done, and browsing without a copied value.",
-        trigger_apps=inst.apps(),
-        trigger_prefix=prefix_tokens(inst.tokens),
-        required_columns=columns,
-        params=[{"name": p["name"], "source": p["source"]} for p in cand.params],
-        subgoals=subgoals,
-        message_template=message_template,
-    )
-
-
-def validate_sop(sop: Sop, ref: Sop, allowed_ids: set[str], columns: list[str]) -> list[str]:
-    errors = []
-    nodes = [n for sg in sop.subgoals for n in sg.nodes]
-    ref_nodes = [n for sg in ref.subgoals for n in sg.nodes]
-    if [n.id for n in nodes] != [n.id for n in ref_nodes]:
-        errors.append("nodes added, removed or reordered")
-    for n in nodes:
-        if not n.evidence_event_ids:
-            errors.append(f"{n.id}: no evidence")
-        bad = [e for e in n.evidence_event_ids if e not in allowed_ids]
-        if bad:
-            errors.append(f"{n.id}: unknown evidence {bad}")
-    if any(n.type == "DECIDE" for n in ref_nodes) and not any(n.type == "DECIDE" for n in nodes):
-        errors.append("DECIDE node missing")
-    ref_by_id = {n.id: n for n in ref_nodes}
-    for n in nodes:
-        r = ref_by_id.get(n.id)
-        if r and (n.verb != r.verb or n.domain != r.domain or (n.risk and not r.risk)):
-            errors.append(f"{n.id}: verb, domain or risk changed")
-    cols = {c.lower() for c in columns} | {c.lower() for c in ref.required_columns}
-    for col in placeholders(sop.message_template):
-        if col.lower() not in cols:
-            errors.append(f"template uses unknown column {col}")
-    return errors
-
-
-def _events_text(instances: list[TaskInstance], ids: list[str]) -> str:
-    lines = []
-    for inst in instances:
-        if inst.id not in ids:
-            continue
-        for s in inst.steps:
-            o = s.obs
-            lines.append(
-                json.dumps(
-                    {
-                        "id": o.id,
-                        "round": inst.id,
-                        "app": o.app.app_class,
-                        "kind": o.kind,
-                        "target": o.target.label if o.target else None,
-                        "field": s.bound_field,
-                        "text": o.text,
-                        "url": o.url,
-                    }
-                )
-            )
-    return "\n".join(lines)
+    apps = list(dict.fromkeys(t.split("|", 1)[0] for t in rc.tokens))
+    return base.model_copy(update={
+        "not_for": "Rows that are already done, and browsing without a copied value.",
+        "trigger_apps": apps,
+        "trigger_prefix": list(rc.tokens[:TRIGGER_LEN]),  # recall: the first 2-3 mined steps
+        "required_columns": columns,
+        "params": [{"name": p.field, "source": p.source or f"{sheet}!header={p.field}"}
+                   for p in sheet_params],
+        "subgoals": subgoals,
+        "message_template": message_template,
+    })
 
 
 @llm.observe(name="draft-sop")
 def draft_sop(
-    cand: Candidate, instances: list[TaskInstance], snapshot: SourceSnapshot | None
-) -> Sop:
-    ref = template_sop(cand, instances, snapshot)
-    if not llm_enabled():
-        _log("draft-sop: template fallback (no API key or BRAIN_LLM=off)")
-        return ref
-    allowed = {s.obs.id for i in instances if i.id in cand.evidence_instance_ids for s in i.steps}
-    try:
-        out = llm.ask_json(
-            prompt(
-                "sop_draft",
-                draft=ref.model_dump_json(indent=1),
-                events=_events_text(instances, cand.evidence_instance_ids),
-            ),
-            Sop,
-        )
-    except Exception as err:  # network, refusal, parse
-        _log(f"draft-sop: LLM failed ({err}), template fallback")
-        return ref
-    # code owns identity and trigger fields
-    out = out.model_copy(
-        update={
-            "id": ref.id,
-            "version": 1,
-            "trigger_apps": ref.trigger_apps,
-            "trigger_prefix": ref.trigger_prefix,
-            "required_columns": ref.required_columns,
-            "params": ref.params,
-        }
-    )
-    errors = validate_sop(out, ref, allowed, snapshot.columns if snapshot else [])
-    if errors:
-        _log(f"draft-sop: rejected LLM SOP ({'; '.join(errors[:3])}), template fallback")
-        return ref
-    return out
-
+    rc: RoutineCandidate, sessions: list[Session], snapshot: SourceSnapshot | None
+) -> tuple[Sop, RoutinePlan]:
+    """Rule 4: the LLM sees only the mined candidate (masked tokens + params) and returns the
+    typed RoutinePlan (brain.plan.name_routine validates it and falls back to the deterministic
+    plan). Code turns the plan into the executable SOP."""
+    plan = name_routine(rc, sessions)
+    return template_sop(rc, sessions, snapshot, plan), plan
 
 # ---- /plan ----------------------------------------------------------------------------------
 

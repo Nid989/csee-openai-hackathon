@@ -417,9 +417,14 @@ def build_plan(candidate: RoutineCandidate, sessions: list[Session]) -> RoutineP
         desc = f"Repeat {app_str} routine for each {', '.join(param_names)} ({len(steps)} steps)."
     else:
         desc = f"Repeat {app_str} routine ({len(steps)} steps)."
-    name = f"{candidate.apps[-1].capitalize()} routine" if candidate.apps else "Desktop routine"
-    if param_names:
-        name = f"{param_names[0]} {candidate.apps[-1]} routine"
+    sheet_params = [p.field for p in candidate.params if p.field]
+    each = sheet_params[0] if sheet_params else None
+    if each and any(s.irreversible for s in steps):
+        name = f"Message each {each} from the sheet"
+    elif each:
+        name = f"Repeat for each {each} in the sheet"
+    else:
+        name = f"{candidate.apps[-1].capitalize()} routine" if candidate.apps else "Desktop routine"
 
     return RoutinePlan(
         name=name,

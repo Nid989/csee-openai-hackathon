@@ -6,7 +6,8 @@
   observe  every lane captures the pre-state (url, target visible, field value, DOM fingerprint).
   act      lanes in order; a lane returns None for "not applicable" and the next one runs.
   verify   node.expect, or a default per verb, judged through the lane that acted:
-             input/paste -> the field equals the slot value; click/submit -> state_changed;
+             input/paste -> the field equals the slot value; click/submit -> state_changed
+             (a click into a text field: nothing, the input after it is checked);
              navigate -> url_contains; write_field -> the cell equals the value.
            A failed verify moves to the next lane, EXCEPT for an irreversible step: once a lane acted
            on one, nothing else is tried (a second lane would send twice).
@@ -57,6 +58,8 @@ def default_checks(node: SopNode, ctx: StepCtx) -> list[Check]:
     if verb == "navigate":
         url = BrowserDriver.nav_url(node, ctx)
         return [Check(kind="url_contains", value=url)] if url else [Check(kind="state_changed")]
+    if verb == "click" and node.target is not None and node.target.role in ("textfield", "textbox"):
+        return []  # focusing a field changes nothing visible; the input/paste after it is verified
     if verb in ("click", "submit", "input", "paste", None):
         return [Check(kind="state_changed")]
     if verb == "wait" and node.target is not None:

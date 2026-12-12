@@ -1,0 +1,295 @@
+import pytest
+
+import ai.llm as llm
+from brain import writer
+from brain.gate import Watcher
+from brain.plan import RoutinePlan, build_plan
+from brain.schema import Question
+from brain.skills import SkillStore
+from brain.tests.helpers import load, names
+
+
+@pytest.fixture
+def llm_calls(monkeypatch):
+    calls = []
+
+    def fake(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("no LLM call expected")
+
+    monkeypatch.setattr(llm, "ask", fake)
+    monkeypatch.setattr(llm, "ask_json", fake)
+    return calls
+
+
+def watch(name, store=None):
+    obs, snap = load(name)
+    w = Watcher(
+        skills=store.load_all if store else list,
+        suppressed=store.is_suppressed if store else lambda k: False,
+    )
+    w.snapshot = snap
+    for o in obs:
+        w.ingest(o)
+    return w, obs, snap
+
+
+def draft(d, snap):
+    """The SOP the brain builds for a discovery decision (LLM off: deterministic plan)."""
+    return writer.draft_sop(d.routine, d.sessions, snap)
+
+
+def test_two_leads_offers_discovery_with_zero_llm_calls(llm_calls):
+    w, obs, snap = watch("two-leads")
+    last = max(o.ts for o in obs)
+    assert w.tick(last + 500).reason == "not idle"
+    d = w.tick(last + 2_500)
+    assert d.action == "offer" and d.reason == "discovery"
+    assert d.candidate.repetitions == 2 and d.candidate.confidence >= 0.75
+    # the candidate is a PrefixSpan pattern over the two sessions, ending in the sheet write
+    assert d.routine.support == 2 and d.routine.session_indices == [0, 1]
+    assert d.candidate.signature == d.routine.tokens
+    assert d.routine.tokens[-2:] == [
+        "browser|outcome|outcome:verified",
+        "spreadsheet|text_commit|cell:<Status>",
+    ]
+    assert d.key == d.routine.key
+    assert d.candidate.remaining_entities == [
+        "L03",
+        "L04",
+        "L05",
+        "L06",
+        "L07",
+        "L08",
+        "L09",
+        "L10",
+    ]
+    assert llm_calls == []
+    # cooldown: no second bubble within 5 minutes
+    w.busy = False
+    assert w.tick(last + 10_000).reason == "cooldown"
+
+
+def test_two_leads_template_sop_is_valid_with_decide(llm_calls):
+    w, obs, snap = watch("two-leads")
+    d = w.tick(max(o.ts for o in obs) + 2_500)
+    sop, plan = draft(d, snap)
+    assert llm_calls == []
+    nodes = [n for sg in sop.subgoals for n in sg.nodes]
+    decide = next(n for n in nodes if n.type == "DECIDE")
+    assert decide.candidates_from["name_header"] == "Name"
+    assert decide.candidates_from["item_selector"] == '[data-testid^="result-"]'
+    assert any(n.type == "GENERATE" for n in nodes)
+    send = next(n for n in nodes if n.risk == "irreversible")
+    assert (send.target.hints or {}).get("testid") == "send-button"
+    assert any(n.verb == "write_field" and n.field == "Status" for n in nodes)
+    allowed = {o.id for o in obs}
+    assert all(n.evidence_event_ids and set(n.evidence_event_ids) <= allowed for n in nodes)
+    # rule 7: every node comes from one plan step, with the step JSON fields
+    assert isinstance(plan, RoutinePlan) and len(plan.steps) == len(d.routine.tokens)
+    assert {n.id for n in nodes} <= {f"n{s.step}" for s in plan.steps}
+    assert any(s.irreversible for s in plan.steps)
+    assert sop.name == plan.name and sop.when_to_use == plan.description
+    assert sop.trigger_prefix == d.routine.tokens[:3]
+    assert (
+        sop.message_template
+        == "Hi {Name.first}, great to connect — curious how {Company} handles outreach."
+    )
+    assert set(sop.required_columns) == {"Name", "Company", "Status"}
+    assert not any(n in sop.model_dump_json() for n in names(snap))
+
+
+def test_llm_names_the_plan_and_bad_plans_fall_back(monkeypatch):
+    """Rule 4: the LLM only names the found candidate (typed RoutinePlan); a plan that changes
+    the steps falls back to the deterministic one, and the SOP structure never comes from it."""
+    import brain.plan as bplan
+
+    w, obs, snap = watch("two-leads")
+    d = w.tick(max(o.ts for o in obs) + 2_500)
+    ref = build_plan(d.routine, d.sessions)
+    monkeypatch.setattr(bplan, "_llm_enabled", lambda: True)
+    schemas = []
+
+    def answer(plan):
+        def fake(prompt, schema, *a, **k):
+            schemas.append(schema)
+            assert not any(n in prompt for n in names(snap))  # masked tokens only
+            return plan
+
+        return fake
+
+    bad = ref.model_copy(update={"name": "LLM name", "steps": ref.steps[:-1]})
+    monkeypatch.setattr(llm, "ask_json", answer(bad))
+    sop, plan = draft(d, snap)
+    assert plan.name == ref.name and sop.name == ref.name  # fell back
+    good = ref.model_copy(update={"name": "Lead outreach", "description": "Message each lead."})
+    monkeypatch.setattr(llm, "ask_json", answer(good))
+    sop2, _plan2 = draft(d, snap)
+    assert (sop2.name, sop2.when_to_use) == ("Lead outreach", "Message each lead.")
+    assert [n.id for sg in sop2.subgoals for n in sg.nodes] == [
+        n.id for sg in sop.subgoals for n in sg.nodes
+    ]
+    assert schemas == [RoutinePlan, RoutinePlan]
+    monkeypatch.setattr(llm, "ask_json", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("401")))
+    assert draft(d, snap)[1].name == ref.name  # provider down: template plan, demo stays green
+
+
+def test_noisy_stays_quiet(llm_calls):
+    w, obs, _ = watch("noisy")
+    last = max(o.ts for o in obs)
+    for t in (last + 2_500, last + 60_000):
+        assert w.tick(t).action == "quiet"
+    assert llm_calls == []
+
+
+def test_plan_flags_missing_company_and_drafts_without_it():
+    w, obs, snap = watch("two-leads")
+    d = w.tick(max(o.ts for o in obs) + 2_500)
+    sop, _plan = draft(d, snap)
+    records = [r for r in snap.records if r.id in d.candidate.remaining_entities]
+    pf = writer.plan(sop, records, "run-1")
+    assert pf.drafts["L09"] == "Hi Ben, great to connect."
+    assert pf.drafts["L04"] == "Hi Jan, great to connect — curious how Kontor AG handles outreach."
+    assert [i["record_id"] for i in pf.issues] == ["L09"]
+
+
+def test_save_then_recall_on_reordered_sheet(tmp_path, llm_calls):
+    store = SkillStore(tmp_path)
+    w, obs, snap = watch("two-leads")
+    d = w.tick(max(o.ts for o in obs) + 2_500)
+    sop, plan = draft(d, snap)
+    values = [v for r in snap.records for k, v in r.fields.items() if k != "Status" and v]
+    saved = store.save(sop, writer.skill_md(sop), values, plan=plan)
+    stored = RoutinePlan.model_validate_json((tmp_path / saved.id / "plan.json").read_text())
+    assert [s.step for s in stored.steps] == [s.step for s in plan.steps]
+    for f in ("sop.json", "plan.json", "SKILL.md", "history.jsonl"):
+        text = (tmp_path / saved.id / f).read_text()
+        assert not any(n in text for n in names(snap)), f
+        assert "example.com" not in text
+
+    # fresh process, fresh sheet with reordered columns, one lead up to the Message click
+    w2, obs2, snap2 = watch("fresh-sheet-reordered", store=SkillStore(tmp_path))
+    d2 = w2.tick(max(o.ts for o in obs2) + 2_500)
+    assert d2.action == "offer" and d2.reason == "recall"
+    assert d2.candidate.matched_skill_id == saved.id
+    assert d2.recall_steps <= 3  # offered after the first 2-3 steps of the saved routine
+    assert d2.candidate.remaining_entities == ["F02", "F03", "F04", "F05"]
+    assert llm_calls == []
+
+
+def test_without_saved_skill_one_round_is_quiet():
+    w, obs, _ = watch("fresh-sheet-reordered")
+    assert w.tick(max(o.ts for o in obs) + 2_500).action == "quiet"
+
+
+def test_not_now_mutes_and_never_suppresses(tmp_path):
+    store = SkillStore(tmp_path)
+    w, obs, _ = watch("two-leads", store)
+    last = max(o.ts for o in obs)
+    d = w.tick(last + 2_500)
+    w.busy, w.last_offer_ms = False, None
+    w.mute(d.key, last + 2_500)
+    assert w.tick(last + 5_000).reason == "muted"
+    store.suppress(d.key)
+    assert w.tick(last + 11 * 60_000).reason == "never"
+
+
+def _question(rid, pick_company):
+    return Question(
+        id=f"q-{rid}",
+        run_id="r",
+        record_id=rid,
+        node_id="n6",
+        reason="several_matches",
+        text="Which one?",
+        options=[
+            {
+                "id": "a",
+                "title": "A",
+                "matched": ["name matches", "company matches"]
+                if pick_company
+                else ["name matches"],
+            },
+            {
+                "id": "b",
+                "title": "B",
+                "matched": ["name matches"]
+                if pick_company
+                else ["name matches", "company matches"],
+            },
+        ],
+    )
+
+
+def test_patch_proposes_company_rule_and_replays():
+    cols = ["LeadID", "Name", "Company", "Status"]
+    rule, sentence = writer.patch(_question("L04", True), "a", [], cols)
+    assert (rule.field, rule.op, rule.value_from) == ("company", "equals", "lead.company")
+    assert "company" in sentence
+    # an earlier answer that picked the option WITHOUT the company match contradicts the rule
+    assert writer.patch(_question("L06", True), "a", [(_question("L04", True), "b")], cols) is None
+
+
+def test_recall_fires_after_the_first_three_steps(tmp_path, llm_calls):
+    store = SkillStore(tmp_path)
+    w, obs, snap = watch("two-leads")
+    d = w.tick(max(o.ts for o in obs) + 2_500)
+    sop, plan = draft(d, snap)
+    store.save(sop, writer.skill_md(sop), [], plan=plan)
+
+    obs2, snap2 = load("fresh-sheet-reordered")
+    w2 = Watcher(skills=store.load_all, suppressed=store.is_suppressed)
+    w2.snapshot = snap2
+    steps = 0
+    for o in obs2:
+        w2.ingest(o)
+        if o.kind not in ("focus", "idle", "selection", "navigate"):
+            steps += 1
+        if steps == 3:
+            break
+    d2 = w2.tick(o.ts + 2_500)
+    assert d2.action == "offer" and d2.reason == "recall" and d2.recall_steps <= 3
+    assert "F01" not in d2.candidate.remaining_entities  # the record the human is on
+    assert llm_calls == []
+
+
+def _untyped_objects(schema: dict) -> list[str]:
+    """Paths of JSON-schema objects without declared properties (OpenAI strict mode rejects
+    them: e.g. a `dict` field)."""
+    bad = []
+    defs = schema.get("$defs", {})
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            if node.get("type") == "object" and not node.get("properties"):
+                bad.append(path)
+            if node.get("additionalProperties") not in (None, False):
+                bad.append(path + ".additionalProperties")
+            for k, v in node.items():
+                walk(v, f"{path}.{k}")
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, f"{path}[{i}]")
+
+    walk({k: v for k, v in schema.items() if k != "$defs"}, "$")
+    for name, d in defs.items():
+        walk(d, f"$defs.{name}")
+    return bad
+
+
+def test_every_ask_json_schema_is_strict_safe():
+    from brain.plan import RoutinePlan as RP
+    from executor.vision_lane import VisionPick, VisionPoint
+
+    for schema in (RP, writer.DraftList, writer.PatchOut, VisionPick, VisionPoint):
+        assert _untyped_objects(schema.model_json_schema()) == [], schema.__name__
+
+
+def test_selecting_the_next_row_does_not_remove_it_from_the_offer():
+    w, obs, snap = watch("two-leads")
+    last = max(o.ts for o in obs)
+    nxt = obs[-1].model_copy(update={"id": "sel-next", "ts": last + 100, "kind": "selection",
+                                     "record_ref": {"record_id": "L03", "field": "Status"}})
+    w.ingest(nxt)
+    d = w.tick(last + 2_600)
+    assert d.action == "offer" and "L03" in d.candidate.remaining_entities

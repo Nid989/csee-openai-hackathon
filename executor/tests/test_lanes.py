@@ -10,7 +10,7 @@ from brain.schema import Check, SopNode, ValueRef
 from executor.api_lane import ApiLane, ExcelApiAdapter, MockSiteAdapter
 from executor.drivers import BrowserDriver, DriverUnavailable, StepCtx, StepError
 from executor.drivers import StepResult as ActResult
-from executor.lanes import SelectorLane, default_lanes, make_recovery
+from executor.lanes import SelectorLane, default_lanes
 from executor.step_loop import StepResult, default_checks, run_step
 from executor.tests.helpers import make_plan, t
 from executor.vision_lane import VisionLane, VisionPick, VisionPoint
@@ -546,18 +546,6 @@ def test_default_lanes_order_and_page_getter_owner():
     lanes = default_lanes(drv.page, None)
     assert [lane.name for lane in lanes] == ["api", "selector", "vision"]
     assert lanes[1].browser is drv
-
-
-def test_make_recovery_runs_only_the_lanes_after_the_selector_and_returns_the_verdict():
-    api_, sel, vis = FakeLane("api"), FakeLane("selector"), FakeLane("vision")
-    recovery = make_recovery([api_, sel, vis])
-    assert run(recovery(node(), make_ctx(), "target not found")) is True
-    assert (api_.acts, sel.acts, vis.acts) == (0, 0, 1)
-    assert run(make_recovery([FakeLane("selector"), FakeLane("vision", verify=False)])(node(), make_ctx(), "x")) is False
-    vis = FakeLane("vision")  # an irreversible step that reaches recovery is denied by default
-    assert run(make_recovery([FakeLane("selector"), vis])(node(risk="irreversible"), make_ctx(), "x")) is False
-    assert vis.acts == 0
-    assert run(make_recovery([FakeLane("selector"), vis], confirm=yes)(node(risk="irreversible"), make_ctx(), "x")) is True
 
 
 def test_step_result_shape():

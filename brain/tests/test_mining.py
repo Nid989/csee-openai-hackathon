@@ -162,7 +162,7 @@ def test_event_token_uses_testid_and_masks_values():
         hints={"testid": "result-link", "x": 500, "y": 600},
     )
     t1, t2 = event_token(o1), event_token(o2)
-    assert t1 == "browser|click|link:result-link"
+    assert t1 == "browser|click|link:result-<item>"  # per-item testid suffix masked
     assert t1 == t2
     assert "120" not in t1 and "Anna" not in t1
 
@@ -362,3 +362,15 @@ def test_two_leads_fixture_mines_routine_and_converts_to_candidate():
     # No raw lead names leaked into tokens.
     tokens_blob = "\n".join(cand.signature)
     assert not any(n in tokens_blob for n in names(snap))
+
+
+def test_result_testids_with_profile_ids_and_blur_commits_tokenize_alike():
+    a = _obs("a", 100, "click", BROWSER, role="link", hints={"testid": "result-p-anna-keller"})
+    b = _obs("b", 100, "click", BROWSER, role="link", hints={"testid": "result-p-marco-rossi"})
+    assert event_token(a) == event_token(b) == "browser|click|link:result-<item>"
+    # the message field's blur commit stamped right after the Send click goes before it
+    send = _obs("s", 1_000, "click", BROWSER, role="button", hints={"testid": "send-button"})
+    commit = _obs("c", 1_040, "text_commit", BROWSER, role="textfield", text="Hi",
+                  hints={"testid": "message-input"})
+    toks = sessionize([send, commit])[0].tokens
+    assert toks == ["browser|text_commit|textfield:message-input", "browser|click|button:send-button"]

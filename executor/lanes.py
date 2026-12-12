@@ -10,8 +10,7 @@ A lane is a way to do ONE step. `executor/step_loop.py::run_step` walks the lane
         async def verify(check, node, ctx, pre) -> bool      # judged through THIS lane
 
 Here: the Lane protocol, shared page helpers, `SelectorLane` (thin wrapper over the existing
-BrowserDriver / ExcelDriver), `default_lanes(...)` and `make_recovery(...)`, which plugs the lanes behind
-the vision fallback into `RunImpl(recovery=...)` without touching run.py.
+BrowserDriver / ExcelDriver) and `default_lanes(...)`, which executor/run.py runs every step through.
 """
 
 from __future__ import annotations
@@ -161,27 +160,4 @@ def default_lanes(page_getter: Callable[..., Any] | None, excel: ExcelDriver | E
     return [api, SelectorLane(browser, excel_driver), VisionLane(page_getter, **vision_kw)]
 
 
-async def _deny(_node: SopNode, _ctx: StepCtx) -> bool:
-    return False
-
-
-def make_recovery(lanes: list[Lane], *, confirm=None, cancel: asyncio.Event | None = None, after: str = "selector"):
-    """`RunImpl(recovery=...)`: async (node, ctx, error) -> bool. Runs the lanes AFTER `after` (the driver
-    the run already tried), i.e. the vision fallback, through the full observe -> act -> verify loop.
-
-    RunImpl only calls recovery for non-irreversible steps; if one reaches here anyway, `confirm` decides
-    (default: deny, the record is handed back). Returns True only when the step acted and verified.
-    """
-    from executor.step_loop import run_step
-
-    names = [lane.name for lane in lanes]
-    fallback = lanes[names.index(after) + 1:] if after in names else list(lanes)
-
-    async def recovery(node: SopNode, ctx: StepCtx, error: str = "") -> bool:
-        res = await run_step(node, ctx, fallback, confirm or _deny, cancel)
-        return res.ok
-
-    return recovery
-
-
-__all__ = ["ActResult", "DriverUnavailable", "Lane", "SelectorLane", "default_lanes", "make_recovery"]
+__all__ = ["ActResult", "DriverUnavailable", "Lane", "SelectorLane", "default_lanes"]

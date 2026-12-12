@@ -183,6 +183,8 @@ def event_token(o: Observation) -> str:
         role = "key"
 
     testid = _extract_testid(o)
+    if testid and role in ("link", "listitem") and "-" in testid:
+        testid = testid.split("-", 1)[0] + "-<item>"  # result-p-anna-keller: one item of a list
     label_part = testid if testid else _mask_label(o, o.target.label if o.target else "")
     if kind == "key_command" and o.key:
         key_norm = o.key.strip().lower()
@@ -200,6 +202,34 @@ def _is_completed_outcome(o: Observation) -> bool:
     return state == "verified"
 
 
+BLUR_MS = 300
+
+
+def _commit_before_click(obs: list[Observation]) -> list[Observation]:
+    """A field's text_commit fires on blur, i.e. when the next thing is clicked, and can be stamped
+    just after that click. It belongs before it, so two rounds tokenize in the same order."""
+    out = list(obs)
+    for i in range(len(out) - 1):
+        a, b = out[i], out[i + 1]
+        if (a.kind == "click" and b.kind == "text_commit" and a.app.app_class == b.app.app_class
+                and 0 <= b.ts - a.ts <= BLUR_MS and a.target != b.target):
+            out[i], out[i + 1] = b, a
+    return out
+
+
+def _record_of(o: Observation) -> str | None:
+    rid = (o.record_ref or {}).get("record_id")
+    return str(rid) if rid else None
+
+
+def _closes_round(o: Observation, cur_obs: list[Observation]) -> bool:
+    """A sheet write (text_commit with a field) on the record this session worked on."""
+    if o.kind != "text_commit" or not (o.record_ref or {}).get("field"):
+        return False
+    rid = _record_of(o)
+    return bool(rid) and rid in {_record_of(x) for x in cur_obs}
+
+
 def sessionize(
     observations: list[Observation],
     gap_ms: int = 30000,
@@ -213,6 +243,7 @@ def sessionize(
         if o.actor == "human" and o.kind not in NOISE_KINDS and not is_password_observation(o)
     ]
     kept.sort(key=lambda o: (o.ts, o.id))
+    kept = _commit_before_click(kept)
     if not kept:
         return []
 
@@ -221,9 +252,10 @@ def sessionize(
     cur_tokens: list[str] = []
     start_app: str | None = None
     has_outcome = False
+    closing = False
 
     def flush() -> None:
-        nonlocal cur_obs, cur_tokens, start_app, has_outcome
+        nonlocal cur_obs, cur_tokens, start_app, has_outcome, closing
         if not cur_obs:
             return
         idx = len(sessions) + 1
@@ -241,6 +273,7 @@ def sessionize(
         cur_tokens = []
         start_app = None
         has_outcome = False
+        closing = False
 
     for o in kept:
         tok = event_token(o)
@@ -254,7 +287,14 @@ def sessionize(
             switched_app = cur_app != prev_app
             left_allowlist = switched_app and (cur_app not in allow or prev_app not in allow)
             returned_after_outcome = switched_app and has_outcome and cur_app == start_app
-            if idle_cut or left_allowlist or returned_after_outcome:
+            # the round's own bookkeeping (Status = Sent on the same record) still belongs to it;
+            # the next event after that bookkeeping starts a new session
+            if returned_after_outcome and not idle_cut and _closes_round(o, cur_obs):
+                cur_obs.append(o)
+                cur_tokens.append(tok)
+                closing = True
+                continue
+            if idle_cut or left_allowlist or returned_after_outcome or closing:
                 flush()
 
         if not cur_obs:

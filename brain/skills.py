@@ -1,4 +1,5 @@
-"""Skill store: skills/<id>/sop.json + SKILL.md + history.jsonl, plus skills/suppressed.json.
+"""Skill store: skills/<id>/sop.json + plan.json (RoutinePlan step JSON) + SKILL.md +
+history.jsonl, plus skills/suppressed.json.
 
 Stores templates, headers and rules only. Before writing, every record value seen in the
 session (names, emails, companies, row text) is scrubbed out of the SOP (§7).
@@ -37,12 +38,16 @@ class SkillStore:
 
     # ---- write ------------------------------------------------------------------------------
 
-    def save(self, sop: Sop, skill_md: str, values: list[str]) -> Sop:
+    def save(self, sop: Sop, skill_md: str, values: list[str], plan=None) -> Sop:
+        """plan: the brain.plan.RoutinePlan the SOP came from, stored as plan.json."""
         sop = scrub(sop, values)
         skill_md = scrub_text(skill_md, values)
         folder = self.root / sop.id
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "sop.json").write_text(sop.model_dump_json(by_alias=True, indent=2))
+        if plan is not None:
+            data = scrub_data(json.loads(plan.model_dump_json()), values)
+            (folder / "plan.json").write_text(json.dumps(data, indent=2))
         (folder / "SKILL.md").write_text(skill_md)
         self._history(sop.id, {"event": "saved", "version": sop.version})
         for node in _nodes(sop):
@@ -124,10 +129,8 @@ def scrub_text(text: str, values: list[str]) -> str:
     return "".join(p if p.startswith("{") else pattern.sub("{value}", p) for p in parts)
 
 
-def scrub(sop: Sop, values: list[str]) -> Sop:
-    """Remove every record value from the SOP, keeping placeholders like {Name.first}."""
-    raw = sop.model_dump_json(by_alias=True)
-    data = json.loads(raw)
+def scrub_data(data, values: list[str]):
+    """Scrub every string in a JSON-like structure, except structural keys."""
 
     def walk(x, key: str = ""):
         if key in STRUCTURAL_KEYS:
@@ -140,4 +143,9 @@ def scrub(sop: Sop, values: list[str]) -> Sop:
             return {k: walk(v, k) for k, v in x.items() if k != "examples"}
         return x
 
-    return Sop.model_validate(walk(data))
+    return walk(data)
+
+
+def scrub(sop: Sop, values: list[str]) -> Sop:
+    """Remove every record value from the SOP, keeping placeholders like {Name.first}."""
+    return Sop.model_validate(scrub_data(json.loads(sop.model_dump_json(by_alias=True)), values))

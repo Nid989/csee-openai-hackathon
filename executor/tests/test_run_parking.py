@@ -220,3 +220,57 @@ def test_a_rule_added_after_parking_resolves_the_parked_record(tmp_path):
     report = asyncio.run(run.execute())
     assert sorted(report.verified_ids) == ["L004", "L005", "L006"] and report.questions_asked == 1
     assert ("p-lena-fischer-lumen", "Hi Lena, quick hello.") in browser.sent
+
+
+def test_irreversible_send_needs_the_preflight_approval(tmp_path):
+    """Rule 8: a record without an approved draft is handed back at the send, never sent."""
+    run, rec, browser, xlsx = build(tmp_path, "L004", "L005")
+    del run.plan.drafts["L005"]  # approved only L004 in the preflight
+    report = asyncio.run(run.execute())
+    assert report.verified_ids == ["L004"] and report.handed_back_ids == ["L005"]
+    assert len(browser.sent) == 1
+    assert status_by_id(xlsx)["L005"] in (None, "")
+
+
+def test_selector_miss_is_recovered_by_a_later_lane_and_reported(tmp_path):
+    """Rule 6: when the selector lane cannot find the Message button, the vision lane acts; Progress
+    says so ("via vision") and the record is still verified."""
+    from executor.drivers import StepError
+    from executor.drivers import StepResult as Act
+    from executor.lanes import SelectorLane
+
+    browser = FakeBrowser()
+    real_execute = browser.execute
+
+    async def altered(node, ctx):  # L007-like: no message-button testid on this profile
+        if ((node.target.hints or {}) if node.target else {}).get("testid") == "message-button":
+            raise StepError("target not found: message-button")
+        return await real_execute(node, ctx)
+
+    browser.execute = altered
+
+    class Vision:
+        name = "vision"
+        acts = 0
+
+        async def observe(self, node, ctx):
+            return {}
+
+        async def act(self, node, ctx):
+            if node.verb not in ("click", "submit", "input", "paste"):
+                return None
+            Vision.acts += 1
+            await ctx.announce((300.0, 400.0))
+            browser.dialog = True
+            return Act(True, 'vision (model-text): button "Start a chat"', via="vision")
+
+        async def verify(self, check, node, ctx, pre):
+            return True
+
+    excel = excel_driver(workbook_copy(tmp_path))
+    run, rec, _b, _x = build(tmp_path, "L004", browser=browser,
+                             lanes=[SelectorLane(browser, excel), Vision()])
+    report = asyncio.run(run.execute())
+    assert report.verified_ids == ["L004"] and Vision.acts == 1
+    assert any(p.note == "via vision" and p.node_id == "n6" for p in rec.progress)
+    assert any(r["via"] == "vision" and r["node_id"] == "n6" for r in report.results)
