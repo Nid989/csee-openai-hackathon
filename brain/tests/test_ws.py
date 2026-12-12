@@ -1,5 +1,6 @@
 """WebSocket round trip with a fake executor (brain.sim.SimRun):
-offer -> preflight -> approve -> progress -> question -> answer(remember) -> rule -> done -> save."""
+offer -> preflight -> approve -> progress -> question -> answer(remember) -> rule -> done
+-> save."""
 
 import asyncio
 import json
@@ -148,7 +149,7 @@ async def round_trip(tmp_path):
     skills = SkillStore(tmp_path).load_all()
     assert len(skills) == 1
     sop = skills[0]
-    decide = [n for sg in sop.subgoals for n in sg.nodes if n.type == "DECIDE"][0]
+    decide = next(n for sg in sop.subgoals for n in sg.nodes if n.type == "DECIDE")
     assert [r.field for r in decide.learned_rules] == ["company"] and sop.version == 2
     for f in ("sop.json", "SKILL.md", "history.jsonl"):
         text = (tmp_path / sop.id / f).read_text()

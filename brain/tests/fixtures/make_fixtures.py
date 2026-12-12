@@ -1,8 +1,12 @@
-"""Writes the synthetic fixtures (fictional people). Run: uv run python brain/tests/fixtures/make_fixtures.py
+"""Writes the synthetic fixtures (fictional people).
 
-two-leads.jsonl              2 leads done by hand: Excel copy Name -> Chrome search -> pick result -> Message -> send -> Excel Status=Sent
+Run: uv run python brain/tests/fixtures/make_fixtures.py
+
+two-leads.jsonl              2 leads done by hand: Excel copy Name -> Chrome search -> pick
+                             result -> Message -> send -> Excel Status=Sent
 noisy.jsonl                  1 lead done by hand plus aimless browsing (no second round)
-fresh-sheet-reordered.jsonl  new sheet with reordered columns, 1 lead up to the Message click (compose panel open)
+fresh-sheet-reordered.jsonl  new sheet with reordered columns, 1 lead up to the Message
+                             click (compose panel open)
 *.snapshot.json              the SourceSnapshot the sensor would return at that moment
 """
 

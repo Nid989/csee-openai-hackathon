@@ -224,7 +224,7 @@ def test_a_rule_added_after_parking_resolves_the_parked_record(tmp_path):
 
 def test_irreversible_send_needs_the_preflight_approval(tmp_path):
     """Rule 8: a record without an approved draft is handed back at the send, never sent."""
-    run, rec, browser, xlsx = build(tmp_path, "L004", "L005")
+    run, _rec, browser, xlsx = build(tmp_path, "L004", "L005")
     del run.plan.drafts["L005"]  # approved only L004 in the preflight
     report = asyncio.run(run.execute())
     assert report.verified_ids == ["L004"] and report.handed_back_ids == ["L005"]

@@ -5,6 +5,8 @@ T0008 owns this file. executor/ (T0010) imports RunPlan, RunHooks types and retu
 
 from typing import Literal
 
+from pydantic import Field
+
 from sensor.schema import Model, SourceRecord, Target
 
 
@@ -46,7 +48,7 @@ class Rule(Model):  # evaluated in code, never by an LLM
 class SopNode(Model):
     id: str
     goal: str
-    evidence_event_ids: list[str] = []
+    evidence_event_ids: list[str] = Field(default_factory=list)
     type: Literal["EXECUTE", "DECIDE", "GENERATE"]
     app_class: str | None = None
     domain: str | None = None
@@ -57,12 +59,12 @@ class SopNode(Model):
     target: Target | None = None
     field: str | None = None
     slot: ValueRef | None = None
-    expect: list[Check] = []
+    expect: list[Check] = Field(default_factory=list)
     risk: Literal["irreversible"] | None = None
     uncertain: bool = False
     candidates_from: dict | None = None
-    rules: list[Rule] = []
-    learned_rules: list[Rule] = []
+    rules: list[Rule] = Field(default_factory=list)
+    learned_rules: list[Rule] = Field(default_factory=list)
     question: str | None = None
     hint: str | None = None
     max_len: int | None = None
@@ -100,7 +102,14 @@ class Question(Model):
     run_id: str
     record_id: str
     node_id: str
-    reason: Literal["several_matches", "no_match", "missing_input", "unexpected_screen", "budget", "safety_check"]
+    reason: Literal[
+        "several_matches",
+        "no_match",
+        "missing_input",
+        "unexpected_screen",
+        "budget",
+        "safety_check",
+    ]
     text: str
     options: list[dict]  # [{id, title, detail, matched: [...], missed: [...]}]
     suggested_option_id: str | None = None
@@ -113,14 +122,15 @@ class RunReport(Model):
     skill_id: str | None
     started: int
     finished: int
-    verified_ids: list[str] = []
-    failed_ids: list[str] = []
-    unknown_ids: list[str] = []
-    skipped_ids: list[str] = []
-    handed_back_ids: list[str] = []
+    verified_ids: list[str] = Field(default_factory=list)
+    failed_ids: list[str] = Field(default_factory=list)
+    unknown_ids: list[str] = Field(default_factory=list)
+    skipped_ids: list[str] = Field(default_factory=list)
+    handed_back_ids: list[str] = Field(default_factory=list)
     questions_asked: int = 0
     rules_used: int = 0
-    results: list[dict] = []  # per-step {record_id, node_id, ok, via, note}
+    # per-step {record_id, node_id, ok, via, note}
+    results: list[dict] = Field(default_factory=list)
     summary: str = ""
     seconds_saved_estimate: int = 0
 
@@ -144,6 +154,7 @@ class Progress(Model):
     name: str  # display name of the record, e.g. "Jan Weber"
     node_id: str
     label: str  # short step label, e.g. "Message"
-    screen_point: tuple[float, float] | None = None  # global screen points of the target, for the marble
+    # global screen points of the target, for the marble
+    screen_point: tuple[float, float] | None = None
     note: str | None = None  # e.g. "used your rule"
     verified: bool = False  # True on the step that verified this record's outcome

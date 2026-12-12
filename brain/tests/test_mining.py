@@ -373,4 +373,7 @@ def test_result_testids_with_profile_ids_and_blur_commits_tokenize_alike():
     commit = _obs("c", 1_040, "text_commit", BROWSER, role="textfield", text="Hi",
                   hints={"testid": "message-input"})
     toks = sessionize([send, commit])[0].tokens
-    assert toks == ["browser|text_commit|textfield:message-input", "browser|click|button:send-button"]
+    assert toks == [
+        "browser|text_commit|textfield:message-input",
+        "browser|click|button:send-button",
+    ]

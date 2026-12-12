@@ -176,7 +176,11 @@ def front_workbook() -> str | None:
         return None
     try:
         p = subprocess.run(
-            ["osascript", "-e", 'tell application "Microsoft Excel" to get name of active workbook'],
+            [
+                "osascript",
+                "-e",
+                'tell application "Microsoft Excel" to get name of active workbook',
+            ],
             capture_output=True, text=True, timeout=5,
         )
     except Exception:

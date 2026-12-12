@@ -346,9 +346,10 @@ class BrowserDriver:
                     continue
                 if conversation and it["conversation"] and it["conversation"] != conversation:
                     continue
-                if text is None or norm(it["text"]) == norm(text):
-                    if text is not None or len(items) > sent_before:
-                        return True
+                if (text is None or norm(it["text"]) == norm(text)) and (
+                    text is not None or len(items) > sent_before
+                ):
+                    return True
             if time.monotonic() >= deadline:
                 return False
             await asyncio.sleep(0.15)

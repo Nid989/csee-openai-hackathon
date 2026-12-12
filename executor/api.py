@@ -25,7 +25,7 @@ class RunHooks:
 
 class Run:  # implemented by T0010 in executor/run.py; this stub keeps imports stable
     def __init__(self, plan: RunPlan, hooks: RunHooks) -> None:
-        from executor.run import RunImpl  # noqa: PLC0415
+        from executor.run import RunImpl
 
         self._impl = RunImpl(plan, hooks)
 

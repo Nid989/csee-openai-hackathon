@@ -40,7 +40,7 @@ def draft(d, snap):
 
 
 def test_two_leads_offers_discovery_with_zero_llm_calls(llm_calls):
-    w, obs, snap = watch("two-leads")
+    w, obs, _snap = watch("two-leads")
     last = max(o.ts for o in obs)
     assert w.tick(last + 500).reason == "not idle"
     d = w.tick(last + 2_500)
@@ -168,7 +168,7 @@ def test_save_then_recall_on_reordered_sheet(tmp_path, llm_calls):
         assert "example.com" not in text
 
     # fresh process, fresh sheet with reordered columns, one lead up to the Message click
-    w2, obs2, snap2 = watch("fresh-sheet-reordered", store=SkillStore(tmp_path))
+    w2, obs2, _snap2 = watch("fresh-sheet-reordered", store=SkillStore(tmp_path))
     d2 = w2.tick(max(o.ts for o in obs2) + 2_500)
     assert d2.action == "offer" and d2.reason == "recall"
     assert d2.candidate.matched_skill_id == saved.id
@@ -286,7 +286,7 @@ def test_every_ask_json_schema_is_strict_safe():
 
 
 def test_selecting_the_next_row_does_not_remove_it_from_the_offer():
-    w, obs, snap = watch("two-leads")
+    w, obs, _snap = watch("two-leads")
     last = max(o.ts for o in obs)
     nxt = obs[-1].model_copy(update={"id": "sel-next", "ts": last + 100, "kind": "selection",
                                      "record_ref": {"record_id": "L03", "field": "Status"}})
