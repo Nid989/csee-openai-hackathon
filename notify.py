@@ -17,6 +17,10 @@ The webhook cannot read the channel, so the ids of posted messages live in STATE
 workflow restores and saves through the Actions cache. A lost state only leaves old messages.
 Every message starts with @everyone, so the whole team gets a ping. Edits never ping again.
 The header names the GitHub user whose push triggered the message (GITHUB_ACTOR, set by Actions).
+A need "T#### @handle: ..." shows the current owner of T####, not the handle typed when it was
+written, so a claimed or handed-over task never pings its old owner.
+--test (the workflow's manual run) posts one line that names who triggered it, pings nobody
+and deletes itself after TEST_SECONDS, so smoke tests leave nothing in the channel.
 Target: repo secret DISCORD_WEBHOOK_URL. Not set: the messages are only printed to the Actions log.
 """
 
@@ -36,7 +40,9 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 STATE = Path(os.getenv("NOTIFY_STATE", ".notify-state.json"))
 CRITICAL = "🚨 "  # marks the alarm, and the needs and blocks of a critical task
 HANDLE = re.compile(r"@[\w-]+")
+NEED = re.compile(r"^((?:🚨 )?needs: (T\d{4}) )(@[\w-]+)")
 PING = "@everyone "
+TEST_SECONDS = 60  # a --test post deletes itself after this long
 
 
 def git(*args: str) -> str:
@@ -84,13 +90,25 @@ def header(meta: dict, actor: str = "") -> str:
     return f"**{task}** · {meta.get('owner', '')}{by} · run git pull"
 
 
+def owners() -> dict[str, str]:
+    """Task id -> current owner handle, from the checked-out tasks/ folder."""
+    meta = [parse_task(path.read_text())[0] for path in Path("tasks").glob("T*.md")]
+    return {m["id"]: m["owner"] for m in meta if m.get("id") and m.get("owner")}
+
+
+def current_owner(line: str, owners: dict[str, str]) -> str:
+    """Swap the typed handle of a need for the owner its task has now; unknown task: keep it."""
+    return NEED.sub(lambda m: m.group(1) + owners.get(m.group(2), m.group(3)), line)
+
+
 def highlight(text: str) -> str:
     """Bold every @handle, so people spot their name at a glance (Discord markdown)."""
     return HANDLE.sub(lambda m: f"**{m.group()}**", text)
 
 
-def render(head: str, lines: list[str]) -> str:
-    text = PING + highlight(head) + "\n" + "\n".join(f"- {highlight(line)}" for line in lines)
+def render(head: str, lines: list[str], owners: dict[str, str] | None = None) -> str:
+    shown = [current_owner(line, owners or {}) for line in lines]
+    text = PING + highlight(head) + "\n" + "\n".join(f"- {highlight(line)}" for line in shown)
     return text[:1900]
 
 
@@ -135,7 +153,7 @@ def discord(method: str, url: str, payload: dict | None = None) -> dict:
     return {}
 
 
-def cleanup(state: list[dict], meta: dict, true_now: set[str], url: str) -> None:
+def cleanup(state: list[dict], meta: dict, true_now: set[str], url: str, owners: dict) -> None:
     """Take the lines that are no longer true out of this task's messages; delete empty ones."""
     for message in [m for m in state if m["task"] == meta.get("id")]:
         same_owner = message["owner"] == meta.get("owner")
@@ -146,7 +164,7 @@ def cleanup(state: list[dict], meta: dict, true_now: set[str], url: str) -> None
         target = f"{url}/messages/{message['id']}"
         try:
             if keep:
-                discord("PATCH", target, {"content": render(message["header"], keep)})
+                discord("PATCH", target, {"content": render(message["header"], keep, owners)})
             else:
                 discord("DELETE", target)
                 state.remove(message)
@@ -162,28 +180,39 @@ def load_state() -> list[dict]:
 
 def main() -> None:
     url = os.getenv("DISCORD_WEBHOOK_URL")
-    if sys.argv[1:] == ["--test"]:
-        posts = [("**Test** · run git pull", ["test message: the notify bot can post here"], {})]
+    test = sys.argv[1:] == ["--test"]
+    if test:
+        by = os.getenv("GITHUB_ACTOR") or "someone"
+        note = f"the notify bot can post here, this line deletes itself in {TEST_SECONDS} s"
+        posts = [(f"**Test** · triggered by {by}", [note], {})]
         tasks = []
     else:
         tasks = changed_tasks(sys.argv[1], sys.argv[2])
         posts = []
     state = load_state() if url else []
+    owner_of = owners()
     try:
         for old, new in tasks:
             meta, _ = parse_task(new)
             if url:
-                cleanup(state, meta, still_true(new), url)
+                cleanup(state, meta, still_true(new), url, owner_of)
             if lines := task_changes(old, new):
                 posts.append((header(meta, os.getenv("GITHUB_ACTOR", "")), lines, meta))
         if not posts:
             print("Nothing to act on, nothing to post.")
         for head, lines, meta in posts:
-            print(render(head, lines))
+            text = render(head, lines, owner_of)
+            if test:  # a test pings nobody
+                text = text.removeprefix(PING)
+            print(text)
             if not url:
                 continue
-            payload = {"content": render(head, lines), "allowed_mentions": {"parse": ["everyone"]}}
+            pings = [] if test else ["everyone"]
+            payload = {"content": text, "allowed_mentions": {"parse": pings}}
             answer = discord("POST", f"{url}?wait=true", payload)
+            if test:
+                time.sleep(TEST_SECONDS)
+                discord("DELETE", f"{url}/messages/{answer['id']}")
             if meta:
                 message = {"id": answer["id"], "task": meta.get("id"), "owner": meta.get("owner")}
                 state.append(message | {"header": head, "lines": lines})

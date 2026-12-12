@@ -63,6 +63,21 @@ def test_message_is_one_work_package_with_bold_handles():
     assert "🔥" not in text
 
 
+def test_need_names_the_current_owner_of_the_task_it_waits_on(tmp_path, monkeypatch):
+    (tmp_path / "tasks").mkdir()
+    (tmp_path / "tasks" / "T0002-api.md").write_text(
+        task("doing", "", owner="@cy").replace("T0007", "T0002")
+    )
+    monkeypatch.chdir(tmp_path)
+    owners = notify.owners()
+    assert owners == {"T0002": "@cy"}
+    lines = ["🚨 needs: T0002 @ben: API shape", "needs: T0009 @dan: login"]
+    assert notify.render("head", lines, owners).splitlines()[1:] == [
+        "- 🚨 needs: T0002 **@cy**: API shape",  # @ben typed it when he owned T0002
+        "- needs: T0009 **@dan**: login",  # unknown task: keep the typed handle
+    ]
+
+
 def run_push(tmp_path, monkeypatch, versions, actor=""):
     """Commit each task version in turn and run notify.py on every step; returns stdout chunks."""
 
@@ -154,3 +169,23 @@ def test_claimed_task_replaces_the_unassigned_message(tmp_path, monkeypatch):
     run_push(tmp_path, monkeypatch, [task("next", need, owner="@unassigned"), task("doing", need)])
     assert calls == [("POST", "?wait=true"), ("DELETE", "/messages/1"), ("POST", "?wait=true")]
     assert [m["owner"] for m in notify.load_state()] == ["@ana"]
+
+
+def test_test_post_names_who_triggered_it_and_deletes_itself(monkeypatch):
+    calls = []
+
+    def fake(method, url, payload=None):
+        calls.append((method, url.removeprefix("https://hook"), payload))
+        return {"id": "9"} if method == "POST" else {}
+
+    monkeypatch.setattr(notify, "discord", fake)
+    monkeypatch.setattr(notify.time, "sleep", lambda seconds: calls.append(("sleep", seconds)))
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook")
+    monkeypatch.setenv("GITHUB_ACTOR", "octocat")
+    monkeypatch.setattr(sys, "argv", ["notify.py", "--test"])
+    notify.main()
+    post, sleep, delete = calls
+    assert post[2]["content"].startswith("**Test** · triggered by octocat\n")
+    assert post[2]["allowed_mentions"] == {"parse": []}
+    assert sleep == ("sleep", notify.TEST_SECONDS)
+    assert delete == ("DELETE", "/messages/9", None)

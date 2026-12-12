@@ -1,7 +1,8 @@
 # Posts to the team's Discord channel after every push to main that touches tasks/:
 # one message per task with new needs, blocked or done (see notify.py). Never blocks anything.
 # The ids of posted messages live in the Actions cache, so a later run can edit or delete them.
-# Setup: repo secret DISCORD_WEBHOOK_URL. Test: gh workflow run notify.yml (posts a test line).
+# Setup: repo secret DISCORD_WEBHOOK_URL. Test: gh workflow run notify.yml (posts a test line
+# that names who triggered it, pings nobody and deletes itself after 60 s).
 name: notify
 on:
   push:

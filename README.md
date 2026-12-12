@@ -66,7 +66,7 @@ Setup (~5 min, once, by the repo owner):
 1. Discord webhooks work only in a **server channel**, not in a group DM. Create a small server (+ → Create My Own), invite the team, use one channel.
 2. Channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. No bot account is needed.
 3. `gh secret set DISCORD_WEBHOOK_URL` and paste the URL when asked. It is a secret: never put it in a file or a chat.
-4. Test: `gh workflow run notify.yml`. A test line appears in the channel within ~30 s.
+4. Test: `gh workflow run notify.yml`. A test line naming you appears in the channel within ~30 s, pings nobody and deletes itself after 60 s.
 
 Messages name GitHub handles; they do not ping Discord accounts. Kill switch: delete the webhook in Discord.
 
