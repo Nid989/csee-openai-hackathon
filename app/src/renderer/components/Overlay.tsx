@@ -85,6 +85,12 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const [stepsClosed, setStepsClosed] = useState<string | null>(null);
   const showSteps = acting && !!run && stepsClosed !== run.id;
   const [stepsRect, setStepsRect] = useState<number[] | null>(null);
+  // Hover over the pet or the step list shows the list's ✕ (index into the rects below).
+  const [hoverAt, setHoverAt] = useState(-1);
+  useEffect(() => host.onHover(setHoverAt), []);
+  const petAt = catHidden ? -1 : 1;
+  const stepsAt = catHidden ? 1 : 2;
+  const stepsHover = showSteps && (hoverAt === petAt || hoverAt === stepsAt);
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
     host.setRects(hidden ? [] : dragging ? [[0, 0, width, height]] : [
@@ -283,7 +289,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       {phase === 'working' && !run?.note && view.held ? <div className="note" style={{ left: width / 2, top: islandH + 8 }}><span className="warn">!</span>{view.held} held back for you</div> : null}
 
       {showSteps && run && <StepList run={run} paused={phase === 'paused'} pet={pet} anchor={{ x: pos.x, y: pos.y, w: petW, h: petH }} width={width} height={height}
-        onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
+        hover={stepsHover} onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
 
       <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''} ${dragging ? 'is-dragging' : ''}`} aria-hidden={catHidden}
         style={{ left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round(free ? 24 : petW)}px` }}
@@ -348,8 +354,8 @@ function Actions({ no, yes }: { no: { label: string; onClick: () => void }; yes:
 type RunView = NonNullable<View['run']>;
 
 /** The plan beside the pet: every step of one lead, done ones ticked, the current one lit. */
-function StepList({ run, paused, pet, anchor, width, height, onRect, onClose }: {
-  run: RunView; paused: boolean; pet: PetKind; anchor: { x: number; y: number; w: number; h: number }; width: number; height: number;
+function StepList({ run, paused, pet, anchor, width, height, hover, onRect, onClose }: {
+  run: RunView; paused: boolean; hover: boolean; pet: PetKind; anchor: { x: number; y: number; w: number; h: number }; width: number; height: number;
   /** Its box in window px, so the click-through overlay lets hover and the ✕ in. */
   onRect: (r: number[]) => void; onClose: () => void;
 }) {
@@ -373,7 +379,7 @@ function StepList({ run, paused, pet, anchor, width, height, onRect, onClose }: 
   }, [x, y, steps.length, !!run.note]);
 
   return (
-    <div ref={box} className="steps" role="status" aria-live="polite" style={{ left: x, top: y, width: STEPS_W }}
+    <div ref={box} className={`steps ${hover ? 'is-hover' : ''}`} role="status" aria-live="polite" style={{ left: x, top: y, width: STEPS_W }}
       onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
       <div className="steps-head">
         <span className="steps-title">{paused ? 'Paused' : `Lead ${lead} of ${run.total}`}</span>

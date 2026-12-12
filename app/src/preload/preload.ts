@@ -20,4 +20,5 @@ contextBridge.exposeInMainWorld('petHost', {
   onRestart: on('demo:restart'),
   onReview: on('review:open'),
   onDetailed: on('cards:detailed'),
+  onHover: on('overlay:hover'),
 });

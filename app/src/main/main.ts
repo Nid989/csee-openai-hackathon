@@ -125,6 +125,7 @@ function buildTray() {
 // against the clickable rects the renderer reports (the openpets pattern).
 let rects: number[][] = [];
 let ignoring = true;
+let hovered = -1;
 function setIgnore(ignore: boolean) {
   if (ignore === ignoring || !win) return;
   ignoring = ignore;
@@ -136,7 +137,10 @@ function startHitPoll() {
     const p = screen.getCursorScreenPoint();
     const b = win.getBounds();
     const x = p.x - b.x, y = p.y - b.y;
-    setIgnore(!rects.some(([rx, ry, rw, rh]) => x >= rx && x <= rx + rw && y >= ry && y <= ry + rh));
+    const at = rects.findIndex(([rx, ry, rw, rh]) => x >= rx && x <= rx + rw && y >= ry && y <= ry + rh);
+    setIgnore(at < 0);
+    // A non-activating panel gets no reliable :hover, so the renderer learns it from here.
+    if (at !== hovered) { hovered = at; send('overlay:hover', at); }
   }, 50);
 }
 ipcMain.on('overlay:rects', (_e, r: number[][]) => { rects = r; });

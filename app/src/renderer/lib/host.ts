@@ -14,12 +14,14 @@ export interface PetHost {
   onRestart(fn: () => void): Off;
   onReview(fn: () => void): Off;
   onDetailed(fn: (on: boolean) => void): Off;
+  /** Index into the last setRects list the cursor is over (-1: none), from main's cursor poll. */
+  onHover(fn: (index: number) => void): Off;
 }
 
 const noop = () => () => {};
 export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
   setHit() {}, setRects() {}, setRunActive() {}, setPet() {}, watchChanged() {},
-  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop, onReview: noop, onDetailed: noop,
+  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop, onReview: noop, onDetailed: noop, onHover: noop,
 };
 
 const params = new URLSearchParams(location.search);
