@@ -1,7 +1,7 @@
 ---
 id: T0013
 title: Notify bot groups by work package and deletes stale lines
-owner: "@Duysburg"
+owner: "@unassigned"
 status: done
 priority: medium
 paths: [notify.py, tests/test_notify.py, .github/workflows/notify.yml, .gitignore]
