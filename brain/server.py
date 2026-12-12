@@ -561,6 +561,10 @@ class Brain:
         async def traced():
             return await run["runner"].execute()
 
+        # The pet's own clicks and keystrokes must not look like a human repeating the routine.
+        sensor = getattr(self, "sensor", None)
+        if sensor and hasattr(sensor, "set_agent_active"):
+            sensor.set_agent_active(True)
         try:
             with llm.trace_context(session_id=session, user_id=USER_ID):
                 report = await traced()
@@ -575,6 +579,9 @@ class Brain:
                 handed_back_ids=[r.id for r in run["plan"].records if r.id not in run["verified"]],
                 verified_ids=sorted(run["verified"]),
             )
+        finally:
+            if sensor and hasattr(sensor, "set_agent_active"):
+                sensor.set_agent_active(False)
         await self._finish(report)
 
     async def _on_progress(self, p: Progress) -> None:
