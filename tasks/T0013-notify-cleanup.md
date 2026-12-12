@@ -26,3 +26,4 @@ Webhook only, no bot account. The webhook cannot read the channel, so `notify.py
 - 00:30 every bot message starts with @everyone (allowed_mentions everyone), so the whole team gets pinged. Edits do not ping again.
 - 02:45 header names the GitHub user who pushed (`pushed by <login>`, from GITHUB_ACTOR). 8 notify tests.
 - 02:50 needs show the current owner of the task they wait on (a released task no longer names its old owner); test post names the trigger, pings nobody, deletes itself after 60 s. 10 notify tests.
+- 10:05 done messages list what was finished: the Log lines the done push added (max 3, 300 chars each), else the Goal's first line. 11 notify tests.

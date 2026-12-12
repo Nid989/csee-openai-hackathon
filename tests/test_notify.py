@@ -189,3 +189,20 @@ def test_test_post_names_who_triggered_it_and_deletes_itself(monkeypatch):
     assert post[2]["allowed_mentions"] == {"parse": []}
     assert sleep == ("sleep", notify.TEST_SECONDS)
     assert delete == ("DELETE", "/messages/9", None)
+
+
+def test_done_message_says_what_was_finished():
+    old = task("doing", "") + "## Log\n- 01:00 claimed\n"
+    log = "## Log\n- 01:00 claimed\n- 09:00 done: upload works, 5 tests\n"
+    new = task("done", "") + log
+    assert notify.task_changes(old, new) == [
+        "✅ is done, read its For others\n  - 09:00 done: upload works, 5 tests"
+    ]
+    goal = task("doing", "").replace("## Needs", "## Goal\nUsers upload a file.\n\n## Needs")
+    assert notify.task_changes(goal, goal.replace("doing", "done")) == [
+        "✅ is done, read its For others\n  - Users upload a file."
+    ]
+    assert notify.key(notify.task_changes(old, new)[0]) == "✅ is done, read its For others"
+    assert notify.render("head", notify.task_changes(old, new)).endswith(
+        "- ✅ is done, read its For others\n  - 09:00 done: upload works, 5 tests"
+    )
