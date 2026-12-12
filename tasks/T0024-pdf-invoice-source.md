@@ -20,7 +20,7 @@ Done when: check M5 passes live (Preview, copying vendor, invoice number and tot
 - **Risk first:** measure how copying from Preview behaves before building the rest (line breaks, ligatures, the € sign). If Preview is unreliable, use Chrome's PDF viewer.
 
 ## Needs from others
-- [ ] T0023: `demo/invoices/*.pdf` (or a first sample PDF early, so extraction can start).
+- [ ] T0028: `demo/invoices/*.pdf` (or a first sample PDF early, so extraction can start).
 - [ ] T0007/T0008 @NoFunCode: FYI, enricher in `sensor/observer.py` and source switch in `brain/server.py`, marked `T0024`.
 
 ## For others

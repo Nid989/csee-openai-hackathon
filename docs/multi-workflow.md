@@ -77,8 +77,9 @@ The miner (`brain/mining.py`) has no knowledge of any specific workflow; Flow B 
 | Task | What | Depends on |
 |---|---|---|
 | T0022 | This spec, decisions, coordination | none |
-| T0023 | Mock CRM and ERP, demo data (`leads.xlsx` CRM column, invoice PDFs) | T0022 |
-| T0024 | PDF invoice source: sensor, snapshot, source switch, sidecar status | T0023 (PDFs) |
-| T0025 | Detection: site tokens, workflow key and name, status per column, offer choice, fixtures M1–M4 | T0023 (testids) |
-| T0026 | Form-fill runs: field preflight, verify per destination, status per workflow | T0023, T0025 |
+| T0023 | Mock CRM, `CRM` column in `leads.xlsx` | T0022 |
+| T0028 | Mock ERP, invoice PDFs | T0022 |
+| T0024 | PDF invoice source: sensor, snapshot, source switch, sidecar status | T0028 (PDFs) |
+| T0025 | Detection: site tokens, workflow key and name, status per column, offer choice, fixtures M1–M4 | T0023, T0028 (testids) |
+| T0026 | Form-fill runs: field preflight, verify per destination, status per workflow | T0023, T0028, T0025, T0024 |
 | T0027 | Pet and notch: workflow name on offers and in Routines, field table in the preflight | T0025, T0026 |

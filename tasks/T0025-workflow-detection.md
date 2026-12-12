@@ -17,10 +17,11 @@ Done when: M1–M4 in `docs/multi-workflow.md` §4 pass as unit tests with no LL
 - **Status column:** taken from the routine's final sheet-write token (`const:` slot field). `gate.eligible` and `mining._eligible_records` take that column instead of the literal `status`. If there is no sheet write, the old behaviour stays.
 - **Workflow key and name:** added to `Candidate` (`workflow_key`, `workflow_name`). Mute and "never" use the key. The offer text uses the name.
 - **Offer choice:** among routines that pass `is_routine`, prefer the one with the most recent last instance.
-- **Fixtures:** record one live capture per flow with the debug recorder (T0021, Start tab) once T0023 is up, or build them by hand like `tests/fixtures/make_two_posts.py`. M2 needs A×2 then B×2 on the same sheet in one file.
+- **Fixtures:** record one live capture per flow with the debug recorder (T0021, Start tab) once T0023 and T0028 are up, or build them by hand like `tests/fixtures/make_two_posts.py`. M2 needs A×2 then B×2 on the same sheet in one file.
 
 ## Needs from others
-- [ ] T0023: testids and ports, so fixtures and tokens match the real pages.
+- [ ] T0023: CRM testids and port, so fixtures and tokens match the real pages.
+- [ ] T0028: ERP testids and port, same reason.
 - [ ] T0008 @NoFunCode: OK for the token format change in `brain/mining.py`? It changes every saved skill's `trigger_prefix` (none are checked in).
 
 ## For others

@@ -19,7 +19,8 @@ Done when: M6 in `docs/multi-workflow.md` §4 passes live for B and C. That mean
 - **CUA lane:** `cua_lane.py` counts a row as verified only if the agent says sent AND the sheet Status reads "Sent". Make it check the workflow's status column and value instead.
 
 ## Needs from others
-- [ ] T0023: CRM/ERP APIs and testids.
+- [ ] T0023: CRM API and testids.
+- [ ] T0028: ERP API and testids.
 - [ ] T0024: `PdfBook` for writing the invoice status.
 - [ ] T0025: the workflow's status column and value on the Candidate / Sop.
 - [ ] T0027: render `fields` in the preflight.
