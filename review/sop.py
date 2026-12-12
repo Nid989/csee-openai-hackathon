@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import ai.llm as llm
+from ai.guard import filter_skill
 from brain import writer
 from brain.mining import Session, is_password_observation
 from brain.schema import Sop
 from brain.skills import SkillStore, scrub, scrub_text
-from review._guard import filter_skill
 from review.mine import MinedRoutine
 from review.schema import SopCandidate
 from sensor.schema import Observation, SourceSnapshot

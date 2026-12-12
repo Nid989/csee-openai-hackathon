@@ -7,11 +7,11 @@ import re
 from pydantic import BaseModel
 
 import ai.llm as llm
+from ai.guard import wrap_untrusted
 from brain.gate import session_record
 from brain.mining import Session, is_password_observation, sessionize
 from brain.skills import scrub_text
 from brain.writer import templatize
-from review._guard import wrap_untrusted
 from review._llm import ask_json_luna, llm_enabled
 from review.schema import Breadcrumb
 from sensor.schema import Observation, SourceSnapshot

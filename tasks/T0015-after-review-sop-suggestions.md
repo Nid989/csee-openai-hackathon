@@ -78,7 +78,7 @@ Cost: a digest call is about 2k tokens in and 150 out on Luna ($0.1 / $0.5 per M
   - Brain → Client: `{"type": "review:list", "routines": [{"id": str, "name": str, "summary": str, "count": int, "totalS": int, "offeredLive": bool}]}`
   - Client → Brain: `{"type": "review:decision", "routineId": str, "decision": "save" | "edit" | "dismiss", "name"?: str, "whenToUse"?: str, "messageTemplate"?: str}`
   - Brain → Client: `{"type": "review:saved", "routineId": str, "saved": bool, "decision": str, "skillId"?: str, "removed"?: list[str], "refused"?: bool, "reason"?: str}`
-- Security guard fallback: `review/_guard.py` imports `wrap_untrusted` and `filter_skill` from `ai.guard` when present, with a local C1 (`<untrusted>` JSON) / C4 (step & template filter) fallback otherwise.
+- Security guard: `review/digest.py` and `review/sop.py` import `wrap_untrusted` / `filter_skill` from `ai.guard` directly (the `review/_guard.py` fallback is gone).
 - Tests: `uv run pytest -q tests/test_review*.py` (all offline).
 
 ## Log
