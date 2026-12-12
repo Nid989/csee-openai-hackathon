@@ -4,7 +4,7 @@ title: Handoff for judges and Langfuse: learnings and hypotheses
 owner: "@Duysburg"
 status: done
 priority: medium
-paths: [docs/handoff.md, docs/handoff.html, docs/handoff-assets/, docs/langfuse-handoff.md, docs/marble-sensor-format.md]
+paths: [docs/handoff.md, docs/handoff.html, docs/handoff-assets/, docs/langfuse-handoff.md, docs/langfuse-handoff.html, docs/marble-sensor-format.md]
 ---
 
 ## Goal
@@ -21,7 +21,7 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 
 ## For others
 - Project handoff: `docs/handoff.md` (source), `docs/handoff.html` (same content for judges; the Markdown wins).
-- Langfuse handoff, showcases and social media ideas: `docs/langfuse-handoff.md`.
+- Langfuse handoff, showcases and social media ideas: `docs/langfuse-handoff.md` (source). `docs/langfuse-handoff.html` is the one-look page for the Langfuse challenge (same content, the Markdown wins), structured by the challenge angles and four stories: claim vs trace, invoice fraud, privacy scores, traffic.
 - Marble's sensor data format and its mapping to our `Observation`: `docs/marble-sensor-format.md`. The sample files hold real data: never commit them or send them to Langfuse.
 - Rule we wrote down: "mock the world, never the intelligence". Section 3 of the handoff lists real vs. mocked parts; keep it true when you add mocks.
 
@@ -37,3 +37,5 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - 22:25 deny list (`sensor/deny.py`): password managers and their web vaults produce no events, no screenshot, not even their name, whatever the settings. Stale allowlist tests updated (Erik's removal in `1ebbe23`), step-pack test skips when the pack is absent. Handoff, judge page and storyline say "deny list, allowlist removed for the demo"
 - 22:40 two offer dead ends closed on top of T0034 961d2f7: no-agent offers say "I can't do this one yet" + Show me once; zero search hits point to Show me once. Handoff "built so far" updated
 - 22:40 handoff reworked: two flow GIFs from the pet's preview states (`docs/handoff-assets/flow-*.gif`), agent/tool workflow SVG, Langfuse evidence quoted inline from the traces (classic run 7ed7e81c vs. CUA run 02b3e048); judge page republished with the same
+- 22:45 Langfuse challenge page `docs/langfuse-handoff.html` + new sections in `docs/langfuse-handoff.md` (traffic, privacy scores, customer case), numbers from live Langfuse queries
+- 22:55 Langfuse page restyled in the Marble brief colours (cobalt + orange, DM Sans): a start view with four marbles, one sub-page per story (#claim, #fraud, #privacy, #traffic) plus #built

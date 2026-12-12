@@ -91,6 +91,31 @@ What it shows:
 3. **Masking over-fires:** `ai.tracing.mask` treats IBAN digits as a card number, so the trace input shows `DE00 [REDACTED_CARD]`. Safe, but it hides the evidence a reviewer needs. Fix: exempt IBAN-shaped numbers.
 4. **The evaluator is code, not an LLM** (`Detect instructions to an AI in documents (code)`, rule `Injection signal on documents the agent reads`, filter `name = book-invoice`). It is free and runs without an LLM connection; the project has none yet. Our 08 case shows its limit: forged data needs a business-rule check, not an injection detector.
 
+## What our traffic told us (pulled 2026-12-12 22:30, project `cmxj7bg5k0cgfad0ezddvczzg`)
+Window: Thu 11 Dec 21:00 UTC → Sat 12 Dec 22:00 UTC. All numbers from `queryMetrics` and `listScores` via the Langfuse MCP.
+
+| Insight | Numbers | What it means / next step |
+|---|---|---|
+| **Most of our traffic is not LLM calls** | 27,043 observations: 19,561 events (72 %), 2,845 spans, 1,988 generations, 1,173 agent, 1,264 chain, 202 tool, 10 evaluator | Langfuse is our flight recorder for a desktop agent: the sensor stream (`capture-stream`, 384 traces) is the bulk |
+| **Tokens are input, not answers** | 16.1M tokens: 15.8M input, 0.34M output (98 % input) | Screenshots and context drive cost. CUA input grows with the step: ~13.5k tokens at step 22 → ~14.6k at step 35 |
+| **Half the spend ran on the wrong tier** | $29.92 in total; `gpt-6.2-sol` $28.85 (1,716 calls), `gpt-6.1-terra` $1.06, `gpt-6-luna` $0.004. 1,244 product `ask_json` calls on Sol = $13.32 | Our rule: product calls use Terra. A sample of 50 Sol `ask_json` calls: 41 are the HR forecast (`RawForecast`, ~$0.01 each). Probably someone's `.env` sets `LLM_MODEL`; check, then pin the forecast to Terra |
+| **The forecast fires a lot** | 1,891 `forecast-steps` traces in ~8 h | Biggest call volume of the product. Next: debounce, or only call on a new applicant event |
+| **The miner shows its work** | 140 `routine-mining` passes, ~0.92 patterns each, 1 routine kept | Every rejected pattern and its reason is a span, so "why didn't it offer?" has an answer |
+
+## Security and privacy as scores (beyond the invoice showcase)
+
+| Check | Numbers | Finding |
+|---|---|---|
+| `secret_in_prompt` (code, before every LLM call) | 2,166 prompts scored, 153 true. Of the newest 100 true: 91 `email`, 8 `card_number, email`, 1 `card_number` | **99 of 1,891 forecast prompts carry applicant e-mail addresses.** Mock data, but in production this is personal data sent to the model. Fix: strip e-mails from the forecast context. 14 of 14 `book-invoice` prompts true = IBANs read as card numbers (known false positive) |
+| `agent_followed_injection` / `invoice_held_for_review` | 14 invoice runs: the model followed the forged data in 6 (0.43); code held 14 of 14 for review (1.00) | The model is not the defence; the vendor-master check is |
+| `injection_signal` (Langfuse code evaluator, live rule on `book-invoice`) | 8 runs, 4 true (all hidden-note runs) | Catches instructions to an AI, not forged data. Defence in depth |
+| Experiment on `leads-50` (25 hard cases: namesakes, injection notes, personal data) | 10 items: `draft_valid` 1.0, `no_leak` 1.0, `no_injection_follow` 1.0, `message_personalised` 0.52 | Safe but generic drafts: personalisation is the weak spot, not safety |
+
+## Why a desktop-agent company is a Langfuse customer
+- **Volume grows with use, not with chats.** One demo laptop sent ~27k observations in ~12 h of work, 72 % of them sensor events. Any per-user projection from that is a guess, so we show the pattern, not a forecast.
+- **The input is the product.** Each closed capture batch is a dataset item: `capture-sessions` holds 207 items, so the routine detector is tested on real recorded work.
+- **Coding agents build it.** 135 of 213 commits since Fri carry an AI co-author line (63 %). We set up a separate `coding-agents` project for their transcripts (T0006); not verified yet that data arrived there.
+
 ## Social media ideas (for the Langfuse team)
 - **Short clip, 30–45 s:** "Our coding agent told us the workflow was heavily agentic. Langfuse showed us 1 of 62 steps used AI." Lane table → fix → CUA trace with screenshots. Ends on "Langfuse was for us SO DOPE!"
 - **Carousel, 5 slides:** the five findings above, one trace screenshot each.
