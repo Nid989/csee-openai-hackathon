@@ -1,6 +1,8 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
 import type { BrainMsg, Draft, Flag, Mood, Option, Phase, Routine, Target } from '../../shared/protocol';
 
+type Question = { id: string; rowId: string; prompt: string; options: Option[] };
+
 export interface View {
   phase: Phase;
   suggestion?: { id: string; traceId?: string | null; message: string; eligible: number };
@@ -8,7 +10,9 @@ export interface View {
   run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string };
   /** Names whose Send step ran, for the stage's mock sheet. */
   sent?: string[];
-  question?: { id: string; rowId: string; prompt: string; options: Option[] };
+  question?: Question;
+  /** Parked questions waiting behind the one on the card, oldest first. */
+  queue?: Question[];
   rule?: { id: string; text: string };
   /** Routines from the after-review, first one is on the card. */
   review?: Routine[];
@@ -30,22 +34,32 @@ export function reduce(view: View, msg: BrainMsg): View {
     case 'run:progress': {
       const name = msg.label.split(' · ')[1];
       const sent = view.sent ?? [];
+      // Progress for a parked row means it was resolved (e.g. by a rule): its question is stale.
+      const fresh = msg.rowId ? dropQuestions(view, (q) => q.rowId === msg.rowId) : view;
       return {
+        ...fresh,
         // A frame already in flight must not un-pause the pet; resume is set locally when the user presses ▶.
-        ...view, phase: view.phase === 'paused' ? 'paused' : 'working',
+        phase: view.phase === 'paused' ? 'paused' : 'working',
         run: { id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note },
         sent: msg.label.startsWith('Send') && name && !sent.includes(name) ? [...sent, name] : sent,
       };
     }
-    case 'run:question':
-      return { ...view, question: { id: msg.questionId, rowId: msg.rowId, prompt: msg.prompt, options: msg.options } };
+    case 'run:question': {
+      const q = { id: msg.questionId, rowId: msg.rowId, prompt: msg.prompt, options: msg.options };
+      if (!view.question || view.question.id === q.id) return { ...view, question: q };
+      return { ...view, queue: [...(view.queue ?? []).filter((x) => x.id !== q.id), q] };
+    }
+    case 'run:question-cleared':
+      return dropQuestions(view, (q) => q.id === msg.questionId);
+    case 'run:held':
+      return { ...view, held: (view.held ?? 0) + msg.rows.length };
     case 'skill:rule-proposed':
       return { ...view, rule: { id: msg.ruleId, text: msg.text } };
     case 'run:paused':
       if (msg.reason === 'guard') return { ...view, held: (view.held ?? 0) + (msg.guard?.length ?? 1) };
       return { ...view, phase: 'paused' };
     case 'run:done':
-      return { ...view, phase: 'done', question: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave, removed: msg.removed, refused: msg.saveRefused } };
+      return { ...view, phase: 'done', question: undefined, queue: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave, removed: msg.removed, refused: msg.saveRefused } };
     case 'pet:muted':
       return { phase: 'muted' };
     case 'review:list':
@@ -64,9 +78,15 @@ export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resum
   if (what === 'review') { const rest = view.review?.slice(1); return { ...view, review: rest?.length ? rest : undefined }; }
   if (what === 'approve') return view.phase === 'preflight' ? { ...view, phase: 'working', preflight: undefined } : view;
   if (what === 'resume') return view.phase === 'paused' ? { ...view, phase: 'working' } : view;
-  if (what === 'question') return { ...view, question: undefined };
+  if (what === 'question') return dropQuestions(view, (q) => q.id === view.question?.id);
   if (what === 'rule') return { ...view, rule: undefined };
   return view.result ? { ...view, phase: 'watching', result: { ...view.result, canSave: false } } : view;
+}
+
+/** Removes matching questions; the next queued one moves onto the card. */
+function dropQuestions(view: View, gone: (q: Question) => boolean): View {
+  const left = [view.question, ...(view.queue ?? [])].filter((q): q is Question => !!q && !gone(q));
+  return { ...view, question: left[0], queue: left.length > 1 ? left.slice(1) : undefined };
 }
 
 export function moodOf(view: View): Mood {

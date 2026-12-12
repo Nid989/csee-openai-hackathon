@@ -18,7 +18,7 @@ export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
   | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'> }
   | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
-  | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string }
+  | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; rowId?: string }
   | { type: 'run:question'; runId: string; questionId: string; rowId: string; prompt: string; options: Option[] }
   // reason 'guard' (T0014): rows held back before sending; the run itself keeps going.
   | { type: 'run:paused'; runId: string; reason: 'esc' | 'stop' | 'takeover' | 'scope' | 'guard'; guard?: Array<{ rowId: string; reason: string }> }
@@ -26,6 +26,10 @@ export type BrainMsg =
   | { type: 'skill:rule-proposed'; runId: string; ruleId: string; text: string }
   | { type: 'pet:muted'; untilMs: number }
   | { type: 'review:list'; routines: Routine[] }
+  // A parked question was resolved without the user (rule, hand back, run end).
+  | { type: 'run:question-cleared'; runId: string; questionId: string; rowId?: string }
+  // Rows the guard held back before sending (T0014); the run keeps going.
+  | { type: 'run:held'; runId: string; rows: Array<{ rowId: string; reason: string }> }
   | { type: 'review:saved'; routineId: string; saved: boolean; decision: string; skillId?: string; removed?: string[]; refused?: boolean; reason?: string };
 
 export type PetMsg =
@@ -40,4 +44,5 @@ export type PetMsg =
   | { type: 'skill:rule-decision'; runId: string; ruleId: string; decision: 'save' | 'once' }
   | { type: 'skills:decision'; runId: string; decision: 'save' | 'once' }
   | { type: 'review:list' }
+  | { type: 'demo:restart' } // brain mode: clear mutes and cooldowns for a fresh take
   | { type: 'review:decision'; routineId: string; decision: 'save' | 'edit' | 'dismiss' };

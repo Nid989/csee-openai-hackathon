@@ -29,8 +29,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const card =
     phase === 'offer' && suggestion ? 'offer'
     : phase === 'preflight' && preflight ? 'preflight'
+    : rule ? 'rule' // short-lived and answers the question that caused it, so it goes first
     : question && laterId !== question.id ? 'question'
-    : rule ? 'rule'
     : phase === 'done' && result?.canSave ? 'save'
     : routine && !acting ? 'review'
     : null;
@@ -102,7 +102,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           {card === 'preflight' && preflight && (
             <Card>
               <Line
-                title={`${preflight.drafts.length - preflight.flagged.length} messages ready`}
+                title={`${preflight.drafts.length - new Set(preflight.flagged.map((f) => f.rowId)).size} messages ready`}
                 sub={preflight.flagged.length ? <><span className="warn">!</span>{preflight.flagged.map((f) => f.issue).join(', ')}, skipped</> : undefined} />
               <Actions
                 no={{ label: 'Cancel', onClick: () => send({ type: 'run:cancel', runId: preflight.runId }) }}

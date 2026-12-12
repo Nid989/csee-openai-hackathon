@@ -1,5 +1,5 @@
-// Talks to the brain at ws://127.0.0.1:8787/pet. If no brain answers, plays the scripted demo locally
-// with the same engine the fake brain uses, so the app always has something to show.
+// Talks to the brain at ws://127.0.0.1:8787/pet and reconnects until it answers. Stage mode and ?brain=off
+// play the scripted demo locally with the same engine the fake brain uses.
 import type { BrainMsg, PetMsg } from '../../shared/protocol';
 import { createEngine } from '../../shared/engine.js';
 
@@ -30,16 +30,17 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
     engine!.start();
   };
 
-  if (tryBrain) {
+  // Overlay with a brain: never fall back to the scripted demo (the jury would see fake sends).
+  // Reconnect every second instead, and start watching as soon as the brain answers.
+  const open = () => {
+    if (closed) return;
     ws = new WebSocket(URL);
-    const fallback = setTimeout(() => { ws?.close(); startDemo(); }, 900);
-    ws.onopen = () => { clearTimeout(fallback); onSource('brain'); };
+    ws.onopen = () => { onSource('brain'); ws!.send(JSON.stringify({ type: 'watch:toggle', watching: true })); };
     ws.onmessage = (e) => { try { onMsg(normalize(JSON.parse(String(e.data)))); } catch { /* ignore malformed frames */ } };
-    ws.onerror = () => { clearTimeout(fallback); startDemo(); };
-    ws.onclose = () => { if (!closed && !engine) startDemo(); };
-  } else {
-    startDemo();
-  }
+    ws.onclose = () => { if (!closed) setTimeout(open, 1000); };
+  };
+  if (tryBrain) open();
+  else startDemo();
 
   return {
     send(msg) {
@@ -47,7 +48,7 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
       else if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
     },
     restart() {
-      if (!engine) return;
+      if (!engine) { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'demo:restart' })); return; }
       engine.stop();
       engine.start();
     },
