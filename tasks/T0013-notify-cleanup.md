@@ -20,3 +20,4 @@ Webhook only, no bot account. The webhook cannot read the channel, so `notify.py
 ## Log
 - 22:30 created
 - 22:45 done: one message per task, no 🔥, stale lines edited out, empty messages deleted. 7 offline tests. Docs in README, BRIEFING, AGENTS updated.
+- 00:30 every bot message starts with @everyone (allowed_mentions everyone), so the whole team gets pinged. Edits do not ping again.

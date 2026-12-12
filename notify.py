@@ -15,6 +15,8 @@ critical) leaves its message, and an empty message is deleted. A new owner (a cl
 gets the task's open lines posted again under their handle; the old messages go.
 The webhook cannot read the channel, so the ids of posted messages live in STATE, which the
 workflow restores and saves through the Actions cache. A lost state only leaves old messages.
+Every message starts with @everyone, so the whole team gets a ping. Edits never ping again.
+The header names the GitHub user whose push triggered the message (GITHUB_ACTOR, set by Actions).
 Target: repo secret DISCORD_WEBHOOK_URL. Not set: the messages are only printed to the Actions log.
 """
 
@@ -34,6 +36,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 STATE = Path(os.getenv("NOTIFY_STATE", ".notify-state.json"))
 CRITICAL = "🚨 "  # marks the alarm, and the needs and blocks of a critical task
 HANDLE = re.compile(r"@[\w-]+")
+PING = "@everyone "
 
 
 def git(*args: str) -> str:
@@ -75,9 +78,10 @@ def still_true(new: str) -> set[str]:
     return {key(line) for line in task_changes(None, new)}
 
 
-def header(meta: dict) -> str:
+def header(meta: dict, actor: str = "") -> str:
     task = f"{meta.get('id', '?')} · {meta.get('title', '')}"
-    return f"**{task}** · {meta.get('owner', '')} · run git pull"
+    by = f" · pushed by {actor}" if actor else ""
+    return f"**{task}** · {meta.get('owner', '')}{by} · run git pull"
 
 
 def highlight(text: str) -> str:
@@ -86,7 +90,7 @@ def highlight(text: str) -> str:
 
 
 def render(head: str, lines: list[str]) -> str:
-    text = highlight(head) + "\n" + "\n".join(f"- {highlight(line)}" for line in lines)
+    text = PING + highlight(head) + "\n" + "\n".join(f"- {highlight(line)}" for line in lines)
     return text[:1900]
 
 
@@ -171,14 +175,15 @@ def main() -> None:
             if url:
                 cleanup(state, meta, still_true(new), url)
             if lines := task_changes(old, new):
-                posts.append((header(meta), lines, meta))
+                posts.append((header(meta, os.getenv("GITHUB_ACTOR", "")), lines, meta))
         if not posts:
             print("Nothing to act on, nothing to post.")
         for head, lines, meta in posts:
             print(render(head, lines))
             if not url:
                 continue
-            answer = discord("POST", f"{url}?wait=true", {"content": render(head, lines)})
+            payload = {"content": render(head, lines), "allowed_mentions": {"parse": ["everyone"]}}
+            answer = discord("POST", f"{url}?wait=true", payload)
             if meta:
                 message = {"id": answer["id"], "task": meta.get("id"), "owner": meta.get("owner")}
                 state.append(message | {"header": head, "lines": lines})

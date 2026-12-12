@@ -57,7 +57,8 @@ def test_message_is_one_work_package_with_bold_handles():
     meta, _ = notify.parse_task(task("doing", ""))
     text = notify.render(notify.header(meta), ["needs: T0002 @ben: API shape"])
     assert text == (
-        "**T0007 · Upload flow** · **@ana** · run git pull\n- needs: T0002 **@ben**: API shape"
+        "@everyone **T0007 · Upload flow** · **@ana** · run git pull\n"
+        "- needs: T0002 **@ben**: API shape"
     )
     assert "🔥" not in text
 
@@ -88,7 +89,10 @@ def test_push_prints_changes_without_webhook(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
     run_push(tmp_path, monkeypatch, [task("next", ""), task("doing", "- [ ] T0002 @ben: API")])
     out = capsys.readouterr().out
-    assert "**T0007 · Upload flow** · **@ana** · run git pull\n- needs: T0002 **@ben**: API" in out
+    assert (
+        "@everyone **T0007 · Upload flow** · **@ana** · run git pull\n- needs: T0002 **@ben**: API"
+        in out
+    )
     assert "doing" not in out
 
 
@@ -112,7 +116,7 @@ def test_ticked_need_leaves_its_message_and_empty_message_goes(tmp_path, monkeyp
             task("doing", "- [x] T0002 @ben: API\n- [x] T0003 @cy: login"),
         ],
     )
-    head = "**T0007 · Upload flow** · **@ana** · run git pull\n"
+    head = "@everyone **T0007 · Upload flow** · **@ana** · run git pull\n"
     assert calls == [
         (
             "POST",
