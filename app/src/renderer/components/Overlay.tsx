@@ -58,11 +58,14 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
 
   // T0020: hovering the notch grows the island into the settings panel. Cards always win, and it
   // stays shut while the pet acts. Hover comes from main's cursor poll (index 0 = the island).
+  const [dragging, setDragging] = useState(false);
+  const [pulling, setPulling] = useState(false); // T0020: the peek is held
   const [hoverAt, setHoverAt] = useState(-1);
   useEffect(() => host.onHover(setHoverAt), []);
   const [pointerIn, setPointerIn] = useState(false); // stage mode has no cursor poll
   const [panelOpen, setPanelOpen] = useState(false);
-  const panelOK = !!settings && !card && !acting;
+  // Never while the pet or the peek is held: then the whole screen is rect 0, which is not the island.
+  const panelOK = !!settings && !card && !acting && !dragging && !pulling;
   const overIsland = hoverAt === 0 || pointerIn;
   useEffect(() => {
     if (!panelOK) return setPanelOpen(false);
@@ -96,9 +99,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
   const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
-  const [dragging, setDragging] = useState(false);
   const [landing, setLanding] = useState(false); // T0020: pulled out of the notch, no slide
-  const [pulling, setPulling] = useState(false); // T0020: the peek is held
   const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
   // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
   const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
@@ -117,7 +118,9 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   // Clickable: the island and the cat. The marble never blocks the desktop.
   // The step list: closed with its ✕ for this run; a click on the pet opens it again.
   const [stepsClosed, setStepsClosed] = useState<string | null>(null);
-  const showSteps = acting && !!run && stepsClosed !== run.id;
+  // T0020: one dark panel at a time: while the island shows a card (a question, a rule), the step
+  // list steps back; it returns once the card is answered.
+  const showSteps = acting && !!run && stepsClosed !== run.id && !card;
   const [stepsRect, setStepsRect] = useState<number[] | null>(null);
   // Hover over the pet or the step list shows the list's ✕ (index into the rects below).
   // T0020: while the cat hides, index 1 is the peek; the island (index 0) is always there.
@@ -167,13 +170,14 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     savePos(near ? null : pos);
   };
 
-  const small = Math.min(28, menuBar - 6);
+  // T0020: ear buttons keep at least 6 px above and below inside the menu bar.
+  const small = Math.min(26, menuBar - 12);
 
   return (
     <div className="overlay" style={{ width, height }}>
       {acting && <div className="edge-glow" aria-hidden="true" />}
 
-      <div className="island-wrap" style={{ left, width: islandW, height: islandH }}
+      <div className={`island-wrap ${wide ? 'island-wide' : ''}`} style={{ left, width: islandW, height: islandH }}
         onPointerEnter={() => { host.setHit(true); setPointerIn(true); }} onPointerLeave={() => { host.setHit(false); setPointerIn(false); }}>
         <div className="island" style={{ borderRadius: wide ? '0 0 30px 30px' : '0 0 10px 10px' }}>
           {learning && (

@@ -14,7 +14,7 @@ When the cat is hidden, a small part of it peeks out of the notch; pulling it ou
 Plan: tray menu was the only settings UI (`main.ts` buildTray); the hidden cat (T0014/T0016) left no visible way back except tray or Cmd+Shift+.
 
 ## Needs from others
-- [ ] T0009 @NoFunCode: OK for the T0020 call points in app/ (main.ts tray from registry, preload/host `settingChanged`/`quit`, Overlay renders Peek + NotchPanel and adds their hit rects, previews)
+- [ ] T0009 @NoFunCode: OK for the T0020 call points in app/ (also: step list hides while a card is up; wide-island ear buttons 18 px in, max 26 px) (main.ts tray from registry, preload/host `settingChanged`/`quit`, Overlay renders Peek + NotchPanel and adds their hit rects, previews)
 
 ## For others
 - **Adding a setting:** add one entry to `SETTINGS` in `app/src/shared/settings.ts` (kind `toggle` | `choice` | `action`), then handle its id in `main.ts` `buildTray` (tray clicks) and in `App.tsx` `settings` (panel clicks). Tray menu and notch panel both render from the list; `app/tests/settings.test.mjs` checks the tray order.
@@ -32,3 +32,4 @@ Plan: tray menu was the only settings UI (`main.ts` buildTray); the hidden cat (
 - pet can no longer sit on the notch/panel: dropped on it it docks left or right; a nearby free pet steps aside while the island is open
 - peek shows only a hint (Felix one ear, Pip top of its dome, Clippy top of its loop), rises on hover; hit area 8 px wider than the slice
 - pulling the peek: whole pet follows the pointer in any direction (was: clipped slice, left side only leftwards), overlay catches the whole screen while it is held so the drag does not die outside the tiny peek
+- ear leans out of the island's side edge (pet hidden behind the island, tilted), panel no longer opens while the pet or peek is held, step list hides while a card is up (one dark panel at a time), ear buttons aligned at 18 px with card content and 6 px clear of the menu-bar edges
