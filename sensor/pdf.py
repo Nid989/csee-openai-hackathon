@@ -74,7 +74,7 @@ _IBAN_RX = re.compile(r"\bIBAN\b\s*:?\s*([A-Z]{2}\d{2}(?: ?[A-Z0-9]{1,4}){2,8})"
 # or the DIN 5008 sender line "Kaffeerösterei Hansen KG · Hafenstraße 3 · 24103 Kiel".
 _LEGAL_FORM = re.compile(
     r"\b(?:GmbH|KG|AG|UG|OHG|e\.\s?K\.|SARL|SAS|LLC|Inc\.?|Ltd\.?|Limited|plc|B\.V\.)(?=\W|$)")
-BUYER = os.getenv("PET_BUYER", "Katzbach Consulting GmbH")  # who the invoices are addressed to
+BUYER = os.getenv("PET_BUYER", "ACME")  # who the invoices are addressed to
 
 
 def is_pdf_source(name: str | None) -> bool:

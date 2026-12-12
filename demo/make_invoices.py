@@ -27,8 +27,8 @@ from html import escape
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent / "invoices"
-BUYER = "Katzbach Consulting GmbH"  # who the invoices are addressed to (us, the pet's user)
-BUYER_ADDR = ["Katzbach Consulting GmbH", "Lindenallee 12", "50668 Köln", "Germany"]
+BUYER = "ACME"  # who the invoices are addressed to (us, the pet's user)
+BUYER_ADDR = ["ACME", "Lindenallee 12", "50668 Köln", "Germany"]
 
 
 @dataclass(frozen=True)
@@ -188,7 +188,7 @@ tr.total td:nth-child(2) {{ border-top: 2px solid #eee; font-weight: bold; }}
 </tr></table></td></tr>
 <tr><td colspan=2><table><tr>
   <td>{'<br>'.join(escape(a) for a in inv.vendor_addr)}</td>
-  <td>{escape(BUYER)}<br>Accounts Payable<br>ap@katzbach.example</td>
+  <td>{escape(BUYER)}<br>Accounts Payable<br>ap@acme.example</td>
 </tr></table></td></tr>
 <tr class=heading><td>Payment Method</td><td>Terms</td></tr>
 <tr><td>Bank transfer (ACH)</td><td>Net 30</td></tr>

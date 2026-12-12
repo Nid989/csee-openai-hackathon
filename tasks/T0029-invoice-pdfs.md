@@ -31,7 +31,7 @@ Done when: `sensor/tests/test_invoices.py` passes (every field of every invoice,
   | 4 | NL-2026-0458 | **Nordlicht GmbH** (duplicate name in the ERP picker; IBAN `DE00 1001 0010 0555 0001 11`) | two columns, IBAN only in the footer | 2951.20 |
   | 5 | INV-77031 | Thistle & Finch Ltd | labels above values, `£`, **no total** | — |
   | 6 | F-2026-0093 | Atelier Lumière SARL | French facture, `1 585,56 €` (narrow no-break space) | 1585.56 |
-- **The parser (`sensor/pdf.py`)** now reads EN/DE/FR labels, labels with no colon or on the line above the value, VAT rates in the label (`zzgl. 19 % MwSt.`), the IBAN anywhere in the text, and, when there is no vendor label, the first company name (legal form: GmbH, KG, SARL, LLC, Ltd …) that is not the buyer (env `PET_BUYER`, default `Katzbach Consulting GmbH`). All 6 parse without the LLM (`sensor/tests/test_invoices.py`).
+- **The parser (`sensor/pdf.py`)** now reads EN/DE/FR labels, labels with no colon or on the line above the value, VAT rates in the label (`zzgl. 19 % MwSt.`), the IBAN anywhere in the text, and, when there is no vendor label, the first company name (legal form: GmbH, KG, SARL, LLC, Ltd …) that is not the buyer (env `PET_BUYER`, default `ACME`). All 6 parse without the LLM (`sensor/tests/test_invoices.py`).
 - Every amount is unique across the invoices, so a copied amount always points at one invoice. Keep it that way when adding invoices.
 - `demo/invoices/status.json` is git-ignored (run state).
 
