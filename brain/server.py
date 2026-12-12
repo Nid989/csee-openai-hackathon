@@ -4,7 +4,7 @@ the detector tick, the LLM steps and the executor run, in one asyncio process.
     uv run python -m brain
 
 Env: PET_TOKEN (require ?token=), PET_PORT (8787), PET_FEEDBACK_PORT (8788, POST /feedback),
-PET_WORKBOOK (leads.xlsx), PET_SHEET, PET_ORIGINS (comma separated, default :8790 and :8793),
+PET_WORKBOOK (leads.xlsx), PET_SHEET, PET_ORIGINS (comma separated, default :8790 :8791 :8793),
 PET_REPLAY (fixture .jsonl instead of the live sensor), PET_FAKE_EXECUTOR=1 (simulated run),
 BRAIN_LLM=off (template fallbacks even with an API key), PET_WS_ORIGINS (extra allowed WebSocket
 Origin headers; the pet's file:// page and Origin-less clients always pass, a web page does not),
@@ -265,7 +265,8 @@ def front_workbook() -> str | None:
 
 
 def scope_from_env() -> Scope:
-    origins = os.getenv("PET_ORIGINS", "http://127.0.0.1:8790,http://127.0.0.1:8793")
+    origins = os.getenv(  # T0023: :8791 is the CRM (demo/crm.py)
+        "PET_ORIGINS", "http://127.0.0.1:8790,http://127.0.0.1:8791,http://127.0.0.1:8793")
     return Scope(
         workbook=os.getenv("PET_WORKBOOK", "leads.xlsx"),
         sheet=os.getenv("PET_SHEET") or None,

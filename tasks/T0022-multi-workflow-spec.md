@@ -19,7 +19,7 @@ Done when: `docs/multi-workflow.md` is agreed, each of T0023–T0028 has an owne
 ## Needs from others
 - [ ] T0017 @Duysburg: add the scenes for Leads → CRM and Invoice → ERP to `docs/demo-video-storyline.md` (sequential: A, B, C, then recall picks B over A).
 - [ ] T0016 @nikibecky: `SPEC.md` §1 says "Out: other apps". Point to `docs/multi-workflow.md` for the multi-workflow scope.
-- [ ] @team: pick owners for T0023–T0028 (suggested leads in each file). CRM (T0023) and ERP (T0028) go to two different people.
+- [ ] @team: owner for T0026 (form-fill runs, ready to start). T0023 = @NoFunCode (his CRM), T0028 = @nidhir.
 
 ## For others
 - Read `docs/multi-workflow.md` §3 before touching tokens, eligibility, preflight or verification.
@@ -29,3 +29,4 @@ Done when: `docs/multi-workflow.md` is agreed, each of T0023–T0028 has an owne
 ## Log
 - 15:00 created: spec `docs/multi-workflow.md`, tasks T0023–T0027 split off
 - 15:20 mock CRM and ERP split into T0023 (CRM) and T0028 (ERP + invoice PDFs): two different owners
+- 2026-12-12 spec aligned to Erik's Ship IT CRM (`use cases/crm/fake-crm/`, served on :8791 by `demo/crm.py`); T0023 → @NoFunCode, T0028 → @nidhir, T0026 made ready.

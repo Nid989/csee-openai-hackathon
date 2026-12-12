@@ -4,12 +4,14 @@ Run from the repo root:
 uv run python tests/fixtures/make_multi.py
 
 outreach            A: leads.xlsx Name -> network search -> Message -> Send -> Status = Sent (x2)
-crm                 B: leads.xlsx Name, Company, Email -> CRM form -> Save -> CRM = Added (x2)
+crm                 B: Name, Role, Email -> CRM "Kontakt erstellen" -> Erstellen -> CRM = Added (x2)
 invoices            C: invoice PDF in Preview -> InvoiceNo, Vendor, Total -> ERP form -> Book (x2)
 outreach-then-crm   A x2 then B x2 on the same sheet (M2)
 
-Hand-built with the testids and ports from the spec (CRM :8791, ERP :8792), like
-tests/fixtures/make_two_posts.py. Fictional people and vendors.
+Hand-built like tests/fixtures/make_two_posts.py, with the leads of demo/leads.xlsx (demo/data.py).
+CRM: Erik's Ship IT CRM served by demo/crm.py on :8791 (testids from use cases/crm/fake-crm/: the
+contact form is `form-contact` with `field-first`, `field-title`, `field-email`, `field-stage`,
+saved with `btn-save`). ERP: the spec's testids on :8792 (T0028, not built yet).
 """
 
 import json
@@ -17,6 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, ".")
+from demo.data import HEADERS, LEADS, NO_EMAIL, email
 
 OUT = Path("tests/fixtures/multi")
 SHEET = "excel:leads.xlsx!Leads"
@@ -26,24 +29,10 @@ PREVIEW = {"bundleId": "com.apple.Preview", "name": "Preview", "appClass": "spre
 CHROME = {"bundleId": "com.google.Chrome", "name": "Google Chrome", "appClass": "browser"}
 NETWORK, CRM, ERP = "http://127.0.0.1:8790", "http://127.0.0.1:8791", "http://127.0.0.1:8792"
 
-LEADS = [
-    ("L01", "Anna Roth", "Kessel GmbH"),
-    ("L02", "David Brandt", "Solano"),
-    ("L03", "Mia Schulz", "Northwind"),
-    ("L04", "Jan Weber", "Kontor AG"),
-    ("L05", "Tom Becker", "Brightlane"),
-    ("L06", "Lena Fischer", "Halden"),
-    ("L07", "Paul Wagner", "Orbit Labs"),
-    ("L08", "Sara Klein", "Fjord"),
-]
 INVOICES = [  # (InvoiceNo, Vendor, Total, vendor option id), as in demo/invoices
     ("INV-2026-001", "Hafenblick Druck GmbH", "EUR 1,038.28", "v-hafenblick"),
     ("RE-24817", "Kaffeerösterei Hansen KG", "999,60 €", "v-hansen"),
 ]
-
-
-def email(name: str) -> str:
-    return name.lower().replace(" ", ".") + "@example.com"
 
 
 class Rec:
@@ -103,7 +92,7 @@ class Rec:
 
     # -- the three workflows --
     def outreach(self, i: int) -> None:
-        lid, name, company = LEADS[i]
+        lid, name, company, _role = LEADS[i]
         row = i + 2
         clip = self.sheet_copy(lid, row, "Name", name)
         self.ev("focus", CHROME, url=f"{NETWORK}/")
@@ -121,19 +110,19 @@ class Rec:
         self.sheet_write(lid, row, "Status", "Sent")
 
     def crm(self, i: int) -> None:
-        lid, name, company = LEADS[i]
-        row, url = i + 2, f"{CRM}/contacts/new"
+        lid, name, company, role = LEADS[i]
+        row, url = i + 2, f"{CRM}/#kontakte"
+        self.ev("focus", CHROME, url=url)
+        self.click(url, "button", "Kontakt erstellen", "btn-new-contact")
         for field, value, label, testid in (
-            ("Name", name, "Name", "crm-name"),
-            ("Company", company, "Company", "crm-company"),
-            ("Email", email(name), "Email", "crm-email"),
+            ("Name", name, "Vorname", "field-first"),
+            ("Role", role, "Jobbezeichnung", "field-title"),
+            ("Email", email(name, company), "E-Mail", "field-email"),
         ):
             clip = self.sheet_copy(lid, row, field, value)
-            if field == "Name":
-                self.ev("focus", CHROME, url=url)
             self.paste(url, clip, label, testid)
-        self.click(url, "combobox", "Stage", "crm-stage")
-        self.submit(url, "Save contact", "crm-save", "contact in /api/contacts")
+        self.click(url, "combobox", "Lebenszyklusphase", "field-stage")
+        self.submit(url, "Erstellen", "btn-save", "contact in localStorage sprocket-crm-v1")
         self.sheet_write(lid, row, "CRM", "Added")
 
     def invoice(self, i: int) -> None:
@@ -152,14 +141,13 @@ class Rec:
 
 def leads_snapshot(sent: set[str], added: set[str]) -> dict:
     records = []
-    for i, (lid, name, company) in enumerate(LEADS):
+    for i, (lid, name, company, role) in enumerate(LEADS):
         status = "Sent" if lid in sent else ""
         records.append({"id": lid, "row": i + 2, "status": status or None, "fields": {
-            "LeadID": lid, "Name": name, "Company": company, "Email": email(name),
-            "Status": status, "CRM": "Added" if lid in added else ""}})
-    return {"sourceId": SHEET, "revision": "rev-multi",
-            "columns": ["LeadID", "Name", "Company", "Email", "Status", "CRM"],
-            "records": records}
+            "LeadID": lid, "Name": name, "Company": company, "Role": role, "Status": status,
+            "Notes": "", "Email": "" if lid in NO_EMAIL else email(name, company),
+            "CRM": "Added" if lid in added else ""}})
+    return {"sourceId": SHEET, "revision": "rev-multi", "columns": HEADERS, "records": records}
 
 
 def invoices_snapshot() -> dict:
@@ -176,16 +164,16 @@ def write(name: str, rec: Rec, snap: dict) -> None:
 
 
 if __name__ == "__main__":
-    everyone = {lid for lid, _, _ in LEADS[:4]}  # outreach already reached L01-L04 (M3)
+    everyone = {lead[0] for lead in LEADS[:4]}  # outreach already reached L01-L04 (M3)
     r = Rec("a")
     r.outreach(0)
     r.outreach(1)
-    write("outreach", r, leads_snapshot({"L01", "L02"}, set()))
+    write("outreach", r, leads_snapshot({"L001", "L002"}, set()))
 
     r = Rec("b")
     r.crm(0)
     r.crm(1)
-    write("crm", r, leads_snapshot(everyone, {"L01", "L02"}))
+    write("crm", r, leads_snapshot(everyone, {"L001", "L002"}))
 
     r = Rec("c")
     r.invoice(0)
@@ -197,5 +185,5 @@ if __name__ == "__main__":
     r.outreach(1)
     r.crm(2)
     r.crm(3)
-    write("outreach-then-crm", r, leads_snapshot({"L01", "L02"}, {"L03", "L04"}))
+    write("outreach-then-crm", r, leads_snapshot({"L001", "L002"}, {"L003", "L004"}))
     print(f"wrote {OUT}/")

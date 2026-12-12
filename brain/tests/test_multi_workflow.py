@@ -77,8 +77,8 @@ def test_site_of_names_the_mock_apps_and_falls_back_to_host_port():
 def test_browser_tokens_carry_the_site_and_old_tokens_still_load():
     obs, _ = load("crm")
     toks = sessionize(obs)[0].tokens
-    assert "browser@crm|click|button:crm-save" not in toks  # the submit's click is the submit
-    assert "browser@crm|submit|button:crm-save" in toks
+    assert "browser@crm|click|button:btn-save" not in toks  # the submit's click is the submit
+    assert "browser@crm|submit|button:btn-save" in toks
     assert "browser@crm|outcome|outcome:verified" in toks
     assert all(token_app(t) in ("browser", "spreadsheet") for t in toks)
     # a browser event without a url keeps the site of the page before it
@@ -94,7 +94,7 @@ def test_browser_tokens_carry_the_site_and_old_tokens_still_load():
 
 @pytest.mark.parametrize("name, key, title, status", [
     ("outreach", "sheet|network|submit|button:send-button", "Leads → network", ("Status", "Sent")),
-    ("crm", "sheet|crm|submit|button:crm-save", "Leads → CRM", ("CRM", "Added")),
+    ("crm", "sheet|crm|submit|button:btn-save", "Leads → CRM", ("CRM", "Added")),
     ("invoices", "pdf|erp|submit|button:erp-book", "Invoices → ERP", (None, None)),
 ])
 def test_m1_each_workflow_is_one_named_routine(name, key, title, status, llm_calls):
@@ -120,16 +120,16 @@ def test_m2_outreach_then_crm_stay_apart_and_the_latest_is_offered(llm_calls):
     assert len({c.workflow_key for c in found}) == 2
     d = watch(obs, snap).tick(obs[-1].ts + 2_500)
     assert d.action == "offer" and d.candidate.workflow_name == "Leads → CRM"
-    assert d.key == "sheet|crm|submit|button:crm-save"
+    assert d.key == "sheet|crm|submit|button:btn-save"
 
 
 def test_mute_and_never_go_by_the_workflow_key():
     obs, snap = load("outreach-then-crm")
-    w = watch(obs, snap, suppressed=lambda k: k == "sheet|crm|submit|button:crm-save")
+    w = watch(obs, snap, suppressed=lambda k: k == "sheet|crm|submit|button:btn-save")
     assert w.tick(obs[-1].ts + 2_500).reason == "never"
     w2 = watch(obs, snap)
     now = obs[-1].ts + 2_500
-    w2.mute("sheet|crm|submit|button:crm-save", now)
+    w2.mute("sheet|crm|submit|button:btn-save", now)
     assert w2.tick(now + 1).reason == "muted"
 
 
@@ -139,13 +139,13 @@ def test_mute_and_never_go_by_the_workflow_key():
 def test_m3_a_lead_sent_by_outreach_is_still_eligible_for_crm():
     obs, snap = load("crm")
     by_id = {r.id: r for r in snap.records}
-    assert by_id["L03"].fields["Status"] == "Sent" and by_id["L03"].fields["CRM"] == ""
+    assert by_id["L003"].fields["Status"] == "Sent" and by_id["L003"].fields["CRM"] == ""
     _s, (crm,) = routines(obs, snap)
-    assert crm.remaining_entities == ["L03", "L04", "L05", "L06", "L07", "L08"]
+    assert crm.remaining_entities == [f"L{i:03d}" for i in range(3, 11)]
     # the outreach routine on the same snapshot still skips the Sent leads
     obs_a, _ = load("outreach")
     _s, (outreach,) = routines(obs_a, snap)
-    assert outreach.remaining_entities == ["L05", "L06", "L07", "L08"]
+    assert outreach.remaining_entities == [f"L{i:03d}" for i in range(5, 11)]
 
 
 # ---- M4: recall picks the right saved routine from its first steps -----------------------------
@@ -182,12 +182,9 @@ def test_m4_recall_picks_the_saved_workflow_without_a_tiebreak(tmp_path, name, w
     _o, snap = load("crm")  # has every column both routines need
     w = Watcher(skills=store.load_all, suppressed=store.is_suppressed, tiebreak=_no_tiebreak)
     w.snapshot = snap
-    live = _first_steps(name, 2)  # sheet click + copy: both saved routines start like this
-    for o in live:
-        w.ingest(o)
-    assert w.tick(live[-1].ts + 500).action == "quiet"
-    live = _first_steps(name, 3)  # the first step on the destination site decides
-    w.reset()
+    # outreach starts with the sheet copy, Leads → CRM with "Kontakt erstellen" in the CRM:
+    # the first two live steps already tell them apart
+    live = _first_steps(name, 2)
     for o in live:
         w.ingest(o)
     d = w.tick(live[-1].ts + 500)
@@ -206,6 +203,28 @@ def test_saved_routines_carry_the_workflow_for_the_routines_tab(tmp_path):
     store = SkillStore(tmp_path)
     _save(store, "crm")
     (r,) = saved_routines(store)
-    assert r["workflowKey"] == "sheet|crm|submit|button:crm-save"
+    assert r["workflowKey"] == "sheet|crm|submit|button:btn-save"
     assert r["workflowName"] == "Leads → CRM"
-    assert r["apps"] == ["spreadsheet", "browser"]  # no "browser@crm" in the app list
+    assert sorted(r["apps"]) == ["browser", "spreadsheet"]  # no "browser@crm" in the app list
+
+
+def test_skills_sharing_the_first_steps_wait_for_the_next_step_not_the_tiebreak(tmp_path):
+    """Two saved skills that start with the same 2 steps and differ at step 3: quiet after 2 live
+    steps (no tie-break call), the right one after 3."""
+    store = SkillStore(tmp_path)
+    a = _save(store, "outreach")
+    twin = a.model_copy(update={
+        "id": a.id + "-twin", "workflow_key": "sheet|crm|other", "workflow_name": "Leads → CRM",
+        "trigger_prefix": [*a.trigger_prefix[:2], "browser@crm|click|button:btn-new-contact"]})
+    store.save(twin, writer.skill_md(twin), [])
+    _o, snap = load("outreach")
+    for steps, action in ((2, "quiet"), (3, "offer")):
+        w = Watcher(skills=store.load_all, suppressed=store.is_suppressed, tiebreak=_no_tiebreak)
+        w.snapshot = snap
+        live = _first_steps("outreach", steps)
+        for o in live:
+            w.ingest(o)
+        d = w.tick(live[-1].ts + 500)
+        assert d.action == action
+    assert d.candidate.matched_skill_id == a.id
+

@@ -438,6 +438,16 @@ def prefixspan(
         if len(prefix) >= min_len:
             raw_patterns.append((prefix, support, by_sid))
 
+        # T0025: every supporting round continues with the same step -> any pattern that skips
+        # it is contained in one that takes it, with the same sessions (not closed). Expand only
+        # with that step: two identical 17-step form rounds no longer enumerate 2^17 subsequences.
+        if max_gap is None and len(proj_db) == support:
+            nexts = {sequences[sid][pos[-1] + 1] if pos[-1] + 1 < len(sequences[sid]) else None
+                     for sid, pos in proj_db}
+            if len(nexts) == 1 and (only := nexts.pop()) is not None:
+                expand((*prefix, only), [(sid, (*pos, pos[-1] + 1)) for sid, pos in proj_db])
+                return
+
         # Collect frequent next items within the projected suffix window.
         item_sids: dict[str, set[int]] = {}
         for sid, pos_tuple in proj_db:

@@ -114,6 +114,13 @@
     // two contacts used by the demo workflows: one duplicate-prone, one without email
     S.contacts[28].email = '';
     S.contacts[27].email = 'jonathan.krause@nordlicht.example';
+    // T0023 (pet demo, Leads -> CRM): lead L005 from demo/leads.xlsx is already a contact, so saving
+    // it again shows "existiert bereits" and the pet asks "update or skip?"
+    S.contacts.push({
+      id: 'c31', first: 'Tom', last: 'Becker', email: 'tom.becker@fjord-systems.example',
+      phone: '+49 151 55501403', companyId: '', title: 'Director of Sales', stage: 'lead',
+      owner: OWNERS()[0], source: 'Messe', created: iso(30),
+    });
 
     // ---- deals
     const DEALS = [

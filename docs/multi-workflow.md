@@ -1,6 +1,6 @@
 # Multi-workflow: detect and tell apart three routines
 
-**Status:** draft, 2026-12-12. Owner: T0022 (@diersmann). Extends `SPEC.md`; where they differ, this file wins for the points below.
+**Status:** draft, 2026-12-12; CRM aligned to Erik's Ship IT CRM the same day. Owner: T0022 (@diersmann). Extends `SPEC.md`; where they differ, this file wins for the points below.
 
 ## 1. What we show
 
@@ -9,12 +9,12 @@ The pet notices three different routines, names each one, offers it on its own, 
 | # | Workflow | Source (record) | Destination | Consequential action | Status written |
 |---|---|---|---|---|---|
 | A | Cold outreach | `leads.xlsx` row (exists) | mock network site | Send message | `Status` = Sent |
-| B | Leads → CRM | `leads.xlsx` row (same sheet as A) | mock CRM | Save contact | `CRM` = Added |
+| B | Leads → CRM | `leads.xlsx` row (same sheet as A) | Ship IT CRM (Erik's, `use cases/crm/fake-crm/`) | Kontakt erstellen | `CRM` = Added |
 | C | Invoice → ERP | invoice PDF in a folder | mock ERP | Book invoice | sidecar = Booked |
 
 **Demo shape: one workflow after another** (decided 2026-12-12). 2 rounds of A, then the offer for A. Then 2 rounds of B, then an offer that names B. Then 2 invoices, then an offer that names C. Mixing them (A, B, A, B) is out of scope. The watcher keeps resetting when the source changes, as it does today.
 
-**The hard case is A vs B.** They use the same sheet and start with the same copy of `{Name}`. Only the destination and the action differ. If our detection keeps A and B apart, it can tell workflows apart.
+**The hard case is A vs B.** They use the same sheet and copy the same `{Name}`. Only the destination and the action differ. If our detection keeps A and B apart, it can tell workflows apart. (With the real CRM, B starts with "Kontakt erstellen" in the CRM before the first copy, so recall already tells them apart at step 1. The gate still handles routines that share their first steps: §3.4.)
 
 ## 2. Why the current pipeline needs changes
 
@@ -28,13 +28,13 @@ The miner (`brain/mining.py`) has no knowledge of any specific workflow; Flow B 
 ## 3. Rules (what each task builds against)
 
 ### 3.1 Workflow identity
-- **Site in the token.** Each mock app runs on its own port: network 8790 (exists), CRM 8791, ERP 8792. A browser token becomes `browser@<site>|kind|role:label`, where `<site>` is the allowlist's name for the origin (`network`, `crm`, `erp`), falling back to `host:port`. Spreadsheet, Notes and PDF tokens do not change.
+- **Site in the token.** Each mock app runs on its own port: network 8790 (exists), CRM 8791 (`uv run python -m demo.crm`, serves Erik's CRM unchanged), ERP 8792. The port → name table is `SITES` in `brain/mining.py`. A browser token becomes `browser@<site>|kind|role:label`, where `<site>` is the allowlist's name for the origin (`network`, `crm`, `erp`), falling back to `host:port`. Spreadsheet, Notes and PDF tokens do not change.
 - **Workflow key** = `source kind` + `destination site` + `last consequential token`. The key, not the PrefixSpan hash, is what mute, "never" and the Routines tab group by. Two routines with the same key are the same workflow.
 - **Workflow name**: built in code as `"<Source> → <Destination>"` (`Leads → CRM`, `Invoices → ERP`, `Leads → network`). `label-steps` may improve it. The offer shows the name: "You added 2 leads to the CRM. Add the other 6?"
 
 ### 3.2 Status per workflow
 - A workflow's **status column** is the column written by its final sheet-write token (the `const:` slot). A writes `Status`, B writes `CRM`. A record is eligible for a workflow if **that** column is empty or not done. Every other column is ignored.
-- `leads.xlsx` gets a `CRM` column, empty for every lead except the 2 done by hand.
+- `leads.xlsx` gets `Email` and `CRM` columns at the end (`demo/data.py`). `CRM` is empty except for the 2 leads done by hand. L008 has no e-mail (flagged). L005 already exists in the CRM's sample data (the parked question).
 - PDF records have no cells. Their status lives in a sidecar `status.json` in the invoice folder (`{invoice_no: "Booked"}`), written through the same `write_field` interface as `ExcelBook` and `NotesBook`.
 
 ### 3.3 Which offer
@@ -43,7 +43,7 @@ The miner (`brain/mining.py`) has no knowledge of any specific workflow; Flow B 
 - A Langfuse trace `pet-suggestion` carries `workflow_key` and `workflow_name` as metadata, so dashboards can be split by workflow.
 
 ### 3.4 Recall
-- This is unchanged (`match_prefix` on `trigger_prefix`, without `copy` tokens). With the site in the token, A and B no longer share a prefix: A starts `browser@network|input|textfield:search`, B starts `browser@crm|…`. The tie-break stays as the fallback.
+- `match_prefix` on `trigger_prefix`, as before. With the site in the token, A and B no longer share a prefix. A starts with the sheet copy and then `browser@network|…`. B starts with `browser@crm|click|button:btn-new-contact`. If saved skills share their first steps and differ later, the gate waits for the next live step. The tie-break (an LLM call) runs only when their first steps are identical.
 
 ### 3.5 Invoices from PDF
 - **Data:** `demo/invoices/*.pdf`, 6 invoices from fictional vendors. They are rendered from HTML with Playwright (`page.pdf()`, already a dependency), so they need no new dependency. Fields: `InvoiceNo, Vendor, Date, Due, Net, VAT, Total, IBAN`.
@@ -54,11 +54,12 @@ The miner (`brain/mining.py`) has no knowledge of any specific workflow; Flow B 
 ### 3.6 Runs that fill forms (B, C)
 - **Preflight** shows a small table per record (field → value), not a message. Pasted values come from the record; nothing is generated. Approval stays binding (SPEC §6.1).
 - **Irreversible:** "Save contact" and "Book invoice" are tagged `irreversible`, so they run only after approval.
-- **Verified:** CRM: `GET /api/contacts` has the email. ERP: `GET /api/invoices` has the `InvoiceNo` with the same total. The DOM checks are `crm-saved` and `erp-booked`. Only then is the status written.
+- **The CRM (B)** is a static page that keeps its data in the browser's `localStorage` (key `sprocket-crm-v1`); there is no server API. On `#kontakte`, `btn-new-contact` ("Kontakt erstellen") opens the modal `form-contact`. Fields: `field-first` (Vorname: gets the whole `Name`, which the CRM shows as the full name), `field-title` (Jobbezeichnung ← `Role`), `field-email` (E-Mail ← `Email`), `field-stage` (select, default `lead`). Saved with `btn-save` ("Erstellen"). `field-companyId` is a select over the CRM's own companies; the leads' companies are not in it, so B leaves it empty for now. `/?reset=1` loads the sample data, `/?empty=1` an empty account.
+- **Verified:** CRM: read `localStorage['sprocket-crm-v1']` over CDP (`page.evaluate`); `contacts[]` has the e-mail. Not the toast: "Kontakt erstellt" stays up for 3.2 s, so a failed save right after a good one still shows it. ERP: `GET /api/invoices` has the `InvoiceNo` with the same total, DOM check `erp-booked`. Only then is the status written.
 - **Parked questions (one per flow, like Jan Weber):**
-  - B: the contact already exists in the CRM. The question: "Update or skip?"
+  - B: the contact already exists. The CRM refuses the save and shows `form-error` "Ein Kontakt mit dieser E-Mail-Adresse existiert bereits: Tom Becker." The question: "Update or skip?"
   - C: the vendor picker shows two vendors with the same name. The question asks which one, with the IBAN as evidence.
-- **Flagged:** one invoice has no total, and one lead has no email. These are skipped up front.
+- **Flagged:** one invoice has no total (INV-77031), and one lead has no e-mail (L008 Daniel Okafor). These are skipped up front.
 
 ## 4. Acceptance (offline unless marked live)
 
@@ -77,7 +78,7 @@ The miner (`brain/mining.py`) has no knowledge of any specific workflow; Flow B 
 | Task | What | Depends on |
 |---|---|---|
 | T0022 | This spec, decisions, coordination | none |
-| T0023 | Mock CRM, `CRM` column in `leads.xlsx` | T0022 |
+| T0023 | CRM = Erik's Ship IT CRM on :8791, `Email`/`CRM` columns in `leads.xlsx` | T0022 |
 | T0028 | Mock ERP, invoice PDFs | T0022 |
 | T0024 | PDF invoice source: sensor, snapshot, source switch, sidecar status | T0028 (PDFs) |
 | T0025 | Detection: site tokens, workflow key and name, status per column, offer choice, fixtures M1–M4 | T0023, T0028 (testids) |
