@@ -13,7 +13,7 @@ export interface Draft { rowId: string; name: string; text: string; fields?: Rec
 export interface Flag { rowId: string; issue: string }
 export interface Option { id: string; label: string; evidence: string[] }
 /** A key step of the offered routine, shown as a chip on the detailed offer card. */
-export interface Chip { label: string; app: 'sheet' | 'browser' }
+export interface Chip { label: string; app: 'sheet' | 'browser' | 'pdf' }
 /** One step of the running plan, for the step list beside the pet. */
 export interface PlanStep { id: string; label: string; app: 'sheet' | 'browser' }
 export interface Estimate { byHandMin: number; petMin: number }

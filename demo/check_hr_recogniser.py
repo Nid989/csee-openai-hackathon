@@ -31,7 +31,7 @@ def front(bundle: str, title: str = "") -> None:
     FRONT.write_text(json.dumps({"bundle": bundle, "title": title}))
 
 
-async def outreach(page, offers: list[str]) -> str:
+async def outreach(page, offers: list[str], message: bool = False) -> str:
     front(EXCEL, "applicants.xlsx")  # the name is read in the sheet
     await asyncio.sleep(PAUSE)
     front(CHROME)
@@ -43,8 +43,15 @@ async def outreach(page, offers: list[str]) -> str:
     await page.get_by_test_id("person-A01").click()
     await asyncio.sleep(PAUSE)
     early = list(offers)  # the look-alike workflows must hold the offer back until the first Connect
+    if message:  # the optional message box on the profile must not hold the offer back
+        await page.get_by_test_id("connect-message").fill("Hello Clara, I would like to connect about our Data Engineer role.")
+        await asyncio.sleep(PAUSE)
     await page.get_by_test_id("connect-button").click()
     return f"offered before Connect: {early}" if early else ""
+
+
+async def outreach_message(page, offers: list[str]) -> str:
+    return await outreach(page, offers, message=True)
 
 
 async def invite(page, offers: list[str]) -> str:
@@ -83,7 +90,8 @@ async def status(page, offers: list[str]) -> str:
     return ""
 
 
-SCENARIOS = {"outreach": (outreach, "hr_linkedin_outreach"), "invite": (invite, "hr_invite_interview"),
+SCENARIOS = {"outreach": (outreach, "hr_linkedin_outreach"), "outreach_message": (outreach_message, "hr_linkedin_outreach"),
+             "invite": (invite, "hr_invite_interview"),
              "reminder": (reminder, "hr_set_reminder"), "status": (status, "hr_update_status")}
 
 

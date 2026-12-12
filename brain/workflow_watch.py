@@ -14,7 +14,8 @@ It reads the frontmost app (Quartz), Preview's front document (AppleScript) and 
   - T0035: before that, while it is unsure, sends `pet:candidates` (the notch shows a marble xN and, on hover,
     the list). `pet:pick` from that list (or its search) offers that workflow at once.
   - X on the offer (not_now) goes straight back to that list, open: the two best other workflows and the search
-    ("Other"). Watching goes on, nothing is muted; the declined workflow is not offered again this session.
+    ("Other"). Recognition starts again from zero (the loop, `_again`): the declined workflow can be recognised and
+    offered again when the person starts it again. The same happens after an agent run. Open apps are left alone.
   - The offer has a steer field: the typed words adjust its steps (`brain/workflow_steer.py`) and the pet gets
     a new offer with them; accept hands the words and the adjusted steps to the agent (env PET_STEER).
 
@@ -149,7 +150,9 @@ class SafeDecider:
 
 
 # workflows with an agent: the module recipe_live's takeover starts (None = its invoice agent). Each follows its SOP with the same CUA graph.
+AGAIN_QUIET_S = 15  # after an answer or a run: no new offer for this long
 AGENTS: dict[str, str | None] = {"invoice_to_erp": None, "hr_linkedin_outreach": "executor.prototype_cua_hr_outreach"}
+AFTER_ONE_BY_HAND = {"hr_linkedin_outreach"}  # offered only after the first Connect by hand, even when a typed message already makes it certain
 
 
 class WorkflowWatch(RecipeWatch):
@@ -169,6 +172,7 @@ class WorkflowWatch(RecipeWatch):
 
     def _fresh(self) -> None:
         self.live = wm.Live(self.M, seq_gate=True, decider=SafeDecider(self.M) if self.decide else None)
+        self.live.after_finish = AFTER_ONE_BY_HAND
         self.t0 = time.time()
         self.key: tuple | None = None
         self.base: dict[str, dict[str, str]] = {}   # url -> {label: value} as last seen
@@ -178,6 +182,7 @@ class WorkflowWatch(RecipeWatch):
         self.stage = "quiet"
         self.answered: set[str] = set()             # workflows the human already answered an offer for, this session
         self.declined: str | None = None            # X on this offer: the list shows the two best others until the next offer
+        self.declined_keys: list[str] = []
         self.reset_at = 0.0
 
     # ---- one look at the screen (runs in a thread: Quartz, AppleScript and the decision model may block) ----
@@ -326,7 +331,7 @@ class WorkflowWatch(RecipeWatch):
         if quiet:
             keys = []
         elif self.declined:
-            keys = [w for _p, w in sorted(((lv.p[w], w) for w in M.wfs), reverse=True) if w not in self.answered][:2]
+            keys = [w for w in self.declined_keys if w not in self.answered]  # fixed at the X: recognition itself started again from zero
         else:
             keys = lv.candidates()[:2] if self._stage()[0] == "candidates" else []
         sig = tuple((w, round(lv.p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
@@ -346,6 +351,14 @@ class WorkflowWatch(RecipeWatch):
         self.answered.discard(w)
         self.muted_until = 0.0
         await self._offer(w)
+
+    def _tiles(self, w: str, labels: list[str]) -> list[dict]:
+        """The step tiles of the offer card, each with the app it happens in: the first step where the information is
+        read (a PDF, a sheet, a website), the others where it is entered."""
+        d = self.M.wfs[w]
+        kind = {"com.apple.Preview": "pdf", "com.microsoft.Excel": "sheet"}
+        ends = {role: next((kind.get(self.M.screens[sid].get("bundle"), "browser") for sid in d[role + "s"]), "browser") for role in ("source", "target")}
+        return [{"label": label, "app": ends["source"] if i == 0 else ends["target"]} for i, label in enumerate(labels)]
 
     async def _offer(self, w: str) -> None:
         if self.sent_cands:  # T0035: sure now (or picked): the guesses go
@@ -370,7 +383,7 @@ class WorkflowWatch(RecipeWatch):
         await self.send({
             "type": "pet:suggest", "suggestionId": self.offer["id"], "origin": "recall", "skillId": w, "sopReady": True, "message": msg,
             "eligibleCount": 1, "traceId": None, "choices": choices, "workflowName": self.M.wfs[w]["name"], "workflowKey": w,
-            "steps": [{"label": label, "app": "sheet" if i == 0 else "browser"} for i, label in enumerate(self.offer["steps"])],
+            "steps": self._tiles(w, self.offer["steps"]),
         })
 
     async def _steer(self, offer_id: str, text: str) -> None:
@@ -387,8 +400,15 @@ class WorkflowWatch(RecipeWatch):
 
     async def _run(self) -> None:
         await super()._run()  # the takeover of recipe_live: the CUA agent books the open invoices
-        say("   the agent is done: starting a fresh session")
+        say("   the agent is done")
+        self._again()
+
+    def _again(self, pause: float = AGAIN_QUIET_S) -> None:
+        """The loop: an offer was answered or a run ended. Recognition starts from zero for the next workflow; the
+        open apps are left as they are. After a run a short pause, so the same card does not come straight back."""
         self._fresh()
+        self.muted_until = time.monotonic() + pause if pause else 0.0
+        say("   recognition starts again from zero" + (f" (no offer for {pause:.0f} s)" if pause else ""))
 
     async def choice(self, msg: dict) -> None:
         if not self.offer or msg.get("suggestionId") != self.offer["id"]:
@@ -421,9 +441,11 @@ class WorkflowWatch(RecipeWatch):
         elif choice == "never":
             self.off = True
             say("   >>> NEVER: no more offers in this session")
-        else:  # X (not now): straight back to the list, the two best other workflows and the search; watching goes on
-            self.declined = w
+        else:  # X (not now): back to the list, the two best other workflows and the search; recognition starts again from zero
+            others = [k for _p, k in sorted(((self.live.p[k], k) for k in self.M.wfs), reverse=True) if k != w][:2]
             say("   >>> NOT NOW: back to the list of likely workflows")
+            self._again(pause=0)  # the loop: the same workflow can be recognised and offered again when the person starts it again
+            self.declined, self.declined_keys = w, others
         await self.send({"type": "watch:state", "watching": True})
         if self.declined:
             await self._candidates(open_list=True)

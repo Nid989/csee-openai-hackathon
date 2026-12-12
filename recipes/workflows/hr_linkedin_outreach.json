@@ -32,6 +32,13 @@
         "label": "Search people",
         "shape": "text"
       }
+    ],
+    "hr_person": [
+      {
+        "concept": "message",
+        "label": "Add a message (optional)",
+        "shape": "text"
+      }
     ]
   },
   "finish": {

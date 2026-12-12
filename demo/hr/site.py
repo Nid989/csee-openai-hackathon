@@ -537,6 +537,8 @@ def person(c: dict) -> str:
     box = (f'<label for="cm" class="muted">Add a message (optional)</label><textarea id="cm" data-testid="connect-message" name="text" maxlength="{MAX_CONNECT}" '
            f'placeholder="Why would you like to connect with {first}?"></textarea>')
     b = form("send_connection", c["id"], "Connect", "connect-button", box)
+    if done(c["id"], "send_connection"):  # one request per person: the button turns into a dead "Sent"
+        b = '<div class="row" style="margin-top:10px"><button disabled data-testid="connect-sent">✓ Sent</button></div>'
     sent = "".join(f'<div class="b me">{esc(e["text"])}</div>' for e in done(c["id"], "send_connection") if e["text"])
     return page("people", c["applicant"], f'<div class="card">{head(c)}{sent}{ticks(c["id"], send_connection="Connection request sent")}{b}</div>')
 

@@ -236,6 +236,7 @@ class Live:
         self.fills = {w: 0 for w in M.wfs}     # fill observations (AX or OS)
         self.seen = {w: set() for w in M.wfs}  # 'source' / 'target'
         self.finished = set()
+        self.after_finish = getattr(self, "after_finish", set())  # workflows offered only once the person finished one round by hand
         self.shown = self.offered = None
         self.trace = []
 
@@ -447,7 +448,9 @@ class Live:
         for hy, w in M.wfs.items():
             if s in w["targets"] and re.search(w["finish"].get(s, "$^"), e["label"], re.I):
                 # over all its screens: the finish button may be on a screen without fields (search, then "Connect" on the profile)
-                frac = sum(len(v) for v in self.filled[hy].values()) / max(1, sum(len(v) for v in w["fields"].values()))
+                # a field labelled "... (optional)" may stay empty: it does not count here
+                need = {f["label"] for fs in w["fields"].values() for f in fs if not f["label"].endswith("(optional)")}
+                frac = len(need & {x for v in self.filled[hy].values() for x in v}) / max(1, len(need))
                 lik[hy] = 0.05 + 0.75 * frac
                 self.finished.add(hy)
             else:
@@ -480,7 +483,8 @@ class Live:
         if self.shown is None and p_any >= M.par["show_at"]:
             self.shown = (t, self.candidates())
         top_p, top = ranked[0]
-        if self.offered is None and top_p >= M.par["offer_at"] and self.fills[top] >= 1 and (not self.seq_gate or self.ready[top] >= 1):
+        if (self.offered is None and top_p >= M.par["offer_at"] and self.fills[top] >= 1 and (not self.seq_gate or self.ready[top] >= 1)
+                and (top not in self.after_finish or top in self.finished)):
             self.offered = (t, top)
         self.trace.append((t, what, ranked[:3], self.p["none"], self.p["other"]))
 

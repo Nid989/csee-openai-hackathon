@@ -70,7 +70,13 @@
     {
       "id": "hr_person",
       "url_re": "/people/[^/]+$",
-      "coverage": 0.9
+      "coverage": 0.9,
+      "labels": [
+        {
+          "label": "Add a message (optional)",
+          "shape": "text"
+        }
+      ]
     }
   ]
 }

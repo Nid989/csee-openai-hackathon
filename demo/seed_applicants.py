@@ -26,7 +26,12 @@ def seed(path: Path) -> int:
     row = max((r for r, n in enumerate(names, 2) if n), default=1)
     added = 0
     for name, company, role in PEOPLE:
-        if name not in names:
+        if name in names:  # contacted in an earlier run: back to the start, so every run has the same four
+            r = names.index(name) + 2
+            for header, value in (("Status", "Not contacted"), ("Last contact", None), ("Notes", None)):
+                if header in col:
+                    ws.cell(r, col[header], value)
+        else:
             row, added = row + 1, added + 1
             for header, value in (("Name", name), ("Company", company), ("Role", role), ("Status", "Not contacted")):
                 if header in col:

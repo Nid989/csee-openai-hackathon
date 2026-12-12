@@ -42,6 +42,8 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
   const sendSteer = () => { const t = text.trim(); if (!t || !onSteer) return; setSteering(true); host.setFocus(false); onSteer(t); };
   const steps = s.steps ?? [];
   const apps = appsOf(steps, s.workflowName);
+  // T0034: the steps say where the work starts and ends (sheet, PDF or website); the name is only the fallback
+  const ends = steps.length ? { from: steps[0].app, to: steps[steps.length - 1].app } : workflowEnds(s.workflowName ?? '');
   const strip = useRef<HTMLDivElement>(null);
   const [petRef, boop] = useBoop();
   // A mouse wheel scrolls the strip sideways too (trackpads already do).
@@ -66,7 +68,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
       <div className="offer-head" style={{ top: headTop }}>
         {s.workflowName && (
           <span className="offer-flow">
-            <AppGlyph app={workflowEnds(s.workflowName).from} /><Arrow /><AppGlyph app={workflowEnds(s.workflowName).to} />
+            <AppGlyph app={ends.from} /><Arrow /><AppGlyph app={ends.to} />
             <b>{s.workflowName}</b>
           </span>
         )}
@@ -129,7 +131,7 @@ const ORBIT = [
 function appsOf(steps: Chip[], workflowName?: string): End[] {
   const out: End[] = [];
   const add = (e: End) => { if (!out.includes(e)) out.push(e); };
-  if (workflowName) { const w = workflowEnds(workflowName); add(w.from); add(w.to); }
+  if (workflowName && !steps.length) { const w = workflowEnds(workflowName); add(w.from); add(w.to); }
   steps.forEach((c) => add(c.app));
   return out.slice(0, 4);
 }

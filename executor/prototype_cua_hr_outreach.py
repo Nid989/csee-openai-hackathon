@@ -4,7 +4,7 @@
 The pet recognised "LinkedIn outreach from the applicant sheet" (recipes/workflows/hr_linkedin_outreach.json), the
 person said yes, and this agent sends the connection request to everyone in the applicant sheet who is still
 "Not contacted". It follows executor/prototype_cua_hr_outreach_sop.md. Nothing is scripted: it looks at screenshots
-of two windows, "sheet" (Excel with applicants.xlsx, read only) and "browser" (recruit.demo in the demo Chrome),
+of two windows, "sheet" (Excel with applicants.xlsx) and "browser" (recruit.demo in the demo Chrome),
 and clicks and types there. The browser part is delivered through Chrome's CDP exactly as in
 executor/prototype_cua_invoices.py, whose screen class is reused.
 
@@ -51,10 +51,11 @@ Follow the appended SOP for every person in the applicant sheet whose Status is 
 Never send a second connection request to the same person.
 
 Screen use
-- You see two windows: "sheet" (Excel with the applicant sheet, read only) and "browser" (recruit.demo in Chrome). UI actions
+- You see two windows: "sheet" (Excel with the applicant sheet) and "browser" (recruit.demo in Chrome). UI actions
   return a fresh screenshot of that window; inspect it before acting again. ask_human and finish return text.
 - Coordinates are pixels of that window's latest screenshot. Call screenshot(app) to look at a window again.
-- Never type or press keys in "sheet": the site writes the sheet itself. You may scroll there and take screenshots.
+- In "sheet": click a cell, then type_text, then press_key tab (next cell to the right) or return. Type only into the
+  Status, Last contact and Notes cells of people contacted in this run. Never use "Update Excel" on the site.
 - Text fields in the browser: type_text with the field's x, y (it replaces what the field held).
 - Take the next needed tool action directly; avoid narration, redundant checks and rereading known values.
 - Never end a turn with a text report while people are open: every turn ends with tool calls until finish.
@@ -64,9 +65,8 @@ Row workflow
 2. Follow the SOP. A connection request is irreversible: never click Connect while unsure who the person is, and never
    when the profile already shows "Connection request sent".
 3. Verify on screen (the profile shows "Connection request sent"). Tool success alone is not proof.
-4. Call ask_human only for a doubt that changes who gets a request or whether it is sent, and that a fresh look could
-   not settle (no search hit, several hits, a name that does not match). This saves the question; leave that person and
-   continue with the others without waiting.
+4. Work without questions. A doubt about one person (no search hit, several hits, a name that does not match): leave that
+   person, note the reason for the summary, and continue with the others. Never ask about the sheet.
 
 Completion and human answers
 - Call finish only when every "Not contacted" person is contacted, already sent, or parked with ask_human.
@@ -82,10 +82,13 @@ SOP:
 RUN_NOTES = """
 
 ## This run
-- The human accepted the pet's offer for this routine. That OK covers one connection request for every person whose Status is
-  "Not contacted" now, and the Excel update for exactly those people (and for the person the human just did by hand).
-  So in step 5 you may click "Update Excel" when the listed changes name only those people. Otherwise ask_human.
+- The human accepted the pet's offer for this routine. That yes covers one connection request for every person whose Status is
+  "Not contacted" now, and filling in the sheet rows of those people and of the person the human just did by hand. Do not ask
+  for anything: contact everyone first, then fill in the sheet rows, then finish.
 - The human did one person by hand just before. Their profile already shows "Connection request sent": do not click Connect there.
+  Their sheet row is still open. Write these values into it: {by_hand}
+- The result of every successful Connect click carries a hint "write_in_sheet_later for <name>: ...": the exact values for
+  that person's row. Note them at once; you need them at the end. Never go back to a profile to look for them.
 - Windows: "sheet" is Excel with applicants.xlsx, "browser" is recruit.demo at {origin}.
 """
 
@@ -96,7 +99,7 @@ def hr_tools() -> list[dict]:
     for t in out:
         props = t["parameters"]["properties"]
         if "app" in props:
-            props["app"]["description"] = "Which window: sheet (Excel, read only) or browser (recruit.demo)."
+            props["app"]["description"] = "Which window: sheet (Excel: click a cell, then type_text without x, y) or browser (recruit.demo)."
         if "row" in props and t["name"] != "ask_human":
             props["row"] = {"type": "string", "description": "The person you are working on, e.g. 'E02 Mara Lindt'."}
             props["step"]["description"] = "open_doc (read the sheet), open_form (open People), fill (search, open the profile), send (Connect and verify, sheet update)."
@@ -163,11 +166,6 @@ class HrScreen(inv.WindowScreen):
             out.append((name, data))
         return out
 
-    def act(self, name: str, a: dict) -> dict:
-        if a.get("app") == "sheet" and name in ("type_text", "press_key"):
-            return {"ok": False, "error": "the sheet is read only: the site writes it after 'Update Excel' on the Applicants page"}
-        return super().act(name, a)
-
     def _web_act(self, name: str, a: dict) -> dict:
         """Code, not only the prompt, keeps the rule "one connection request per person": a click on Connect is refused
         when the site's log already has a request for the person on this profile (the site itself would accept a second one)."""
@@ -183,6 +181,12 @@ class HrScreen(inv.WindowScreen):
                     return {"ok": False, "error": f"not clicked: could not check whether {case} already got a request ({err!r:.80})"}
                 if sent:
                     return {"ok": False, "error": f"not clicked: {case} already got a connection request. Never send a second one; go on with the next person."}
+                out = super()._web_act(name, a)
+                time.sleep(1.5)  # the site notes the contact and what the sheet row still lacks
+                vals = sheet_values(self.origin).get(case, {})  # the graph hands only ok/effect/route/error/hint on to the model
+                return out | {"hint": "write_in_sheet_later for " + vals.pop("name", case) + ": " + ", ".join(f"{k} = {v!r}" for k, v in vals.items())}
+            if pg.evaluate("""([x, y]) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest('[data-testid="excel-ok"]')); }""", [x, y]):
+                return {"ok": False, "error": "not clicked: do not use 'Update Excel'. Type the values into the sheet row yourself."}
         return super()._web_act(name, a)
 
     def _page(self):
@@ -197,6 +201,11 @@ class HrScreen(inv.WindowScreen):
 def site(path: str, origin: str) -> Any:
     with urllib.request.urlopen(origin + path, timeout=5) as r:
         return json.loads(r.read() or b"null")
+
+
+def sheet_values(origin: str) -> dict[str, dict]:
+    """id -> what the sheet row of a contacted person still lacks (Status, Last contact, Notes), as the site lists it."""
+    return {p["case"]: {"name": p["name"], **p["fields"]} for p in site("/api/cases", origin)["excel"]["pending"]}
 
 
 def open_people(origin: str) -> dict[str, str]:
@@ -236,10 +245,11 @@ def run(args) -> int:
     screen.origin = args.origin
     screen.find_windows()
     island = Island(args.events, args.origin, targets)
-    sop = SOP.read_text() + RUN_NOTES.replace("{origin}", args.origin)
+    by_hand = "; ".join(f"{v.pop('name')} ({i}): " + ", ".join(f"{k} = {x!r}" for k, x in v.items()) for i, v in sheet_values(args.origin).items())
+    sop = SOP.read_text() + RUN_NOTES.replace("{origin}", args.origin).replace("{by_hand}", by_hand or "nobody")
     if os.getenv("PET_STEER"):  # the offer's steer field (brain/workflow_steer.py): narrows or rewords the work, never lifts a rule
         sop += "\n\nADJUSTED FOR THIS RUN BY THE PERSON (follow it within the SOP and the safety rules above):\n" + os.environ["PET_STEER"]
-    graph = ca.build_graph(screen, island, sop, args, InMemorySaver())
+    graph = ca.build_graph(screen, island, sop, args, InMemorySaver(), system=SYSTEM)  # build_graph binds its default prompt at import: pass ours
     config: dict[str, Any] = {"configurable": {"thread_id": thread}, "recursion_limit": 3 * args.max_steps + 20}
     if tracing.TRACING:
         from langfuse.langchain import CallbackHandler
