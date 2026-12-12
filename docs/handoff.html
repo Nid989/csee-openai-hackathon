@@ -126,7 +126,8 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
   <li><b>Opt-in per app and per web origin.</b> Anything else produces zero events, not even its name. Opting in is also a declaration of intent, which removes noise.</li>
   <li><b>Next: a deny list the user cannot override</b>: password managers (Bitwarden, 1Password, Keychain), banking, secure text fields. Secure fields are already never read.</li>
   <li><b>Open problem:</b> routines cross apps, and users do not know in advance which ones. Idea: when a pattern runs into an app that is not allowed, the pet asks once, just in time.</li>
-  <li><b>No keystroke logging, no full-screen video.</b> One screenshot per action, of one window, kept 10 minutes in memory.</li>
+  <li><b>Capture is never hidden.</b> Like the camera light on Apple devices, the pet stands outside the notch for as long as anything is recorded. That is the condition for key logging (planned): only allowed apps, never secure fields, only while the pet is visible.</li>
+  <li><b>No full-screen video.</b> One screenshot per action, of one window, kept 10 minutes in memory; while Learning Mode records, also sent to our Langfuse project as trace media.</li>
  </ul>
 </div></section>
 
@@ -189,7 +190,7 @@ const parts=[
  ["Sensor: Apple Accessibility","real","Focus, click, menu, window tree; field values as shape and length only"],
  ["Sensor: screenshot per action","real","Front window of the in-scope app, last 10 min, in memory"],
  ["Sensor: Notes, PDF invoices","real","Apple Notes and PDFs in Preview as record sources"],
- ["Sensor: key logs","no","Only shortcuts in the schema; we chose not to log keystrokes"],
+ ["Sensor: key logs","no","Planned: the cheapest signal, only while the pet shows that it records"],
  ["Routine mining (PrefixSpan)","real","Zero LLM calls; found the posting routine with no code change"],
  ["Fast-lane matcher and forecast","real","Local matcher; gpt-6-luna only when unsure"],
  ["Computer-using agent","real","gpt-6.2-sol on screenshots, acts in the background, asks at the end"],

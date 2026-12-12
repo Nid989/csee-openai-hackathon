@@ -51,6 +51,7 @@
 - 2026-12-12, @diersmann, fix: merge 008d1f4 had dropped `live`/`capture`/`mouse`/`ax` setup in `Brain.__init__` (`brain/server.py`), so 11 brain tests failed and the live brain crashed. Restored from 008d1f4^1; FYI @NoFunCode.
 - 2026-12-12, @diersmann, T0029: `demo/invoices/` has 6 invoice PDFs in 6 layouts/locales (`uv run python -m demo.make_invoices`). ERP (T0028): import vendors/seed from `demo.make_invoices.INVOICES`. `sensor/pdf.py` label parser now handles DE/FR labels, colon-less and stacked labels, footer IBANs, vendor from the letterhead. `.gitignore`: `demo/invoices/status.json`.
 - 2026-12-12 17:45, @Duysburg, T0032: judge handoff `docs/handoff.md` (+ `.html`) and `docs/langfuse-handoff.md`; T0017 storyline has a learnings section. Current idea after the Marble CEO/CTO talk: build the fast lane only, mock the slow lane as the User Routine DB (Marble has no API; they will send a sensor data set). Rule: mock the world (apps, data), never the intelligence.
+- 2026-12-12 18:20, @Duysburg, T0032: invoice-fraud showcase `evals/invoice_injection.py` (model resisted the hidden note but booked a forged IBAN in raw and guarded mode; only the vendor-master check caught it). Langfuse `app` project: code evaluator `injection_signal` + rule on `book-invoice`. Decision (@Duysburg): add key logging, only with the pet visibly out of the notch while anything is captured (like the camera light). Finding: `ai.tracing.mask` redacts IBANs as card numbers.
 
 ## Demo checklist
 - [ ] Core flow works on a clean machine / the deployed URL
