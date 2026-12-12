@@ -16,6 +16,7 @@ Without it `grab_window` returns None and Learning Mode keeps working on events 
 
 from __future__ import annotations
 
+import base64
 import subprocess
 import tempfile
 import threading
@@ -109,6 +110,28 @@ def grab_window(bundle_id: str) -> bytes | None:
             return None
         subprocess.run(["sips", "-Z", str(MAX_PX), str(path)], capture_output=True, timeout=5)
         return path.read_bytes() if path.exists() else None
+
+
+def thumbnail_url(png: bytes, px: int = 320) -> str | None:
+    """A small JPEG data URL for the pet's review card (longest side `px`)."""
+    with tempfile.TemporaryDirectory(prefix="pet-thumb-") as tmp:
+        src, dst = Path(tmp) / "f.png", Path(tmp) / "t.jpg"
+        src.write_bytes(png)
+        cmd = ["sips", "-Z", str(px), "-s", "format", "jpeg", str(src), "--out", str(dst)]
+        if subprocess.run(cmd, capture_output=True, timeout=5).returncode != 0 or not dst.exists():
+            return None
+        return "data:image/jpeg;base64," + base64.b64encode(dst.read_bytes()).decode()
+
+
+LEARN_BUNDLE_IDS = {"com.google.Chrome", "com.microsoft.Excel"}
+PET_BUNDLE_IDS = {"com.github.Electron"}  # the pet runs as dev Electron; clicking it never pauses
+
+
+def learning_paused(frontmost: tuple[str, str] | None) -> bool:
+    """True when an app outside the allowlist is in front: nothing is recorded then."""
+    if not frontmost:
+        return False
+    return frontmost[0] not in LEARN_BUNDLE_IDS | PET_BUNDLE_IDS
 
 
 class FrameRecorder:

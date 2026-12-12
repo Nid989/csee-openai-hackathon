@@ -41,6 +41,9 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 
 .ear { position: absolute; top: 0; display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; }
 .ear-right { right: 12px; }
+.ear-left { left: 12px; }
+.thumbs { display: flex; gap: 6px; }
+.thumbs img { width: 56px; height: 36px; object-fit: cover; border-radius: 6px; border: 0.5px solid rgba(255,255,255,0.18); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #8e8e93; }
 .dot-rec { background: var(--rec); animation: breathe 2.2s ease-in-out infinite; }
 .count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11.5px; }

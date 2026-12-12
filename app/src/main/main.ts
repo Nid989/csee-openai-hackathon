@@ -61,7 +61,7 @@ async function shoot(w: BrowserWindow, query: Record<string, string>, dir: strin
   const { mkdir, writeFile } = await import('node:fs/promises');
   await mkdir(dir, { recursive: true });
   for (const p of ['felix', 'pip', 'clippy']) {
-    for (const preview of ['watching', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'not-now', 'off']) {
+    for (const preview of ['watching', 'learning', 'learning-paused', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'review-frames', 'not-now', 'off']) {
       await w.loadFile(path.join(root, 'dist/renderer/index.html'), { query: { ...query, pet: p, preview } });
       await new Promise((r) => setTimeout(r, 1400));
       const img = await w.webContents.capturePage();
@@ -94,7 +94,7 @@ function buildTray() {
     tray.setToolTip('Pet');
   }
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: watching ? 'Watching' : 'Paused', type: 'checkbox', checked: watching, accelerator: 'Cmd+Shift+.', click: () => setWatching(!watching) },
+    { label: 'Learning Mode', type: 'checkbox', checked: watching, accelerator: 'Cmd+Shift+.', click: () => setWatching(!watching) },
     { type: 'separator' },
     { label: 'Felix', type: 'radio', checked: pet === 'felix', click: () => setPet('felix') },
     { label: 'Pip', type: 'radio', checked: pet === 'pip', click: () => setPet('pip') },
