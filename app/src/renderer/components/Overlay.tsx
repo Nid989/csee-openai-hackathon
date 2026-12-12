@@ -250,7 +250,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     <div className="overlay" style={{ width, height }}>
       {acting && <div className="edge-glow" aria-hidden="true" />}
 
-      <div className={`island-wrap ${wide ? 'island-wide' : ''}`} style={{
+      <div className={`island-wrap ${wide ? 'island-wide' : ''} ${settingsOpen && !card ? 'island-settings' : ''}`} style={{
         // Centred by transform, so only width animates and the centre never drifts.
         left: '50%', transform: 'translateX(-50%)', width: islandW, height: islandH, minWidth: NOTCH, minHeight: menuBar,
         transition: `width var(--island-t) ${growW ? 'var(--spring)' : SHRINK}, height var(--island-t) ${growH ? 'var(--spring)' : SHRINK}`,

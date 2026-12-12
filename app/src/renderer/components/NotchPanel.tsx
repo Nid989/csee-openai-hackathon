@@ -25,7 +25,7 @@ export interface Settings {
 type ActionSetting = Extract<Setting, { kind: 'action' }>;
 
 /** Height of the panel below the menu bar, so the island can grow to fit it. Same for every tab, so the island does not jump. */
-export const NOTCH_PANEL_H = 278; // padding 12 + tabs 32 + gap 10 + body 206 (.notch-body) + padding 16
+export const NOTCH_PANEL_H = 320; // padding 14 + tabs 32 + gap 16 + body 236 (.notch-body) + padding 18 (+4 slack)
 
 export function NotchPanel({ settings, status, top, home, tab: initialTab }: {
   settings: Settings; top: number;
