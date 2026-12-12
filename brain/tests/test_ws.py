@@ -134,6 +134,11 @@ async def round_trip(tmp_path):
             }
             progress = [m for m in seen if m["type"] == "run:progress"]
             assert progress[-1]["done"] == 8 and progress[-1]["total"] == 8
+            # the planned steps come once, with the first frame; every frame names its step
+            steps = progress[0]["steps"]
+            assert steps and all(s["label"] and s["app"] in ("sheet", "browser") for s in steps)
+            assert not any("steps" in m for m in progress[1:])
+            assert all(m["stepId"] for m in progress)
             assert any(
                 m.get("note") == "used your rule" and "Lena Fischer" in m["label"] for m in progress
             )

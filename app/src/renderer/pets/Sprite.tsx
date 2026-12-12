@@ -12,14 +12,12 @@ interface Sheet {
   cellH: number;
   counts: number[];
   label: string;
-  /** Felix's sheet has the marble baked into his paws: masked while the marble is the cursor. */
-  bakedMarble?: boolean;
 }
 
 const STANDARD = [6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8];
 
 export const SHEETS: Record<PetKind, Sheet> = {
-  felix: { url: './felix/felix-spritesheet.webp', cellW: 192, cellH: 208, counts: STANDARD, label: 'Felix the cat', bakedMarble: true },
+  felix: { url: './felix/felix-spritesheet.webp', cellW: 192, cellH: 208, counts: STANDARD, label: 'Felix the cat' },
   pip: { url: './pip/pip-spritesheet.webp', cellW: 192, cellH: 208, counts: STANDARD, label: 'Pip' },
   clippy: { url: './clippy/clippy-spritesheet.webp', cellW: 100, cellH: 208, counts: [6, 8, 8, 4, 5, 8, 6, 6, 6, 4, 4], label: 'Clippy' },
 };
@@ -73,14 +71,14 @@ function useCell(kind: PetKind, mood: Mood): Cell {
 }
 
 /** A pet from its sprite sheet, standing on the bottom edge of a `width` x `height` box. */
-export function Sprite({ kind, mood, height = 64, width, holdsMarble = true }: { kind: PetKind; mood: Mood; height?: number; width: number; holdsMarble?: boolean }) {
+export function Sprite({ kind, mood, height = 64, width }: { kind: PetKind; mood: Mood; height?: number; width: number }) {
   const sheet = SHEETS[kind];
   const [row, col] = useCell(kind, mood);
   const w = (height * sheet.cellW) / sheet.cellH;
   return (
     <div className="pets-sprite" role="img" aria-label={sheet.label} style={{ width, height }}>
       <div
-        className={`pets-sprite__frame ${sheet.bakedMarble && !holdsMarble ? 'pets-sprite__frame--no-marble' : ''}`}
+        className="pets-sprite__frame"
         style={{
           backgroundImage: `url('${sheet.url}')`,
           width: w,

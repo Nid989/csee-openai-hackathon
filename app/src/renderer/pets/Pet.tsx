@@ -18,10 +18,9 @@ export const PET_KINDS: { kind: PetKind; name: string }[] = [
 
 /**
  * The notch pet from its sprite sheet. Transparent, no text, feet on the bottom edge.
- * `holdsMarble=false` once the marble has left to become the cursor (only Felix holds one).
  */
-export function Pet({ kind, mood, height = 64, holdsMarble = true }: { kind: PetKind; mood: Mood; height?: number; holdsMarble?: boolean }) {
-  return <Sprite kind={kind} mood={mood} height={height} width={height * PET_BOX[kind].ratio} holdsMarble={holdsMarble} />;
+export function Pet({ kind, mood, height = 64 }: { kind: PetKind; mood: Mood; height?: number }) {
+  return <Sprite kind={kind} mood={mood} height={height} width={height * PET_BOX[kind].ratio} />;
 }
 
 /** Launch argument / tray value -> a known pet (anything else: Felix). */

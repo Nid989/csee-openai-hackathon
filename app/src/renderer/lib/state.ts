@@ -1,5 +1,5 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Chip, Draft, Flag, Estimate, Learning, Mood, Option, Phase, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Chip, Draft, Flag, Estimate, Learning, Mood, Option, Phase, PlanStep, Routine, Target } from '../../shared/protocol';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
 
@@ -9,7 +9,7 @@ export interface View {
   /** Distinct actions of the current run, in order, for the detailed save card ("What I did"). */
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
-  run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string };
+  run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; steps?: PlanStep[]; stepId?: string };
   /** Names whose Send step ran, for the stage's mock sheet. */
   sent?: string[];
   question?: Question;
@@ -52,7 +52,10 @@ function step(view: View, msg: BrainMsg): View {
         ...fresh,
         // A frame already in flight must not un-pause the pet; resume is set locally when the user presses ▶.
         phase: view.phase === 'paused' ? 'paused' : 'working',
-        run: { id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note },
+        run: {
+          id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note,
+          steps: msg.steps ?? (view.run?.id === msg.runId ? view.run.steps : undefined), stepId: msg.stepId,
+        },
         sent: msg.label.startsWith('Send') && name && !sent.includes(name) ? [...sent, name] : sent,
         did: addAction(view.did, msg.label.split(' · ')[0]),
       };

@@ -327,6 +327,18 @@ def trace_step(p: Progress) -> None:
 # ---- the brain ----------------------------------------------------------------------------------
 
 
+def plan_steps(sop) -> list[dict]:
+    """Every step of the plan, in order, for the pet's step list while it runs."""
+    from executor.run import step_label
+
+    return [
+        {"id": n.id, "label": step_label(n),
+         "app": "sheet" if n.app_class == "spreadsheet" else "browser"}
+        for sg in sop.subgoals
+        for n in sg.nodes
+    ]
+
+
 def step_chips(tokens: list[str], limit: int = 3) -> list[dict]:
     """The routine's key steps as short chips for the offer card (Copy name -> Paste -> Send).
     Only steps a person would name; clicks into fields and outcome markers are left out."""
@@ -1078,7 +1090,11 @@ class Brain:
             "total": run["total"],
             "label": f"{p.label} · {p.name}",
             "parked": len(run["open"]),
+            "stepId": p.node_id,
         }
+        if not run.get("steps_sent"):  # the planned steps once per run, for the pet's step list
+            run["steps_sent"] = True
+            msg["steps"] = plan_steps(run["plan"].sop)
         if p.screen_point:
             w, h = self.screen
             msg["target"] = {

@@ -64,6 +64,24 @@ def park_timeout_from_env() -> float | None:
         t = 30.0
     return t if t > 0 else None
 
+def step_label(node: SopNode, rec: SourceRecord | None = None) -> str:
+    """Short label of a step for the pet ("Click Search"). Without a record: the generic step."""
+    if node.type == "DECIDE":
+        return "Pick profile"
+    if node.type == "GENERATE":
+        return "Write message"
+    what = (node.target.label if node.target and node.target.label else None) or node.field or ""
+    if rec is not None and "{" in what:  # "Click {lead.Name}" -> "Click Jan Weber"
+        what = subst(what, rec) or ""
+    what = re.sub(r"\{[^{}]*\}", "", what).strip()  # never show a raw placeholder
+    verb = VERB_LABEL.get(node.verb or "", "")
+    if node.verb == "click" and node.target and node.target.role == "textfield":
+        verb = "Click in"  # "Click in Message" (the box), not "Click Message" (the button)
+    if not what:
+        return node.goal[:28]
+    return f"{verb} {what}".strip()
+
+
 VERB_LABEL = {"navigate": "Open", "click": "Click", "input": "Type in", "paste": "Paste in",
               "submit": "Submit", "wait": "Wait for", "read_field": "Read", "focus_app": "Focus",
               "write_field": "Mark"}
@@ -324,20 +342,7 @@ class RunImpl:
         )
 
     def _label(self, node: SopNode, rec: SourceRecord | None = None) -> str:
-        if node.type == "DECIDE":
-            return "Pick profile"
-        if node.type == "GENERATE":
-            return "Write message"
-        what = (node.target.label if node.target and node.target.label else None) or node.field or ""
-        if rec is not None and "{" in what:  # "Click {lead.Name}" -> "Click Jan Weber"
-            what = subst(what, rec) or ""
-        what = re.sub(r"\{[^{}]*\}", "", what).strip()  # never show a raw placeholder
-        verb = VERB_LABEL.get(node.verb or "", "")
-        if node.verb == "click" and node.target and node.target.role == "textfield":
-            verb = "Click in"  # "Click in Message" (the box), not "Click Message" (the button)
-        if not what:
-            return node.goal[:28]
-        return f"{verb} {what}".strip()
+        return step_label(node, rec)
 
     async def _emit(self, rec: SourceRecord, node: SopNode, point=None, note=None, verified=False) -> None:
         p = Progress(

@@ -1,11 +1,13 @@
 // Everything the pet draws: the island growing out of the notch, the cat beside it,
 // the screen-edge glow while it acts, and the marble that works as its cursor.
-// Text stays to one short line per card; every action is a liquid-glass ✕ / ✓.
-import { useEffect, useState, type ReactNode } from 'react';
+// Text stays to one short line per card; every decision is a labelled pair of capsules.
+// The pet can be dragged anywhere; dropped near the notch it docks again. While it works,
+// a small window beside it lists the planned steps and marks the one being done.
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { PET_BOX, Pet } from '../pets/Pet';
 import { Marble } from '../pets/Marble';
-import { GlassButton } from './Glass';
+import { GlassButton, TextButton } from './Glass';
 import { host, launch } from '../lib/host';
 import { moodOf, type View } from '../lib/state';
 
@@ -18,7 +20,10 @@ interface Props {
 
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
 const EAR = 84;              // visible black beside the notch, room for two controls
-const PANEL = 400;
+const PANEL = 460;
+const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
+const STEPS_W = 250;
+const POS_KEY = 'pet-position';
 const SNOOZE_MIN = [1, 2, 5]; // "Not now" choices, in minutes
 
 export function Overlay({ view, pet, width, height, menuBar, detailed = false, send, onWatch, onAnswered }: Props) {
@@ -66,23 +71,54 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   // app outside the allowlist is in front: the cat slides behind the notch; the ears still say why.
   const catHidden = hidden || !!learning?.paused;
 
+  // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
+  const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
+  const [dragging, setDragging] = useState(false);
+  const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
+  const dockX = width - petRight - petW;
+  const pos = free ? { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) } : { x: dockX, y: 2 };
+
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat. The marble never blocks the desktop.
   useEffect(() => {
-    host.setRects(hidden ? [] : [[left, 0, islandW, islandH], ...(catHidden ? [] : [[width - petRight - petW, 2, petW, petH]])]);
-  }, [hidden, catHidden, left, islandW, islandH, petRight, petW, petH, width]);
+    // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
+    host.setRects(hidden ? [] : dragging ? [[0, 0, width, height]] : [[left, 0, islandW, islandH], ...(catHidden ? [] : [[pos.x, pos.y, petW, petH]])]);
+  }, [hidden, catHidden, dragging, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
     if (phase === 'watching' || phase === 'muted') onWatch(false);
   };
 
+  const onDown = (e: ReactPointerEvent) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    grab.current = { px: e.clientX, py: e.clientY, x: pos.x, y: pos.y, moved: false };
+  };
+  const onMove = (e: ReactPointerEvent) => {
+    const g = grab.current;
+    if (!g) return;
+    const dx = e.clientX - g.px, dy = e.clientY - g.py;
+    if (!g.moved && Math.hypot(dx, dy) < 4) return; // a click, not a drag
+    if (!g.moved) { g.moved = true; setDragging(true); }
+    setFree({ x: g.x + dx, y: g.y + dy });
+  };
+  const onUp = () => {
+    const g = grab.current;
+    grab.current = null;
+    if (!g) return;
+    if (!g.moved) return onPetClick();
+    setDragging(false);
+    const near = Math.hypot(pos.x - dockX, pos.y - 2) < DOCK_SNAP;
+    setFree(near ? null : pos);
+    savePos(near ? null : pos);
+  };
+
   const small = Math.min(28, menuBar - 6);
 
   return (
     <div className="overlay" style={{ width, height }}>
-      <GlassFilter />
       {acting && <div className="edge-glow" aria-hidden="true" />}
 
       <div className="island-wrap" style={{ left, width: islandW, height: islandH }}
@@ -141,13 +177,11 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
                 <>
                   <Line title="Ask me again in" />
                   <div className="actions">
-                    {SNOOZE_MIN.map((m) => (
-                      <button key={m} type="button" className="glass-pill snooze" onPointerEnter={() => host.setHit(true)}
-                        onClick={() => { setSnoozing(null); send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now', muteMinutes: m }); }}>
-                        <span>{m} min</span>
-                      </button>
-                    ))}
                     <GlassButton icon="x" label="Back" onClick={() => setSnoozing(null)} />
+                    {SNOOZE_MIN.map((m) => (
+                      <TextButton key={m} label={`${m} min`}
+                        onClick={() => { setSnoozing(null); send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now', muteMinutes: m }); }} />
+                    ))}
                   </div>
                 </>
               ) : (
@@ -241,29 +275,19 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       {phase === 'working' && !run && <div className="note" role="status" style={{ left: width / 2, top: islandH + 8 }}><Marble size={12} theme={pet} spinning />Starting…</div>}
       {phase === 'working' && !run?.note && view.held ? <div className="note" style={{ left: width / 2, top: islandH + 8 }}><span className="warn">!</span>{view.held} held back for you</div> : null}
 
-      <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''}`} aria-hidden={catHidden}
-        style={{ right: petRight, top: 2, height: petH, ['--hide-x' as string]: `${Math.round(petW)}px` }}
-        role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching'}
-        onClick={onPetClick} onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
-        <Pet kind={pet} mood={moodOf(view)} height={petH} holdsMarble={!acting} />
+      {acting && run && <StepList run={run} paused={phase === 'paused'} pet={pet} anchor={{ x: pos.x, y: pos.y, w: petW, h: petH }} width={width} height={height} />}
+
+      <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''} ${dragging ? 'is-dragging' : ''}`} aria-hidden={catHidden}
+        style={{ left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round(free ? 24 : petW)}px` }}
+        role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching (drag to move)'}
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
+        <Pet kind={pet} mood={moodOf(view)} height={petH} />
         {parked && <span className="badge" aria-hidden="true">{run?.parked || 1}</span>}
       </div>
 
-      {acting && <MarbleCursor pet={pet} start={{ x: left - petH * 0.4, y: petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
+      {acting && <MarbleCursor pet={pet} start={{ x: pos.x + petW * 0.3, y: pos.y + petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
     </div>
-  );
-}
-
-/** Liquid-glass lens: a soft bevel that bends what sits behind a control (kube.io / liquid-glass-electron recipe). */
-function GlassFilter() {
-  return (
-    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
-      <filter id="lg-refract" x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise" />
-        <feGaussianBlur in="noise" stdDeviation="2" result="map" />
-        <feDisplacementMap in="SourceGraphic" in2="map" scale="14" xChannelSelector="R" yChannelSelector="G" />
-      </filter>
-    </svg>
   );
 }
 
@@ -307,10 +331,73 @@ function Line({ title, sub, small }: { title: string; sub?: ReactNode; small?: b
 function Actions({ no, yes }: { no: { label: string; onClick: () => void }; yes: { label: string; onClick: () => void } }) {
   return (
     <div className="actions">
-      <GlassButton icon="x" label={no.label} onClick={no.onClick} />
-      <GlassButton icon="check" tone="go" label={yes.label} onClick={yes.onClick} />
+      <TextButton label={no.label} onClick={no.onClick} />
+      <TextButton primary label={yes.label} onClick={yes.onClick} />
     </div>
   );
+}
+
+type RunView = NonNullable<View['run']>;
+
+/** The plan beside the pet: every step of one lead, done ones ticked, the current one lit. */
+function StepList({ run, paused, pet, anchor, width, height }: { run: RunView; paused: boolean; pet: PetKind; anchor: { x: number; y: number; w: number; h: number }; width: number; height: number }) {
+  const [action, name] = run.label.split(' · ');
+  // Older brains send no plan: then the steps are the actions seen so far, in order.
+  const seen = useRef<string[]>([]);
+  if (action && !seen.current.includes(action)) seen.current = [...seen.current, action];
+  const steps = run.steps?.length ? run.steps : seen.current.map((l) => ({ id: l, label: l, app: 'browser' as const }));
+  const at = Math.max(0, run.stepId ? steps.findIndex((s) => s.id === run.stepId) : steps.findIndex((s) => s.label === action));
+  const lead = Math.min(run.done + 1, run.total);
+
+  // Beside the pet, on the side with room; below it when it sits at the top of the screen.
+  const listH = 58 + steps.length * 30;
+  const below = anchor.y + anchor.h + 8 + listH < height;
+  const x = clamp(anchor.x + anchor.w - STEPS_W, 8, width - STEPS_W - 8);
+  const y = below ? anchor.y + anchor.h + 8 : Math.max(8, anchor.y - listH - 8);
+
+  return (
+    <div className="steps" role="status" aria-live="polite" style={{ left: x, top: y, width: STEPS_W }}>
+      <div className="steps-head">
+        <span className="steps-title">{paused ? 'Paused' : `Lead ${lead} of ${run.total}`}</span>
+        {name && <span className="steps-name">{name}</span>}
+      </div>
+      <ol className="steps-list">
+        {steps.map((s, i) => {
+          const state = i < at ? 'done' : i === at ? 'now' : 'next';
+          return (
+            <li key={s.id} className={`step step-${state}`} aria-current={state === 'now' ? 'step' : undefined}>
+              <span className="step-mark">
+                {state === 'done' ? <Check /> : state === 'now' ? (paused ? <span className="step-dot" /> : <Marble size={12} theme={pet} spinning />) : <span className="step-ring" />}
+              </span>
+              <span className="step-label">{s.label}</span>
+              <span className="step-app"><AppGlyph app={s.app} /></span>
+            </li>
+          );
+        })}
+      </ol>
+      {run.note && <div className="steps-note">{run.note}</div>}
+    </div>
+  );
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.min(Math.max(v, lo), Math.max(lo, hi));
+}
+
+function loadPos(): { x: number; y: number } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null');
+    return v && typeof v.x === 'number' && typeof v.y === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePos(p: { x: number; y: number } | null) {
+  try {
+    if (p) localStorage.setItem(POS_KEY, JSON.stringify(p));
+    else localStorage.removeItem(POS_KEY);
+  } catch { /* storage off: the position lasts until restart */ }
 }
 
 function Check() {
