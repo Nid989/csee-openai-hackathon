@@ -1,4 +1,4 @@
-// T0029: the forecast in the notch: what the recruiter does next, several steps ahead.
+// T0030: the forecast in the notch: what the recruiter does next, several steps ahead.
 // The list moves on as they work. "Finish this one" does the steps; each step others can see
 // shows its exact text first and waits for an OK.
 import type { Forecast, PetKind, PetMsg } from '../../shared/protocol';

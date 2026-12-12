@@ -1,6 +1,6 @@
 import { WebSocketServer } from 'ws';
 import { createEngine } from '../src/shared/engine.js';
-import { SCENARIO } from '../src/shared/scenario.js';
+import { SCENARIOS } from '../src/shared/scenario.js'; // T0027
 
 /**
  * @typedef {import('../src/shared/protocol.ts').BrainMsg} BrainMsg
@@ -17,6 +17,7 @@ const DEFAULT_PORT = 8787;
 function parseArgs(argv) {
   let fast = false;
   let port = DEFAULT_PORT;
+  let flow = 'outreach'; // T0027
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -26,6 +27,10 @@ function parseArgs(argv) {
       port = Number(argv[++i]);
     } else if (arg.startsWith('--port=')) {
       port = Number(arg.slice('--port='.length));
+    } else if (arg === '--flow' && i + 1 < argv.length) { // T0027
+      flow = argv[++i];
+    } else if (arg.startsWith('--flow=')) { // T0027
+      flow = arg.slice('--flow='.length);
     } else if (arg === '--help' || arg === '-h') {
       printUsage();
       process.exit(0);
@@ -42,17 +47,24 @@ function parseArgs(argv) {
     process.exit(1);
   }
 
-  return { fast, port };
+  if (!Object.hasOwn(SCENARIOS, flow)) { // T0027
+    console.error(`Unknown flow: ${flow}`);
+    printUsage();
+    process.exit(1);
+  }
+
+  return { fast, port, flow };
 }
 
 function printUsage() {
-  console.log('Usage: node scripts/fake-brain.mjs [--fast] [--port N]');
+  console.log('Usage: node scripts/fake-brain.mjs [--fast] [--port N] [--flow outreach|crm]');
   console.log('  --fast    Divide all scenario timings by 10');
+  console.log('  --flow F  Scenario: outreach (default) or crm (Leads → CRM)'); // T0027
   console.log(`  --port N  Port to listen on (default ${DEFAULT_PORT})`);
 }
 
 /**
- * @param {typeof SCENARIO} base
+ * @param {(typeof SCENARIOS)[keyof typeof SCENARIOS]} base // T0027
  * @param {number} factor
  */
 function scaleScenario(base, factor) {
@@ -69,8 +81,8 @@ function scaleScenario(base, factor) {
   };
 }
 
-const { fast, port } = parseArgs(process.argv.slice(2));
-const scenario = fast ? scaleScenario(SCENARIO, 10) : SCENARIO;
+const { fast, port, flow } = parseArgs(process.argv.slice(2));
+const scenario = fast ? scaleScenario(SCENARIOS[/** @type {keyof typeof SCENARIOS} */ (flow)], 10) : SCENARIOS[/** @type {keyof typeof SCENARIOS} */ (flow)]; // T0027
 
 const wss = new WebSocketServer({ host: HOST, port, path: PATH });
 let connSeq = 0;
@@ -120,7 +132,7 @@ wss.on('connection', (ws, req) => {
 wss.on('listening', () => {
   const addr = wss.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-  console.log(`fake-brain listening on ws://${HOST}:${actualPort}${PATH} (fast=${fast})`);
+  console.log(`fake-brain listening on ws://${HOST}:${actualPort}${PATH} (fast=${fast}, flow=${flow})`);
   printUsage();
   console.log('Press Ctrl+C to stop.');
 });

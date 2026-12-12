@@ -42,11 +42,13 @@ from executor.excel import ExcelBook
 from executor.lanes import Lane, SelectorLane, default_lanes
 from executor.ledger import Ledger
 from executor.notes import NotesBook
+from executor.pdf import PdfBook  # T0024
 from executor.rules import MissingInput, decide, header_value, question_options, subst
 from executor.step_loop import StepResult as LaneResult
 from executor.step_loop import UnexpectedScreen, run_step
 from executor.suggest import UNSET, default_decide, suggest_profile
 from sensor.notes import is_notes_source
+from sensor.pdf import is_pdf_source  # T0024
 from sensor.schema import SourceRecord
 
 HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
@@ -141,6 +143,13 @@ class _Announcer:
         await asyncio.sleep(self.run.pace)
 
 
+def _done_status(source_id: str | None) -> str:
+    """The Status a verified record gets: a note "Posted" (T0018), an invoice "Booked" (T0024)."""
+    if is_notes_source(source_id):
+        return "Posted"
+    return "Booked" if is_pdf_source(source_id) else "Sent"
+
+
 def now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -167,6 +176,7 @@ class RunImpl:
         self.ledger = ledger or Ledger()
         if drivers is None:
             book = (NotesBook(plan.source_id) if is_notes_source(plan.source_id)  # T0018
+                    else PdfBook(plan.source_id) if is_pdf_source(plan.source_id)  # T0024
                     else ExcelBook(plan.source_id, workbook_path))
             browser, excel = BrowserDriver(), ExcelDriver(book)
             self.drivers: list[Driver] = [browser, excel]
@@ -490,7 +500,7 @@ class RunImpl:
                     None) or SopNode(
             id="auto-status", goal="Mark the lead as Sent", type="EXECUTE", app_class="spreadsheet",
             verb="write_field", field="Status",  # T0018: a note is marked Posted (✅), a lead Sent
-            slot=ValueRef(kind="constant", source="Posted" if is_notes_source(self.plan.source_id) else "Sent"),
+            slot=ValueRef(kind="constant", source=_done_status(self.plan.source_id)),
         )
         res = LaneResult(False, "", "not run", False, "failed")
         for _attempt in range(2):

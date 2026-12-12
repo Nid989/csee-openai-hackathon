@@ -1,4 +1,4 @@
-"""T0029: the live forecast follows the human and never shows itself to others without an OK."""
+"""T0030: the live forecast follows the human and never shows itself to others without an OK."""
 
 import asyncio
 

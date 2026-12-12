@@ -31,6 +31,8 @@ from playwright.async_api import Browser, BrowserContext, Frame, Page, Playwrigh
 
 from sensor.excel import ExcelLiveState, poll_excel_live
 from sensor.notes import NOTES_APP, NOTES_BUNDLE_ID, NotesSource, is_notes_source, match_clip
+from sensor.pdf import PDF_APP, PREVIEW_BUNDLE_ID, PdfSource, is_pdf_source  # T0024
+from sensor.pdf import match_clip as match_pdf_clip  # T0024
 from sensor.schema import AppRef, Observation, ObsKind, Scope, SourceSnapshot, Target
 
 CHROME_APP = AppRef(
@@ -954,6 +956,8 @@ class SensorImpl:
             )
         if bundle_id == NOTES_BUNDLE_ID and is_notes_source(self.scope.workbook):  # T0018
             return NOTES_APP
+        if bundle_id == PREVIEW_BUNDLE_ID and is_pdf_source(self.scope.workbook):  # T0024
+            return PDF_APP
         if bundle_id in EXCEL_BUNDLE_IDS and self.scope.workbook:
             return AppRef(
                 bundle_id=bundle_id,
@@ -976,6 +980,8 @@ class SensorImpl:
         self._tasks.append(asyncio.create_task(self._focus_loop()))
         if is_notes_source(self.scope.workbook):  # T0018: Apple Notes folder as the source
             self._tasks.append(asyncio.create_task(self._notes_loop()))
+        elif is_pdf_source(self.scope.workbook):  # T0024: a folder of invoice PDFs as the source
+            self._tasks.append(asyncio.create_task(self._pdf_loop()))
         elif self.scope.workbook:
             self._tasks.append(asyncio.create_task(self._excel_loop()))
 
@@ -1379,6 +1385,60 @@ class SensorImpl:
     async def _notes_loop(self) -> None:
         while self._running:
             await self.poll_notes_once()
+            await asyncio.sleep(self._poll_interval)
+
+    # ---- PDF invoice enricher (T0024): a copy from an invoice PDF -> copy + record_ref ----
+
+    def _chrome_shows_pdf(self) -> bool:
+        """Chrome's PDF viewer: some open tab is a .pdf (CDP cannot tell which tab is active)."""
+        if self._browser is None:
+            return False
+        return any(urlsplit(pg.url).path.lower().endswith(".pdf")
+                   for ctx in self._browser.contexts for pg in ctx.pages)
+
+    async def poll_pdf_once(self) -> None:
+        pb_now = self._pasteboard_count_provider()
+        front = self._frontmost_provider()
+        viewer = front is not None and (
+            front[0] == PREVIEW_BUNDLE_ID
+            or (front[0] in BROWSER_BUNDLE_IDS and self._chrome_shows_pdf())
+        )
+        if not viewer or pb_now == self._last_pb_count:
+            self._last_pb_count = pb_now  # out-of-scope copies never fire later
+            return
+        self._last_pb_count = pb_now
+        clip = (self._custom_clipboard_reader() if self._custom_clipboard_reader is not None
+                else read_pasteboard_text())
+        try:
+            snap = await asyncio.to_thread(PdfSource(self.scope.workbook or "").snapshot)
+        except Exception:
+            return
+        ref, value = match_pdf_clip(snap, clip)
+        if ref is None:  # no invoice field, or a field shared by several invoices: not recorded
+            return
+        self._emit(
+            Observation(
+                id=f"obs-{uuid4().hex[:12]}",
+                ts=int(time.time() * 1000),
+                session_id=self.session_id,
+                actor=self.actor,
+                kind="copy",
+                app=PDF_APP,  # the source, also when Chrome's viewer showed the PDF
+                context_id=snap.source_id,
+                doc_ref=snap.source_id,
+                target=Target(role="cell", label=ref["field"], hints={"field": ref["field"]},
+                              via="app"),
+                text=redact_text(value) if value else None,
+                clip_hash=compute_clip_hash(self._session_key, clip),
+                value_shape=infer_value_shape(value),
+                key="Cmd+C",
+                record_ref=ref,
+            )
+        )
+
+    async def _pdf_loop(self) -> None:
+        while self._running:
+            await self.poll_pdf_once()
             await asyncio.sleep(self._poll_interval)
 
     async def _excel_loop(self) -> None:

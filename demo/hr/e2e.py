@@ -1,4 +1,4 @@
-"""Live check of the recruiting forecast (T0029), beside a running demo: own ports, own Chrome.
+"""Live check of the recruiting forecast (T0030), beside a running demo: own ports, own Chrome.
 
     (cd app && npx vite build --outDir /tmp/pet-dist --emptyOutDir)
     LLM_CACHE=on uv run python -m demo.hr.e2e /tmp/pet-dist [screenshot dir]

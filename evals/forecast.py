@@ -1,4 +1,4 @@
-"""How far ahead is the forecast right? Held-out open cases vs. what the recruiter did (T0029).
+"""How far ahead is the forecast right? Held-out open cases vs. what the recruiter did (T0030).
 
     uv run python -m evals.forecast          # about 45 cheap calls; LLM_CACHE=on replays them
 

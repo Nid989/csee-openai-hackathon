@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""Recruiting workspace of the HR demo (T0029): fictional applicants, no real brand.
+"""Recruiting workspace of the HR demo (T0030): fictional applicants, no real brand.
 
     uv run python -m demo.hr.site            # http://127.0.0.1:8793
     curl -X POST http://127.0.0.1:8793/__reset

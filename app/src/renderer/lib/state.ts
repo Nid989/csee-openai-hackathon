@@ -6,7 +6,7 @@ type Question = { id: string; rowId: string; prompt: string; options: Option[] }
 
 export interface View {
   phase: Phase;
-  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null };
+  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null; workflowName?: string; workflowKey?: string }; // T0027: workflow
   /** Distinct actions of the current run, in order, for the detailed save card ("What I did"). */
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
@@ -36,7 +36,7 @@ export interface View {
   settingsTab?: Tab;
   /** T0021: the notch home (KPIs, saved routines, allowlist, recorder); kept across every phase. */
   home?: Home;
-  /** T0029: the recruiter's next steps; kept across phases until watching goes off. */
+  /** T0030: the recruiter's next steps; kept across phases until watching goes off. */
   forecast?: Forecast;
 }
 
@@ -69,7 +69,8 @@ function step(view: View, msg: BrainMsg): View {
     case 'watch:state':
       return { phase: msg.watching ? 'watching' : 'off' };
     case 'pet:suggest':
-      return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount, steps: msg.steps, estimate: msg.estimate } };
+      return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount, steps: msg.steps, estimate: msg.estimate,
+        workflowName: msg.workflowName, workflowKey: msg.workflowKey } }; // T0027
     case 'run:preflight':
       return { phase: 'preflight', preflight: { runId: msg.runId, draftVersion: msg.draftVersion, drafts: msg.drafts, flagged: msg.flagged } };
     case 'run:progress': {

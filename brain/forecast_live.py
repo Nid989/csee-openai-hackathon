@@ -1,4 +1,4 @@
-"""The live forecast (T0029): follows the recruiter in the recruiting workspace, forecasts the next
+"""The live forecast (T0030): follows the recruiter in the recruiting workspace, forecasts the next
 steps, and, when asked, does them in Chrome.
 
 Wire: brain -> pet `forecast:state {...}` (see state()) and `forecast:clear`.

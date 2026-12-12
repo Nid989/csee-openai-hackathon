@@ -1,5 +1,5 @@
 // Fixed states for the stage's preview buttons and for screenshots (npm run shoot).
-import { SCENARIO } from '../../shared/scenario.js';
+import { CRM_SCENARIO, SCENARIO } from '../../shared/scenario.js'; // T0027: CRM_SCENARIO
 import type { Forecast, Home } from '../../shared/protocol';
 import type { View } from './state';
 
@@ -24,7 +24,7 @@ const home: Home = {
   allowlist: { apps: { chrome: true, excel: true, notes: false }, origins: ['http://127.0.0.1:8790', 'https://www.linkedin.com'], workbooks: ['leads.xlsx', 'leads-fresh-reordered.xlsx', 'notes:Post ideas'] },
   recording: { on: true, since: Date.now() - 42_000, count: 17 },
 };
-// T0029: an applicant of demo/hr, as brain/forecast_live.py sends it
+// T0030: an applicant of demo/hr, as brain/forecast_live.py sends it
 const forecast: Forecast = {
   caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
   steps: [
@@ -41,6 +41,11 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Offer', view: { phase: 'offer', suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8,
     steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Paste', app: 'browser' }, { label: 'Send', app: 'browser' }],
     estimate: { byHandMin: 12, petMin: 1 } } } },
+  // T0027: Leads → CRM offer and its field-table preflight
+  { label: 'Offer CRM', view: { phase: 'offer', suggestion: { id: 'preview', message: CRM_SCENARIO.message, eligible: 7, workflowName: CRM_SCENARIO.workflowName, workflowKey: CRM_SCENARIO.workflowKey,
+    steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Fill form', app: 'browser' }, { label: 'Save contact', app: 'browser' }],
+    estimate: { byHandMin: 10, petMin: 1 } } } },
+  { label: 'Preflight CRM', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: CRM_SCENARIO.drafts, flagged: CRM_SCENARIO.flagged } } },
   { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
   { label: 'Preflight', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: SCENARIO.drafts, flagged: SCENARIO.flagged } } },
   { label: 'Working', view: { phase: 'working', sent, run: { ...run, done: 2, label: 'Copy Name · Lena Fischer', stepId: 's1', target: { fx: 0.12, fy: 0.30 } } } },
@@ -57,7 +62,11 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Settings start', view: { phase: 'watching', learning, settingsOpen: true, home } }, // T0021: notch tabs
   { label: 'Settings apps', view: { phase: 'watching', settingsOpen: true, settingsTab: 'apps', home } },
   { label: 'Settings routines', view: { phase: 'watching', settingsOpen: true, settingsTab: 'routines', home } },
+  { label: 'Settings grouped', view: { phase: 'watching', settingsOpen: true, settingsTab: 'routines', home: { ...home, routines: [ // T0027
+    { ...home.routines[0], workflowKey: 'sheet|network|click:send', workflowName: 'Leads → network' },
+    { id: 'add-a-contact', name: 'Add a contact', whenToUse: 'A lead has no CRM entry yet: fill the contact form, mark Added', version: 1, steps: 6, apps: ['spreadsheet', 'browser'], savedAt: Date.now() - 3_600_000, workflowKey: 'sheet|crm|click:save-contact', workflowName: 'Leads → CRM' },
+  ] } } },
   { label: 'Settings settings', view: { phase: 'watching', settingsOpen: true, settingsTab: 'settings', home } },
-  { label: 'Forecast', view: { phase: 'watching', learning, forecast } }, // T0029
+  { label: 'Forecast', view: { phase: 'watching', learning, forecast } }, // T0030
   { label: 'Forecast-ask', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'ask', steps: [forecast.steps[2]], ask: { id: 'a', text: 'Simon Falk applied for Data Engineer, but his CV shows no production work with Python, SQL or pipelines, only a weekend bootcamp. Should we still invite him?' } } } },
 ];
