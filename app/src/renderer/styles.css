@@ -31,7 +31,9 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 
 .island-wrap {
   position: absolute; top: 0; z-index: 10;
-  transition: left 0.45s var(--spring), width 0.45s var(--spring), height 0.45s var(--spring);
+  /* T0020: set inline by Overlay: springy when growing, no overshoot when shrinking. */
+  --island-t: 0.45s;
+  transition: width var(--island-t) var(--spring), height var(--island-t) var(--spring);
 }
 /* Concave shoulders where the island meets the top edge, like the hardware notch. */
 .island-wrap::before, .island-wrap::after { content: ""; position: absolute; top: 0; width: 8px; height: 8px; }
@@ -159,6 +161,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel, .steps { animation: none; }
   .island, .island-wrap, .pet-seat, .marble-cursor { transition-duration: 0.01s; }
+  .island-wrap { --island-t: 0.01s; }
 }
 
 /* ---------- stage (test view) ---------- */

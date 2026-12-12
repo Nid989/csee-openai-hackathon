@@ -9,18 +9,14 @@
   animation: peek-in 0.5s ease-out both;
 }
 .peek .peek-cat { pointer-events: auto; }
-/* Pulling: no clip, the whole pet follows the pointer; the island still covers what is behind it. */
-.peek.is-pulling, .peek-pulled { cursor: grabbing; overflow: visible; }
 .peek-cat {
   position: absolute;
   transform: rotate(var(--rot));
   transition: transform 0.35s var(--spring), opacity 0.3s, filter 0.3s;
   animation: peek-wiggle 4.8s ease-in-out 1s infinite;
 }
-.peek:hover .peek-cat, .peek.is-pulling .peek-cat { animation: none; }
+.peek:hover .peek-cat { animation: none; }
 .peek:not(.peek-asleep):hover .peek-cat { transform: translateX(var(--nudge)) rotate(var(--rot)); }
-.peek.is-pulling .peek-cat { transition: none; }
-.peek-pulled .peek-cat { transform: translateY(18px) scale(1.1); opacity: 0; transition-duration: 0.5s; }
 
 .peek-asleep { cursor: default; }
 .peek-asleep .peek-cat { animation: none; filter: saturate(0.4) brightness(0.8); }
@@ -72,10 +68,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .peek, .peek-cat, .peek-z { animation: none; transition-duration: 0.01s; }
+  .pet-seat.pet-unpeek { animation: none; }
 }
 
-/* Pulled out of the notch: the pet pops up at the drop point instead of sliding there. */
-.pet-seat.pet-landing { transition: opacity 0.25s, transform 0.45s var(--spring); }
+/* Pulled out of the notch: the real pet takes over the drag right where the peek was, no fade or
+   slide; it starts with the peek's lean and size and straightens up around the grabbed ear. */
+.pet-seat.pet-unpeek, .pet-seat.is-dragging.pet-unpeek { transition: none; animation: pet-unpeek 0.35s var(--spring); }
+@keyframes pet-unpeek { from { transform: rotate(var(--from-rot)) scale(var(--from-scale)); } }
 
 /* Wide island (a card or the settings panel): the ear controls line up with the card's content
    and get the same breathing room from the rounded edge. */
