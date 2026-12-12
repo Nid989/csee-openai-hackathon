@@ -11,11 +11,11 @@ import { moodOf, type View } from '../lib/state';
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
-  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save') => void;
+  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume') => void;
 }
 
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
-const EAR = 72;              // visible black beside the notch, for the one control
+const EAR = 84;              // visible black beside the notch, room for two controls
 const PANEL = 400;
 
 export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered }: Props) {
@@ -32,27 +32,29 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : rule ? 'rule'
     : phase === 'done' && result?.canSave ? 'save'
     : null;
-  const cardH = card === 'question' ? 52 + (question!.options.length + 1) * 40
-    : card === 'preflight' || card === 'rule' ? 76 : card ? 60 : 0;
+  const cardH = card === 'question' ? 44 + (question!.options.length + 1) * 40
+    : card === 'rule' ? 76 : card === 'preflight' && preflight!.flagged.length ? 76 : card ? 60 : 0;
 
   const ears = phase === 'off' || acting || phase === 'done';
   const islandW = card ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = menuBar + cardH;
   const left = (width - islandW) / 2;
   const petH = Math.round(menuBar * (pet === 'felix' ? 2.1 : 1.7));
-  const overlap = card ? 0.12 : pet === 'felix' ? 0.5 : 0.3;
+  // Beside the hardware notch the cat must not overlap it: the notch has no pixels.
+  const overlap = card ? 0.12 : !ears ? 0 : pet === 'felix' ? 0.5 : 0.3;
   const petRight = width - left - petH * overlap;
   const petW = petH * (pet === 'felix' ? 1.4 : 2.2);
   const parked = question && laterId === question.id;
 
-  useEffect(() => { host.setRunActive(acting || phase === 'offer' || phase === 'preflight'); }, [acting, phase]);
+  // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
+  useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat. The marble never blocks the desktop.
   useEffect(() => {
     host.setRects([[left, 0, islandW, islandH], [width - petRight - petW, 2, petW, petH]]);
   }, [left, islandW, islandH, petRight, petW, petH, width]);
 
   const onPetClick = () => {
-    if (parked) return setLaterId(null);
+    if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
     if (phase === 'watching' || phase === 'muted' || phase === 'off') onWatch(phase === 'off');
   };
 
@@ -69,17 +71,16 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {phase === 'off' && <GlassButton size={small} icon="play" tone="go" label="Start watching" onClick={() => onWatch(true)} />}
             {phase === 'working' && run && (
               <>
-                <span className="count">{run.done}/{run.total}</span>
-                <GlassButton size={small} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
+<GlassButton size={small} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
               </>
             )}
             {phase === 'paused' && run && (
               <>
-                <GlassButton size={small} icon="play" tone="go" label="Resume" onClick={() => send({ type: 'run:resume', runId: run.id })} />
+                <GlassButton size={small} icon="play" tone="go" label="Resume" onClick={() => { send({ type: 'run:resume', runId: run.id }); onAnswered('resume'); }} />
                 <GlassButton size={small} icon="x" tone="stop" label="End run" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
               </>
             )}
-            {phase === 'done' && result && !card && (
+            {phase === 'done' && result && result.verified > 0 && !card && (
               <span className="done-mark" aria-label={`${result.verified} sent`}><Check />{result.verified}</span>
             )}
           </div>
@@ -97,7 +98,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             <Card>
               <Line
                 title={`${preflight.drafts.length - preflight.flagged.length} messages ready`}
-                sub={preflight.flagged.length ? <><span className="warn">!</span>{preflight.flagged.map((f) => f.issue).join(', ')}, skipped</> : `“${preflight.drafts[0]?.text}”`} />
+                sub={preflight.flagged.length ? <><span className="warn">!</span>{preflight.flagged.map((f) => f.issue).join(', ')}, skipped</> : undefined} />
               <Actions
                 no={{ label: 'Cancel', onClick: () => send({ type: 'run:cancel', runId: preflight.runId }) }}
                 yes={{ label: 'Start', onClick: () => send({ type: 'run:approve', runId: preflight.runId, draftVersion: preflight.draftVersion, drafts: preflight.drafts, skippedIds: preflight.flagged.map((f) => f.rowId) }) }} />
@@ -106,12 +107,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
           {card === 'question' && question && run && (
             <div className="panel panel-col" style={{ top: menuBar }}>
-              <div className="panel-foot">
-                <Line title={question.prompt} />
-                <GlassButton icon="x" label="Ask me later" size={30} onClick={() => setLaterId(question.id)} />
-              </div>
+              <Line title={question.prompt} />
               {question.options.map((o) => (
-                <button key={o.id} type="button" className="option glass-pill"
+                <button key={o.id} type="button" className={`option glass-pill ${o.evidence.length ? 'glass-pill-match' : ''}`}
                   onClick={() => { send({ type: 'run:answer', runId: run.id, questionId: question.id, pick: o.id, scope: remember ? 'remember' : 'this_row' }); onAnswered('question'); }}>
                   <span>{o.label}</span>
                   {o.evidence.map((e) => <span key={e} className="evidence"><Check />{e}</span>)}
@@ -126,7 +124,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
           {card === 'rule' && rule && run && (
             <Card>
-              <Line title="Save this rule?" sub={rule.text} />
+              <Line title={rule.text} small />
               <Actions
                 no={{ label: 'Just this once', onClick: () => { send({ type: 'skill:rule-decision', runId: run.id, ruleId: rule.id, decision: 'once' }); onAnswered('rule'); } }}
                 yes={{ label: 'Save rule', onClick: () => { send({ type: 'skill:rule-decision', runId: run.id, ruleId: rule.id, decision: 'save' }); onAnswered('rule'); } }} />
@@ -166,8 +164,8 @@ function Card({ children }: { children: ReactNode }) {
   return <div className="panel"><div className="panel-foot">{children}</div></div>;
 }
 
-function Line({ title, sub }: { title: string; sub?: ReactNode }) {
-  return <div className="line"><span className="ask">{title}</span>{sub && <span className="sub">{sub}</span>}</div>;
+function Line({ title, sub, small }: { title: string; sub?: ReactNode; small?: boolean }) {
+  return <div className="line"><span className={small ? 'ask ask-small' : 'ask'}>{title}</span>{sub && <span className="sub">{sub}</span>}</div>;
 }
 
 function Actions({ no, yes }: { no: { label: string; onClick: () => void }; yes: { label: string; onClick: () => void } }) {

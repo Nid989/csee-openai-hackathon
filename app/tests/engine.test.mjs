@@ -165,7 +165,7 @@ describe('createEngine', () => {
     assert.equal(sent.length, 0);
   });
 
-  it('walks accept -> preflight -> approve -> park r4 -> remember/save rule -> r6 note -> done -> skills:decision restart', () => {
+  it('walks accept -> preflight -> approve -> park r4 -> remember/save rule -> r6 note -> done -> skills:decision watches without re-offering', () => {
     const { engine, sent, timers } = setup();
     engine.start();
     timers.advance(SCENARIO.offerAfterMs);
@@ -332,17 +332,21 @@ describe('createEngine', () => {
     });
     sent.length = 0;
 
-    // skills:decision restarts immediately and cancels doneHoldMs timer
+    // While "Save as skill?" is up (verified >= 1), finishRun waits for skills:decision instead of auto-restarting
+    timers.advance(SCENARIO.doneHoldMs * 2);
+    assert.equal(sent.length, 0);
+    assert.equal(timers.pendingCount(), 0);
+
+    // skills:decision returns to watching and schedules no new offer
     engine.receive({ type: 'skills:decision', runId, decision: 'save' });
     assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
+    assert.equal(timers.pendingCount(), 0);
 
-    timers.advance(SCENARIO.doneHoldMs);
-    // Only the new offer after offerAfterMs should have fired (doneHoldMs did not double-restart)
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
+    timers.advance(SCENARIO.offerAfterMs * 2);
+    assert.equal(sent.length, 0);
   });
 
-  it('omits note when rule is not saved (this_row or once) and restarts after doneHoldMs', () => {
+  it('omits note when rule is not saved (once) and waits for skills:decision without doneHoldMs restart', () => {
     const { engine, sent, timers } = setup();
     engine.start();
     timers.advance(SCENARIO.offerAfterMs);
@@ -392,14 +396,17 @@ describe('createEngine', () => {
     assert.equal(done.verified, 7);
     sent.length = 0;
 
-    timers.advance(SCENARIO.doneHoldMs - 1);
+    // verified >= 1 waits for skills:decision rather than restarting after doneHoldMs
+    timers.advance(SCENARIO.doneHoldMs);
     assert.equal(sent.length, 0);
+    assert.equal(timers.pendingCount(), 0);
 
-    timers.advance(1);
+    engine.receive({ type: 'skills:decision', runId: preflight.runId, decision: 'once' });
     assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
+    assert.equal(timers.pendingCount(), 0);
   });
 
-  it('counts an unanswered parked question as handedBack at the end of the run', () => {
+  it('defers r6 while unanswered, waits parkWaitMs idle, then hands back the open question', () => {
     const { engine, sent, timers } = setup();
     engine.start();
     timers.advance(SCENARIO.offerAfterMs);
@@ -417,27 +424,122 @@ describe('createEngine', () => {
       skippedIds: ['r9'],
     });
 
-    // Run all 6 non-parked leads without answering r4
-    timers.advance(LEAD_MS * 6);
+    // Run all 5 non-deferred, non-parked leads (r3, r5, r7, r8, r10) without answering r4; r6 is deferred
+    timers.advance(LEAD_MS * 5);
 
     const progress = sent.filter((m) => m.type === 'run:progress');
-    assert.equal(progress.length, SCENARIO.lead.length * 6);
+    assert.equal(progress.length, SCENARIO.lead.length * 5);
+    assert.ok(progress.every((m) => !m.label.endsWith('Lena Fischer')));
     const afterQuestion = progress.slice(SCENARIO.lead.length);
     assert.ok(afterQuestion.every((m) => m.parked === 1));
+    assert.equal(sent.find((m) => m.type === 'run:done'), undefined);
+    sent.length = 0;
 
+    // Run waits idle up to parkWaitMs (20000 ms) before finishing and handing back r4
+    timers.advance(20_000 - 1);
+    assert.equal(sent.length, 0);
+
+    timers.advance(1);
     const done = sent.find((m) => m.type === 'run:done');
     assert.deepEqual(done, {
       type: 'run:done',
       runId: preflight.runId,
-      verified: 6,
+      verified: 5,
+      failed: 0,
+      skipped: 2, // r9 flagged + r6 still deferred when the wait ran out
+      handedBack: 1,
+      canSave: true,
+    });
+    assert.equal(timers.pendingCount(), 0);
+  });
+
+  it('runs deferred r6 with note when question is answered late (after Tom Becker finishes) and rule is saved', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, choice: 'accept' });
+    const preflight = sent.find((m) => m.type === 'run:preflight');
+    const runId = preflight.runId;
+    sent.length = 0;
+
+    engine.receive({
+      type: 'run:approve',
+      runId,
+      draftVersion: 1,
+      drafts: preflight.drafts,
+      skippedIds: ['r9'],
+    });
+
+    // Finish r3, park r4, finish Tom Becker (r5) plus r7, r8, r10 while r6 stays deferred
+    timers.advance(LEAD_MS * 5);
+    const question = sent.find((m) => m.type === 'run:question');
+    assert.ok(question);
+    const earlyProgress = sent.filter((m) => m.type === 'run:progress');
+    assert.equal(earlyProgress.length, SCENARIO.lead.length * 5);
+    assert.ok(earlyProgress.some((m) => m.label.endsWith('Tom Becker')));
+    assert.ok(earlyProgress.every((m) => !m.label.endsWith('Lena Fischer')));
+    assert.equal(sent.find((m) => m.type === 'run:done'), undefined);
+    sent.length = 0;
+
+    // Answer r4 late with scope 'remember'; r4 resumes and runs, while r6 remains deferred for the rule card
+    engine.receive({
+      type: 'run:answer',
+      runId,
+      questionId: question.questionId,
+      pick: 'p1',
+      scope: 'remember',
+    });
+
+    const ruleProposed = sent.shift();
+    assert.equal(ruleProposed.type, 'skill:rule-proposed');
+
+    timers.advance(LEAD_MS);
+    const r4Msgs = sent.splice(0);
+    assert.equal(r4Msgs.length, SCENARIO.lead.length);
+    assert.ok(r4Msgs.every((m) => m.type === 'run:progress' && m.label.endsWith('Jan Weber') && m.parked === 0));
+
+    // Still idle waiting for skill:rule-decision before running r6
+    timers.advance(1000);
+    assert.equal(sent.length, 0);
+
+    // Save the rule: Lena Fischer (r6) resumes and runs with 'used your rule'
+    engine.receive({
+      type: 'skill:rule-decision',
+      runId,
+      ruleId: ruleProposed.ruleId,
+      decision: 'save',
+    });
+
+    timers.advance(LEAD_MS);
+    const done = sent.pop();
+    const r6Msgs = sent.splice(0);
+    assert.equal(r6Msgs.length, SCENARIO.lead.length);
+    SCENARIO.lead.forEach((step, idx) => {
+      assert.deepEqual(r6Msgs[idx], {
+        type: 'run:progress',
+        runId,
+        done: 6,
+        total: 7,
+        label: `${step.label} · Lena Fischer`,
+        target: step.target,
+        parked: 0,
+        note: 'used your rule',
+      });
+    });
+    assert.deepEqual(done, {
+      type: 'run:done',
+      runId,
+      verified: 7,
       failed: 0,
       skipped: 1,
-      handedBack: 1,
+      handedBack: 0,
       canSave: true,
     });
   });
 
-  it('pauses on run:cancel, resumes on run:resume, and cancels on second run:cancel', () => {
+  it('pauses on run:pause, resumes on run:resume, and cancels immediately on run:cancel', () => {
     const { engine, sent, timers } = setup();
     engine.start();
     timers.advance(SCENARIO.offerAfterMs);
@@ -461,11 +563,12 @@ describe('createEngine', () => {
     sent.length = 0;
 
     // Pause while running r5
-    engine.receive({ type: 'run:cancel', runId });
+    engine.receive({ type: 'run:pause', runId });
     assert.deepEqual(sent.splice(0), [{ type: 'run:paused', runId, reason: 'stop' }]);
 
-    // Timers must be halted while paused
+    // Timers must be halted while paused, and another run:pause while paused is ignored
     timers.advance(LEAD_MS * 5);
+    engine.receive({ type: 'run:pause', runId, reason: 'esc' });
     assert.equal(sent.length, 0);
 
     // Resume from step 1 of r5
@@ -483,14 +586,15 @@ describe('createEngine', () => {
       },
     ]);
 
-    // Finish r5 (verified=2), start r6 step 0
+    // Finish r5 (verified=2), defer r6 while r4 is parked, start r7 step 0
     timers.advance(SCENARIO.lead[2].ms + SCENARIO.lead[0].ms);
     assert.equal(sent.length, 2);
+    assert.ok(sent[1].label.endsWith('Paul Wagner'));
     sent.length = 0;
 
-    // Pause again during r6, then cancel while paused
-    engine.receive({ type: 'run:cancel', runId });
-    assert.deepEqual(sent.splice(0), [{ type: 'run:paused', runId, reason: 'stop' }]);
+    // Pause again during r7 with explicit reason, then cancel while paused
+    engine.receive({ type: 'run:pause', runId, reason: 'esc' });
+    assert.deepEqual(sent.splice(0), [{ type: 'run:paused', runId, reason: 'esc' }]);
 
     engine.receive({ type: 'run:cancel', runId });
     // Verified: r3, r5 (2). HandedBack: r4 (1). Remaining: r6, r7, r8, r10 (4). Initial skipped: r9 (1).
@@ -530,10 +634,8 @@ describe('createEngine', () => {
     sent.length = 0;
 
     engine.receive({ type: 'run:cancel', runId });
-    engine.receive({ type: 'run:cancel', runId });
 
     assert.deepEqual(sent.splice(0), [
-      { type: 'run:paused', runId, reason: 'stop' },
       {
         type: 'run:done',
         runId,
@@ -544,6 +646,9 @@ describe('createEngine', () => {
         canSave: false,
       },
     ]);
+
+    timers.advance(SCENARIO.doneHoldMs);
+    assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
   });
 
   it('handles run:cancel during preflight cleanly', () => {
@@ -639,6 +744,7 @@ describe('createEngine', () => {
       pick: 'p1',
       scope: 'remember',
     });
+    engine.receive({ type: 'run:pause', runId: 'wrong-r' });
     engine.receive({ type: 'run:cancel', runId: 'wrong-r' });
     engine.receive({ type: 'run:resume', runId: preflight.runId }); // not paused
     engine.receive({ type: 'skills:decision', runId: preflight.runId, decision: 'save' }); // not done

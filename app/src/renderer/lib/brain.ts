@@ -6,7 +6,15 @@ import { createEngine } from '../../shared/engine.js';
 export type Source = 'brain' | 'demo';
 export interface Brain { send(msg: PetMsg): void; restart(): void; close(): void }
 
-const URL = 'ws://127.0.0.1:8787/pet';
+const token = new URLSearchParams(location.search).get('token');
+const URL = `ws://127.0.0.1:8787/pet${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+
+/** Default every list a card maps over, so a partial frame from a live brain can never blank the overlay. */
+function normalize(m: any): BrainMsg {
+  if (m?.type === 'run:preflight') return { ...m, drafts: m.drafts ?? [], flagged: m.flagged ?? [] };
+  if (m?.type === 'run:question') return { ...m, options: (m.options ?? []).map((o: any) => ({ ...o, evidence: o.evidence ?? [] })) };
+  return m;
+}
 
 export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source) => void, tryBrain: boolean): Brain {
   let ws: WebSocket | null = null;
@@ -24,7 +32,7 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
     ws = new WebSocket(URL);
     const fallback = setTimeout(() => { ws?.close(); startDemo(); }, 900);
     ws.onopen = () => { clearTimeout(fallback); onSource('brain'); };
-    ws.onmessage = (e) => { try { onMsg(JSON.parse(String(e.data))); } catch { /* ignore malformed frames */ } };
+    ws.onmessage = (e) => { try { onMsg(normalize(JSON.parse(String(e.data)))); } catch { /* ignore malformed frames */ } };
     ws.onerror = () => { clearTimeout(fallback); startDemo(); };
     ws.onclose = () => { if (!closed && !engine) startDemo(); };
   } else {

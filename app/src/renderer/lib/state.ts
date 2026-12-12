@@ -27,7 +27,8 @@ export function reduce(view: View, msg: BrainMsg): View {
       const name = msg.label.split(' · ')[1];
       const sent = view.sent ?? [];
       return {
-        ...view, phase: 'working',
+        // A frame already in flight must not un-pause the pet; resume is set locally when the user presses ▶.
+        ...view, phase: view.phase === 'paused' ? 'paused' : 'working',
         run: { id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note },
         sent: msg.label.startsWith('Send') && name && !sent.includes(name) ? [...sent, name] : sent,
       };
@@ -48,10 +49,11 @@ export function reduce(view: View, msg: BrainMsg): View {
 }
 
 /** Local answers the brain does not echo: clear the card right away. */
-export function answered(view: View, what: 'question' | 'rule' | 'save'): View {
+export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resume'): View {
+  if (what === 'resume') return view.phase === 'paused' ? { ...view, phase: 'working' } : view;
   if (what === 'question') return { ...view, question: undefined };
   if (what === 'rule') return { ...view, rule: undefined };
-  return view.result ? { ...view, result: { ...view.result, canSave: false } } : view;
+  return view.result ? { ...view, phase: 'watching', result: { ...view.result, canSave: false } } : view;
 }
 
 export function moodOf(view: View): Mood {

@@ -10,6 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
 const mode = process.argv.find((a) => a.startsWith('--mode='))?.slice(7) === 'stage' ? 'stage' : 'overlay';
 const shootDir = process.argv.find((a) => a.startsWith('--shoot='))?.slice(8);
+const tokenArg = process.argv.find((a) => a.startsWith('--token='))?.slice(8) ?? process.env.PET_TOKEN;
 const notchArg = process.argv.find((a) => a.startsWith('--notch='))?.slice(8);
 const petArg = process.argv.find((a) => a.startsWith('--pet='))?.slice(6);
 
@@ -24,7 +25,7 @@ function createWindow() {
   const display = screen.getPrimaryDisplay();
   const { bounds, workArea } = display;
   const menuBar = Math.max(24, workArea.y - bounds.y);
-  const query: Record<string, string> = { mode, pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}) };
+  const query: Record<string, string> = { mode, pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}), ...(tokenArg ? { token: tokenArg } : {}) };
 
   if (mode === 'stage') {
     win = new BrowserWindow({

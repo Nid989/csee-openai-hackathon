@@ -9,6 +9,8 @@ import { SCENARIO } from './scenario.js';
  */
 
 const DEFAULT_DONE_HOLD_MS = 6000;
+// How long a run waits for the presenter on a parked question or rule before handing the row back.
+const DEFAULT_PARK_WAIT_MS = 20000;
 
 /**
  * Create a pure, dependency-free scenario engine driving the pet protocol.
@@ -60,6 +62,7 @@ export function createEngine({
   /** @type {string | null} */
   let activeRuleId = null;
   let ruleSaved = false;
+  let waitToken = 0;
 
   /** @param {string} prefix */
   const nextId = (prefix) => `${prefix}-${++seq}`;
@@ -166,6 +169,8 @@ export function createEngine({
       canSave: verified >= 1,
     });
 
+    // While "Save as skill?" is up, wait for the decision; otherwise go back to watching after a beat.
+    if (verified >= 1) return;
     const doneHoldMs = scenario.doneHoldMs ?? DEFAULT_DONE_HOLD_MS;
     schedule(() => {
       if (phase !== 'done' || doneRunId !== runId) return;
@@ -225,9 +230,19 @@ export function createEngine({
   const advanceQueue = (runId) => {
     if (phase !== 'running' || activeRunId !== runId) return;
 
+    waitToken += 1;
+    const blocked = () => Boolean(activeQuestionId || activeRuleId);
+    /** @type {typeof queue} */
+    const deferred = [];
     while (queue.length > 0) {
       const nextLead = queue.shift();
       if (!nextLead) continue;
+
+      // The lead that shows "used your rule" waits until the presenter has answered and approved the rule.
+      if (scenario.park && nextLead.rowId === scenario.park.autoRowId && blocked()) {
+        deferred.push(nextLead);
+        continue;
+      }
 
       if (scenario.park && !hasParked && nextLead.rowId === scenario.park.rowId) {
         hasParked = true;
@@ -250,11 +265,27 @@ export function createEngine({
 
       currentLead = nextLead;
       currentStepIndex = 0;
+      queue.push(...deferred);
       scheduleCurrentStep(runId);
       return;
     }
 
+    queue = deferred;
+    if (blocked()) {
+      // Nothing else to do: wait for the answer or rule decision, then hand back what is still open.
+      const token = waitToken;
+      schedule(() => {
+        // Count leads still waiting as skipped, like a cancel, so the totals add up.
+        if (token === waitToken && phase === 'running' && activeRunId === runId && !currentLead) finishRun(runId, { cancelled: true });
+      }, scenario.parkWaitMs ?? DEFAULT_PARK_WAIT_MS);
+      return;
+    }
     finishRun(runId);
+  };
+
+  /** Continue a run that was idle waiting on the presenter. */
+  const resumeIfIdle = () => {
+    if (phase === 'running' && activeRunId && !currentLead) advanceQueue(activeRunId);
   };
 
   /** @param {PetMsg} petMsg */
@@ -375,6 +406,7 @@ export function createEngine({
             text: scenario.park.rule,
           });
         }
+        resumeIfIdle();
         return;
       }
 
@@ -390,31 +422,40 @@ export function createEngine({
         }
         activeRuleId = null;
         ruleSaved = petMsg.decision === 'save';
+        resumeIfIdle();
+        return;
+      }
+
+      case 'run:pause': {
+        if (phase !== 'running' || !activeRunId || petMsg.runId !== activeRunId) return;
+        clearTimers();
+        waitToken += 1;
+        phase = 'paused';
+        send({ type: 'run:paused', runId: activeRunId, reason: petMsg.reason ?? 'stop' });
         return;
       }
 
       case 'run:cancel': {
         if (!activeRunId || petMsg.runId !== activeRunId) return;
-        if (phase === 'running') {
-          clearTimers();
-          phase = 'paused';
-          send({ type: 'run:paused', runId: activeRunId, reason: 'stop' });
-        } else if (phase === 'paused' || phase === 'preflight') {
-          finishRun(activeRunId, { cancelled: true });
-        }
+        if (phase === 'running' || phase === 'paused' || phase === 'preflight') finishRun(activeRunId, { cancelled: true });
         return;
       }
 
       case 'run:resume': {
         if (phase !== 'paused' || !activeRunId || petMsg.runId !== activeRunId) return;
         phase = 'running';
-        scheduleCurrentStep(activeRunId);
+        if (currentLead) scheduleCurrentStep(activeRunId);
+        else advanceQueue(activeRunId);
         return;
       }
 
       case 'skills:decision': {
+        // Saved or not, the pet goes back to watching; no new offer until the next routine (tray: Restart demo).
         if (phase !== 'done' || !doneRunId || petMsg.runId !== doneRunId) return;
-        start();
+        clearTimers();
+        doneRunId = null;
+        phase = 'watching';
+        send({ type: 'watch:state', watching: true });
         return;
       }
     }

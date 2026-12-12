@@ -29,7 +29,8 @@ export type PetMsg =
   | { type: 'pet:choice'; suggestionId: string; traceId?: string | null; choice: 'accept' | 'not_now' | 'never'; editedText?: string }
   | { type: 'run:approve'; runId: string; draftVersion: number; drafts: Draft[]; skippedIds: string[] }
   | { type: 'run:answer'; runId: string; questionId: string; pick: string; scope: 'this_row' | 'remember' }
+  | { type: 'run:pause'; runId: string; reason?: 'esc' | 'stop' } // proposed addition to V2 §5 (Running ⇄ Paused)
   | { type: 'run:resume'; runId: string }
-  | { type: 'run:cancel'; runId: string }
+  | { type: 'run:cancel'; runId: string }                         // ends the run
   | { type: 'skill:rule-decision'; runId: string; ruleId: string; decision: 'save' | 'once' }
   | { type: 'skills:decision'; runId: string; decision: 'save' | 'once' };
