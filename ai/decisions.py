@@ -122,7 +122,7 @@ def call(text: str, questions: list[Question], images: list[bytes]) -> list[dict
         f"{str(openai.base_url).rstrip('/')}/decisions",
         json=body,
         headers={"Authorization": f"Bearer {openai.api_key}"},
-        timeout=30,
+        timeout=15,  # same budget as ask(): a stuck call must not stall a run step
     )
     if response.status_code != 200:
         raise RuntimeError(f"Decisions API {response.status_code}: {response.text[:200]}")
