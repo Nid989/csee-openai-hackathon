@@ -15,3 +15,6 @@ __pycache__/
 recordings/
 skills/stats.json
 skills/allowlist.json
+
+# T0029: run state of the invoice source (PdfBook writes it)
+demo/invoices/status.json

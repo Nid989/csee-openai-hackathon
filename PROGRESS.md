@@ -47,6 +47,7 @@
 - 2026-12-12, @diersmann, T0024: PDF invoices as a source (`pdf:<folder>`, env `PET_INVOICES`). Small marked `# T0024` changes in shared files: sensor/observer.py (PDF enricher `poll_pdf_once`), brain/server.py (Preview in front -> pdf scope, pdf snapshot), executor/run.py (PdfBook factory, Status "Booked"), brain/home.py (allowlist app key `preview`). New dep `pypdf`.
 - 2026-12-12, @diersmann, T0027: workflow name on offers (`pet:suggest` optional `workflowName`/`workflowKey`), field table preflight (`Draft.fields`), Routines grouped by `workflowKey`; fake brain `--flow crm`. Only `app/` changed; brain side is a need for T0025 (shapes in T0027 "For others").
 - 2026-12-12, @diersmann, fix: merge 008d1f4 had dropped `live`/`capture`/`mouse`/`ax` setup in `Brain.__init__` (`brain/server.py`), so 11 brain tests failed and the live brain crashed. Restored from 008d1f4^1; FYI @NoFunCode.
+- 2026-12-12, @diersmann, T0029: `demo/invoices/` has 6 invoice PDFs in 6 layouts/locales (`uv run python -m demo.make_invoices`). ERP (T0028): import vendors/seed from `demo.make_invoices.INVOICES`. `sensor/pdf.py` label parser now handles DE/FR labels, colon-less and stacked labels, footer IBANs, vendor from the letterhead. `.gitignore`: `demo/invoices/status.json`.
 
 ## Demo checklist
 - [ ] Core flow works on a clean machine / the deployed URL

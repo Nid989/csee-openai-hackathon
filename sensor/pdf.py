@@ -31,21 +31,50 @@ STATUS_FILE = "status.json"
 CACHE_PATH = Path(tempfile.gettempdir()) / "pet-pdf-extract-cache.json"
 _REPO = Path(__file__).resolve().parents[1]
 
+# T0029: labels in English, German and French (demo/make_invoices.py has one layout per style)
 _LABELS: dict[str, list[str]] = {
-    "InvoiceNo": [r"invoice\s*(?:no\.?|number|nr\.?)", r"invoice\s*#", r"invoiceno"],
-    "Vendor": [r"vendor", r"from", r"supplier"],
-    "Date": [r"date", r"invoice\s*date"],
-    "Due": [r"due", r"due\s*date"],
-    "Net": [r"net", r"net\s*amount", r"subtotal"],
-    "VAT": [r"vat", r"tax"],
-    "Total": [r"total", r"total\s*due", r"amount\s*due"],
+    "InvoiceNo": [r"invoice\s*(?:no\.?|number|nr\.?)", r"invoice\s*#", r"invoiceno",
+                  r"rechnungsnummer", r"rechnungs-?\s*nr\.?", r"rechnung\s*nr\.?",
+                  r"facture\s*n[°o]", r"n[°o]\s*de\s*facture", r"num[ée]ro\s*de\s*facture"],
+    "Vendor": [r"vendor", r"from", r"supplier", r"billed\s*by", r"lieferant", r"fournisseur"],
+    "Date": [r"date", r"invoice\s*date", r"created", r"issued", r"rechnungsdatum", r"datum",
+             r"date\s*de\s*facture", r"date\s*d['\u2019][ée]mission"],
+    "Due": [r"due", r"due\s*date", r"payment\s*due", r"f[äa]llig\s*am", r"f[äa]lligkeit",
+            r"zahlbar\s*bis", r"[ée]ch[ée]ance", r"date\s*d['\u2019][ée]ch[ée]ance"],
+    "Net": [r"net", r"net\s*amount", r"subtotal", r"nettobetrag", r"netto", r"summe\s*netto",
+            r"zwischensumme", r"total\s*ht", r"montant\s*ht"],
+    "VAT": [r"vat", r"tax", r"sales\s*tax", r"mwst\.?", r"ust\.?", r"umsatzsteuer", r"tva",
+            r"zzgl\.\s*\d{1,2}(?:[.,]\d+)?\s*%\s*(?:mwst|ust)\.?"],
+    "Total": [r"total", r"total\s*due", r"amount\s*due", r"gesamtbetrag", r"rechnungsbetrag",
+              r"summe\s*brutto", r"gesamt", r"total\s*ttc", r"net\s*[àa]\s*payer"],
     "IBAN": [r"iban"],
 }
-# label at line start, optional "(19%)", then a colon (or just after "#"); value = rest of line
+_RATE = r"(?:\(?\s*\d{1,2}(?:[.,]\d+)?\s*%\s*\)?)?"  # "(19%)", "19 %", "20%"
+# Longest label first, so "Total HT" (Net) wins over "Total" and "Date d'échéance" (Due) over
+# "Date". A label ends at a space, ':', '(' or the line end ("Net" never matches "Nettobetrag").
+# Then an optional rate and an optional ':'/'#'; value = rest of the line.
 _PATTERNS = [
-    (f, re.compile(rf"^\s*(?:{'|'.join(labels)})\s*(?:\([^)]*\))?\s*(?::|(?<=#))\s*(.*)$", re.I))
-    for f, labels in _LABELS.items()
+    (f, re.compile(rf"^\s*(?:{label})(?=[\s:#(]|$)\s*{_RATE}\s*([:#]?)\s*(.*)$", re.I))
+    for label, f in sorted(((lb, f) for f, lbs in _LABELS.items() for lb in lbs),
+                           key=lambda p: -len(p[0]))
 ]
+# A value must look like its field, so "Datum der Leistung ..." or a table header is no match.
+_AMOUNT_RX = re.compile(r"\d[.,]\d{2}(?!\d)")
+_LOOKS_LIKE = {
+    "InvoiceNo": lambda v: bool(re.search(r"\d", v)),
+    "Date": lambda v: bool(re.search(r"\d", v)),
+    "Due": lambda v: bool(re.search(r"\d", v)),
+    "Net": lambda v: bool(_AMOUNT_RX.search(v)),
+    "VAT": lambda v: bool(_AMOUNT_RX.search(v)),
+    "Total": lambda v: bool(_AMOUNT_RX.search(v)),
+}
+# IBAN anywhere in the text (footers: "... · IBAN DE00 1001 ... · BIC ...")
+_IBAN_RX = re.compile(r"\bIBAN\b\s*:?\s*([A-Z]{2}\d{2}(?: ?[A-Z0-9]{1,4}){2,8})")
+# No vendor label: the first company name (legal form) that is not the buyer, e.g. a letterhead
+# or the DIN 5008 sender line "Kaffeerösterei Hansen KG · Hafenstraße 3 · 24103 Kiel".
+_LEGAL_FORM = re.compile(
+    r"\b(?:GmbH|KG|AG|UG|OHG|e\.\s?K\.|SARL|SAS|LLC|Inc\.?|Ltd\.?|Limited|plc|B\.V\.)(?=\W|$)")
+BUYER = os.getenv("PET_BUYER", "Katzbach Consulting GmbH")  # who the invoices are addressed to
 
 
 def is_pdf_source(name: str | None) -> bool:
@@ -70,22 +99,37 @@ def _label_of(line: str) -> str | None:
 
 
 def parse_text(text: str) -> dict[str, str]:
-    """Label regexes over extracted PDF text. A label with an empty value takes the next line."""
-    lines = [ln.replace("\xa0", " ") for ln in text.replace("\r", "\n").split("\n")]
+    """Label regexes over extracted PDF text. A label with an empty value takes the next line
+    ("labels above values"). The first value that looks like its field wins."""
+    text = text.replace("\xa0", " ").replace("\u202f", " ").replace("\u2009", " ")
+    lines = text.replace("\r", "\n").split("\n")
     out: dict[str, str] = {}
     for i, line in enumerate(lines):
         for field, rx in _PATTERNS:
             m = rx.match(line)
-            if not m or field in out:
+            if not m:
                 continue
-            value = _clean(m.group(1))
+            sep, value = m.group(1), _clean(m.group(2))
             if not value and i + 1 < len(lines):
                 nxt = lines[i + 1]
                 if nxt.strip() and _label_of(nxt) is None:
                     value = _clean(nxt)
-            if value:
+            if field == "IBAN":
+                break  # read below, from anywhere in the text
+            # with a ':' any value counts; without one it must look like its field
+            looks_ok = bool(sep) or _LOOKS_LIKE.get(field, bool)(value)
+            if value and field not in out and looks_ok:
                 out[field] = value
             break
+    if m := _IBAN_RX.search(text):
+        out["IBAN"] = _clean(m.group(1))
+    if "Vendor" not in out:
+        for line in lines:
+            if _LEGAL_FORM.search(line) and norm_text(BUYER) not in norm_text(line):
+                parts = re.split(r"\s+[·|—\u2013]\s+", line)
+                part = next(p for p in parts if _LEGAL_FORM.search(p))
+                out["Vendor"] = _clean(part)
+                break
     return out
 
 
@@ -212,14 +256,14 @@ class PdfSource:
 # --- matching -----------------------------------------------------------------------------------
 
 def norm_text(s: str | None) -> str:
-    return " ".join((s or "").replace("\xa0", " ").split()).casefold()
+    return " ".join((s or "").replace("\xa0", " ").replace("\u202f", " ").split()).casefold()
 
 
 _CURRENCY = re.compile(r"€|\$|£|\b(?:eur|usd|gbp)\b", re.I)
 
 
 def parse_amount(s: str | None) -> Decimal | None:
-    t = _CURRENCY.sub("", (s or "").replace("\xa0", " "))
+    t = _CURRENCY.sub("", (s or "").replace("\xa0", " ").replace("\u202f", " "))
     t = re.sub(r"\s+", "", t)
     if not re.fullmatch(r"[+-]?\d[\d.,]*", t):
         return None
