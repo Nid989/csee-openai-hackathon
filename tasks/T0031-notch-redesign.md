@@ -30,3 +30,4 @@ Sketch pages in the T3 thread. Replaces the old watching look (cat beside the no
 - watching ears (mascot + stop), offer card with app orbit, step screenshot strip, X / Do for me; typecheck, 31 app tests, build, stage shots green. Not tried live on the notch Mac.
 - offers carry the 11 recorded step screenshots (brain/step_shots.py + pack); home panel cut to pet picker + Quit, start = Assist me in the right ear; 261 pytest, 31 app tests, build green.
 - Assist me closes the home and lands in watching; hover near the notch opens the home while watching too (checked in the stage with a scripted hover/click).
+- X ("Stop Assist me") in the right ear whenever Assist me is on, also while a card is up (not on the offer); shown at once after the click (local `starting`, 4 s fallback) instead of waiting for watch:state.

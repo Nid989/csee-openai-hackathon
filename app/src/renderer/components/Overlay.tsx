@@ -96,7 +96,16 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 90 : 300);
     return () => clearTimeout(t);
   }, [overIsland, panelOK, hoverBlocked]);
-  const assist = () => { setPanelOpen(false); setHoverBlocked(true); onWatch(true); };
+  // T0031: Assist me shows its watching look (mascot + X) at once, before the brain's watch:state confirms.
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    if (!starting) return;
+    if (phase !== 'off') return setStarting(false);
+    const t = setTimeout(() => setStarting(false), 4000); // the brain never answered: back to off
+    return () => clearTimeout(t);
+  }, [starting, phase]);
+  const assist = () => { setPanelOpen(false); setHoverBlocked(true); setStarting(true); onWatch(true); };
+  const stopAssist = () => { setStarting(false); onWatch(false); };
   const settingsOpen = !!settings && ((panelOK && panelOpen) || (!card && !!view.settingsOpen));
 
   // While it acts the island is a live activity: the step being done, the lead, the progress.
@@ -118,11 +127,11 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
   // (T0014). Watching comes back from the tray or Cmd+Shift+.
-  const hidden = phase === 'off';
+  const hidden = phase === 'off' && !starting;
   // Learning Mode (T0016): red dot + time + steps beside the notch while it watches; grey when paused.
   const learning = phase === 'watching' && !card ? view.learning : undefined;
   // T0031: watching = the mascot sits in the island's left ear, a stop button in the right one.
-  const watchEars = (phase === 'watching' || phase === 'muted') && card !== 'offer';
+  const watchEars = (phase === 'watching' || phase === 'muted' || !hidden && phase === 'off') && card !== 'offer';
   const ears = acting || phase === 'done' || !!learning || watchEars;
   const islandW = card === 'offer' ? OFFER_W : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = menuBar + panelH;
@@ -143,7 +152,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // T0031: paused no longer hides it: the mascot dozes in the ear instead.
   const catHidden = hidden;
   // T0031: while it watches (and while it offers) the pet lives inside the island, not beside it.
-  const inIsland = !hidden && (phase === 'watching' || phase === 'muted' || card === 'offer');
+  const inIsland = !hidden && (phase === 'watching' || phase === 'muted' || phase === 'off' || card === 'offer');
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
   const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
@@ -234,8 +243,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           {watchEars && (
             <div className="ear ear-left" style={{ height: menuBar }}>
               <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => setPanelOpen((o) => !o)}
-                aria-label={view.learning?.paused ? 'Paused: a private app is in front. Open home' : 'Watching. Open home'}
-                title={view.learning?.paused ? 'Paused: a private app is in front' : 'Watching your screen · click for home'}
+                aria-label={view.learning?.paused ? 'Assist me is paused: a private app is in front. Open home' : 'Assist me is on. Open home'}
+                title={view.learning?.paused ? 'Assist me is paused: a private app is in front' : 'Assist me is on · hover or click for home'}
                 onPointerEnter={() => host.setHit(true)}>
                 <Pet kind={pet} mood={view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 6} />
                 {view.learning?.paused ? <span className="ear-z" aria-hidden="true">z</span> : <span className="dot dot-rec ear-rec" aria-hidden="true" />}
@@ -250,8 +259,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {learning && !!review?.length && (
               <span className="count count-news" aria-label={`${review.length} routines found`}>{review.length} found</span>
             )}
-            {watchEars && !card && (
-              <GlassButton size={small} icon="x" tone="stop" label="Stop watching" onClick={() => onWatch(false)} />
+            {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
+              <GlassButton size={small} icon="x" tone="stop" label="Stop Assist me" onClick={stopAssist} />
             )}
             {hidden && settingsOpen && ( // T0031: the home's one action while off: start
               <button type="button" className="ear-assist" onClick={assist} onPointerEnter={() => host.setHit(true)}>
@@ -443,7 +452,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         style={{
           left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round((free ? 24 : petW) * (side === 'right' && !free ? -1 : 1))}px`,
         }}
-        role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : 'Stop watching (drag to move)'}
+        role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : 'Stop Assist me (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
         <Pet kind={pet} mood={moodOf(view)} height={petH} />
