@@ -2,7 +2,20 @@
 name = "ai-hackathon-starter"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["anthropic", "langfuse", "openai", "pydantic", "python-dotenv"]
+dependencies = [
+    "anthropic",
+    "langfuse",
+    "openai",
+    "openpyxl>=3.1.5",
+    "playwright>=1.66.0",
+    "pydantic",
+    "pyobjc-framework-applicationservices>=13.1",
+    "pyobjc-framework-cocoa>=13.1",
+    "pyobjc-framework-quartz>=13.1",
+    "python-dotenv",
+    "rapidfuzz>=3.14.7",
+    "websockets>=17.4",
+]
 
 [dependency-groups]
 dev = ["pytest", "ruff"]

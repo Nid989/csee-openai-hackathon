@@ -1,8 +1,8 @@
 ---
 id: T0008
 title: Recall — discovery, memory and run coordination
-owner: "@unassigned"
-status: next
+owner: "@NoFunCode"
+status: doing
 priority: high
 paths: [brain/, ai/prompts/, skills/, pyproject.toml, uv.lock]
 ---
@@ -23,5 +23,6 @@ Own Python launch command, shared dependencies, brain/schema.py, WebSocket serve
 Publish §5 JSON examples and stub at M0 for T0009. Forward shown/choice events to the T0011 scoring handler. Coordinate launch, cancellation and result IDs with T0010.
 
 ## Log
+- 02:40 @NoFunCode claimed: build brain/ + skills/: code-only detector, skill matcher, SOP writer via ai/llm.py, WebSocket server speaking app/src/shared/protocol.ts
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md

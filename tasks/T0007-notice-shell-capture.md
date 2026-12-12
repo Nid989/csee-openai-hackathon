@@ -1,8 +1,8 @@
 ---
 id: T0007
 title: Notice — scoped Excel and Chrome observations
-owner: "@unassigned"
-status: next
+owner: "@NoFunCode"
+status: doing
 priority: high
 paths: [sensor/]
 ---
@@ -22,5 +22,6 @@ Own sensor/schema.py, selected workbook inventory and scoped Chrome events. Bind
 Publish a sample Observation and snapshot at kickoff. Queue human actions for T0008 and route agent outcomes only to verification. Send Python dependencies to T0008.
 
 ## Log
+- 02:40 @NoFunCode claimed: build sensor/: Chrome CDP observer + Excel AppleScript SourceAdapter against sensor/schema.py and sensor/api.py
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md

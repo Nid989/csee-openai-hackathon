@@ -1,8 +1,8 @@
 ---
 id: T0010
 title: Finish — real Chrome execution, Excel write-back and fixtures
-owner: "@unassigned"
-status: next
+owner: "@NoFunCode"
+status: doing
 priority: high
 paths: [executor/, demo/]
 ---
@@ -23,5 +23,6 @@ Own Playwright and Excel actions, mock networking site, dedicated profile launch
 Publish mock origin, demo launcher and workbook for M0, then two-leads, noisy and fresh-sheet-reordered observation fixtures before M1. Supply per-record evidence for T0011 and dependencies for T0008.
 
 ## Log
+- 02:40 @NoFunCode claimed: build executor/ + demo/: mock networking site, leads.xlsx, typed SOP runner with Playwright + AppleScript lanes, ledger
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md

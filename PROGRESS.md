@@ -53,3 +53,5 @@
 - 22:55, @diersmann, PLAN_Gerrit.md v2 proposal: pet watches and drives real Chrome + Excel (Python sensor/executor), app-independent task detection via value provenance (§15), rationale for review (§16). Affects T0007, T0008, T0010 if accepted.
 
 - 2026-12-11 22:45, T0012 v3: five parallel workstreams, Excel and Chrome adapters for verified execution, independent evaluation cases and a noon live run to leave integration time. PLAN.md remains the original reference.
+
+- 2026-12-12 02:40, T0008: one Python process (`uv run python -m brain`) runs the pet WebSocket (8787), the sensor and the executor in asyncio; contracts are `sensor/schema.py`, `sensor/api.py`, `brain/schema.py` (incl. RunPlan/Progress), `executor/api.py`. Ports: Chrome CDP 9222, mock site 8790. The pet's wire format stays `app/src/shared/protocol.ts`; brain translates. Why: no cross-language schema mirroring, one thing to start on stage.
