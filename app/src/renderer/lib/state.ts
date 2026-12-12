@@ -11,7 +11,7 @@ export interface View {
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
   run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; message?: string; lead?: number; steps?: PlanStep[]; stepId?: string };
-  /** Names whose Send step ran, for the stage's mock sheet. */
+  /** Names whose Send step ran. */
   sent?: string[];
   question?: Question;
   /** Parked questions waiting behind the one on the card, oldest first. */

@@ -1,4 +1,4 @@
-// npm run dev [-- --mode=stage]: hot reload for the pet.
+// npm run dev: hot reload for the pet.
 //  - renderer (React): vite rebuilds on every save, the window reloads itself (PET_DEV=1 in main.ts)
 //  - main + preload: esbuild rebuilds on every save, Electron restarts
 import { spawn } from 'node:child_process';

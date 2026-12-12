@@ -1,7 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Allowlist, BrainMsg, PetKind, PetMsg } from '../shared/protocol';
 import { Overlay } from './components/Overlay';
-import { Stage } from './components/Stage';
 import { connectBrain, type Brain, type Source } from './lib/brain';
 import { host, launch } from './lib/host';
 import { answered, initialView, reduce, withAllowlist, type View } from './lib/state';
@@ -17,7 +16,7 @@ const reducer = (v: View, a: Action) => (a.kind === 'msg' ? reduce(v, a.msg) : a
 export function App() {
   const [view, dispatch] = useReducer(reducer, initialView);
   const [pet, setPet] = useState<PetKind>(launch.pet);
-  const [source, setSource] = useState<Source>('demo');
+  const [, setSource] = useState<Source>('demo');
   const [size, setSize] = useState({ w: innerWidth, h: innerHeight });
   const brain = useRef<Brain | null>(null);
   const viewRef = useRef(view);
@@ -28,7 +27,7 @@ export function App() {
   useEffect(() => {
     const still = PREVIEWS.find((p) => p.label.toLowerCase().replace(' ', '-') === launch.preview);
     if (still) { dispatch({ kind: 'set', view: still.view }); return; }
-    const b = connectBrain((msg) => dispatch({ kind: 'msg', msg }), setSource, launch.useBrain && launch.mode === 'overlay');
+    const b = connectBrain((msg) => dispatch({ kind: 'msg', msg }), setSource, launch.useBrain);
     brain.current = b;
     const cancel = () => {
       // Esc: pause a run, decline an offer, cancel a preflight. Never ends a paused run by accident.
@@ -77,11 +76,5 @@ export function App() {
     record: (on) => send({ type: 'record:toggle', recording: on }),
   };
 
-  if (launch.mode === 'stage') {
-    return (
-      <Stage view={view} pet={pet} source={source} send={send} onWatch={onWatch} onAnswered={onAnswered} onPet={choosePet}
-        onRestart={() => brain.current?.restart()} onPreview={(v) => dispatch({ kind: 'set', view: v })} settings={settings} />
-    );
-  }
   return <Overlay view={view} pet={pet} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} settings={settings} />;
 }

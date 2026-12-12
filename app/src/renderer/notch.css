@@ -133,8 +133,8 @@
 .pet-tile-art { height: 46px; }
 
 /* ---------- Idle: the pet sleeps in the notch, and now and then nudges you towards it ---------- */
-/* Asleep: slow breathing, a little dimmer (it is in the dark), z's drifting up beside its head. */
-.ear-pet.is-asleep .pets-sprite { transform-origin: 50% 100%; animation: pet-sleep 3.6s ease-in-out infinite; filter: brightness(0.86); }
+/* Asleep: slow breathing, gray and a little dimmer (it is in the dark), z's drifting up beside its head. */
+.ear-pet.is-asleep .pets-sprite { transform-origin: 50% 100%; animation: pet-sleep 3.6s ease-in-out infinite; filter: grayscale(1) brightness(0.86); }
 .ear-pet.is-nudging .pets-sprite { animation: none; filter: none; }
 @keyframes pet-sleep { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.03, 0.94); } }
 .ear-zzz { position: absolute; left: 100%; top: 0; bottom: 0; width: 22px; margin-left: -9px; pointer-events: none; }

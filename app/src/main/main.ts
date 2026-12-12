@@ -1,7 +1,6 @@
 // Electron main process for the notch pet.
-// --mode=overlay (default): a transparent, click-through panel over the whole primary display,
-//   drawn above the menu bar so the black island grows out of the hardware notch.
-// --mode=stage: a normal 1440x1000 window that shows the pet on a mock desktop, for testing and screenshots.
+// A transparent, click-through panel over the whole primary display,
+// drawn above the menu bar so the black island grows out of the hardware notch.
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
@@ -10,7 +9,6 @@ import { trayItems, type SettingsState } from '../shared/settings'; // T0020
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
-const mode = process.argv.find((a) => a.startsWith('--mode='))?.slice(7) === 'stage' ? 'stage' : 'overlay';
 const shootDir = process.argv.find((a) => a.startsWith('--shoot='))?.slice(8);
 const tokenArg = process.argv.find((a) => a.startsWith('--token='))?.slice(8) ?? process.env.PET_TOKEN;
 const notchArg = process.argv.find((a) => a.startsWith('--notch='))?.slice(8);
@@ -27,29 +25,22 @@ function createWindow() {
   const display = screen.getPrimaryDisplay();
   const { bounds, workArea } = display;
   const menuBar = Math.max(24, workArea.y - bounds.y);
-  const query: Record<string, string> = { mode, pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}), ...(tokenArg ? { token: tokenArg } : {}) };
+  const query: Record<string, string> = { pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}), ...(tokenArg ? { token: tokenArg } : {}) };
 
-  if (mode === 'stage') {
-    win = new BrowserWindow({
-      width: 1440, height: 1000, useContentSize: true, title: 'Pet stage', backgroundColor: '#0b0d16',
-      webPreferences: { preload: path.join(root, 'dist/preload/preload.cjs'), contextIsolation: true, sandbox: true },
-    });
-  } else {
-    win = new BrowserWindow({
-      x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
-      frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
-      resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
-      skipTaskbar: true, alwaysOnTop: true, focusable: false, show: false, enableLargerThanScreen: true, roundedCorners: false,
-      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
-      webPreferences: { preload: path.join(root, 'dist/preload/preload.cjs'), contextIsolation: true, sandbox: true },
-    });
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-    win.setIgnoreMouseEvents(true, { forward: true });
-    win.setBounds(bounds);
-    win.once('ready-to-show', () => win?.showInactive());
-    startHitPoll();
-  }
+  win = new BrowserWindow({
+    x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+    frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
+    resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, alwaysOnTop: true, focusable: false, show: false, enableLargerThanScreen: true, roundedCorners: false,
+    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+    webPreferences: { preload: path.join(root, 'dist/preload/preload.cjs'), contextIsolation: true, sandbox: true },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.setBounds(bounds);
+  win.once('ready-to-show', () => win?.showInactive());
+  startHitPoll();
 
   win.on('closed', () => { win = null; });
   if (shootDir) return shoot(win, query, shootDir);
@@ -79,7 +70,7 @@ async function shoot(w: BrowserWindow, query: Record<string, string>, dir: strin
       await w.loadFile(path.join(root, 'dist/renderer/index.html'), { query: { ...query, pet: p, preview } });
       await new Promise((r) => setTimeout(r, 1400));
       const img = await w.webContents.capturePage();
-      await writeFile(path.join(dir, `${mode}-${p}-${preview}.png`), img.toPNG());
+      await writeFile(path.join(dir, `overlay-${p}-${preview}.png`), img.toPNG());
     }
   }
   app.quit();
@@ -96,10 +87,29 @@ function setWatching(next: boolean) {
 }
 
 // While Assist me is on, the pet shows the icon of the app in front for a moment (renderer: host.onFront).
-// lsappinfo needs no permission prompt; the icon comes from the app bundle itself.
+// lsappinfo needs no permission prompt; Electron's app.getFileIcon returns a generic icon for .app bundles
+// on macOS, so we ask NSWorkspace directly via JXA and cache the 64x64 PNG data URL per bundle path.
 let frontPath = '';
 const frontIcons = new Map<string, string>();
-const lsappinfo = (args: string[]) => new Promise<string>((resolve) => execFile('lsappinfo', args, { timeout: 1500 }, (err, out) => resolve(err ? '' : out)));
+const execOut = (cmd: string, args: string[], timeout = 1500) => new Promise<string>((resolve) =>
+  execFile(cmd, args, { timeout }, (err, out) => resolve(err ? '' : out)));
+const ICON_JXA = [
+  'ObjC.import("AppKit"); ObjC.import("Foundation");',
+  'function run(argv) {',
+  '  const icon = $.NSWorkspace.sharedWorkspace.iconForFile($(argv[0]));',
+  '  const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(',
+  '    null, 64, 64, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);',
+  '  $.NSGraphicsContext.saveGraphicsState;',
+  '  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));',
+  '  icon.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, 64, 64), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);',
+  '  $.NSGraphicsContext.restoreGraphicsState;',
+  '  return ObjC.unwrap(rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({})).base64EncodedStringWithOptions(0));',
+  '}',
+].join('\n');
+async function appIconDataUrl(bundle: string): Promise<string | undefined> {
+  const b64 = (await execOut('osascript', ['-l', 'JavaScript', '-e', ICON_JXA, '--', bundle], 3000)).trim();
+  return b64 ? `data:image/png;base64,${b64}` : undefined;
+}
 function startFrontPoll() {
   if (process.platform !== 'darwin') return;
   let busy = false;
@@ -108,13 +118,16 @@ function startFrontPoll() {
     if (busy || !win || win.isDestroyed()) return;
     busy = true;
     try {
-      const asn = (await lsappinfo(['front'])).trim();
-      const info = asn ? await lsappinfo(['info', asn]) : '';
+      const asn = (await execOut('lsappinfo', ['front'])).trim();
+      const info = asn ? await execOut('lsappinfo', ['info', asn]) : '';
       const bundle = /bundle path="([^"]+)"/.exec(info)?.[1];
       if (!bundle || bundle === frontPath || process.execPath.startsWith(bundle)) return; // nothing new, or the pet itself
       frontPath = bundle;
-      if (!frontIcons.has(bundle)) frontIcons.set(bundle, (await app.getFileIcon(bundle, { size: 'normal' })).toDataURL());
-      if (frontPath === bundle) send('app:front', { name: /^"([^"]+)"/.exec(info)?.[1] ?? path.basename(bundle, '.app'), icon: frontIcons.get(bundle) });
+      if (!frontIcons.has(bundle)) {
+        const icon = await appIconDataUrl(bundle);
+        if (icon) frontIcons.set(bundle, icon);
+      }
+      if (watching && frontPath === bundle) send('app:front', { name: /^"([^"]+)"/.exec(info)?.[1] ?? path.basename(bundle, '.app'), icon: frontIcons.get(bundle) });
     } catch { /* no icon this time: the pet just keeps reading */ } finally { busy = false; }
   }, 1000);
 }
@@ -165,7 +178,7 @@ function startHitPoll() {
 }
 ipcMain.on('overlay:rects', (_e, r: number[][]) => { rects = r; });
 ipcMain.on('overlay:hit', (_e, hit: boolean) => {
-  if (mode === 'overlay') setIgnore(!hit);
+  setIgnore(!hit);
 });
 
 // Esc stops the pet, but only while it is acting or asking, so Esc keeps working in other apps otherwise.
@@ -180,7 +193,7 @@ ipcMain.on('run:active', (_e, active: boolean) => {
 
 // The overlay never takes focus (it must not steal typing), except while the CUA ask card's text box is in use.
 ipcMain.on('overlay:focus', (_e, on: boolean) => {
-  if (!win || win.isDestroyed() || mode !== 'overlay') return;
+  if (!win || win.isDestroyed()) return;
   win.setFocusable(on);
   if (on) { app.focus({ steal: true }); win.focus(); } else win.blur();
 });
@@ -192,13 +205,13 @@ ipcMain.on('watch:changed', (_e, next: boolean) => { watching = next; buildTray(
 ipcMain.on('settings:quit', () => app.quit());
 
 app.whenReady().then(() => {
-  if (process.platform === 'darwin' && mode === 'overlay') app.dock?.hide();
+  if (process.platform === 'darwin') app.dock?.hide();
   createWindow();
   buildTray();
   if (!shootDir) startFrontPoll();
   globalShortcut.register('CommandOrControl+Shift+.', () => setWatching(!watching));
   screen.on('display-metrics-changed', () => {
-    if (mode === 'overlay' && win) win.setBounds(screen.getPrimaryDisplay().bounds);
+    if (win) win.setBounds(screen.getPrimaryDisplay().bounds);
   });
 });
 
