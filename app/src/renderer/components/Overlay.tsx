@@ -62,6 +62,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
   return (
     <div className="overlay" style={{ width, height }}>
+      <GlassFilter />
       {acting && <div className="edge-glow" aria-hidden="true" />}
 
       <div className="island-wrap" style={{ left, width: islandW, height: islandH }}
@@ -157,6 +158,19 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
       {acting && <MarbleCursor pet={pet} start={{ x: left - petH * 0.4, y: petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
     </div>
+  );
+}
+
+/** Liquid-glass lens: a soft bevel that bends what sits behind a control (kube.io / liquid-glass-electron recipe). */
+function GlassFilter() {
+  return (
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+      <filter id="lg-refract" x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise" />
+        <feGaussianBlur in="noise" stdDeviation="2" result="map" />
+        <feDisplacementMap in="SourceGraphic" in2="map" scale="14" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </svg>
   );
 }
 
