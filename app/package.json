@@ -8,6 +8,7 @@
   "scripts": {
     "build": "vite build && node scripts/build-main.mjs",
     "start": "npm run build && electron . --mode=overlay",
+    "dev": "node scripts/dev.mjs",
     "stage": "npm run build && electron . --mode=stage",
     "fake-brain": "node scripts/fake-brain.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",

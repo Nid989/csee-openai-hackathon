@@ -1,8 +1,8 @@
 ---
 id: T0011
 title: Langfuse challenge: online evals on the pet and the 1-minute video
-owner: "@NoFunCode"
-status: doing
+owner: "@unassigned"
+status: next
 priority: high
 paths: [evals/, docs/langfuse-learnings.md, "docs/Langfuse at the CSEE × OpenAI hackathon.pdf"]
 ---
@@ -68,6 +68,7 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
 - **Open for a human:** (1) add an OpenAI connection in Langfuse (Settings -> LLM Connections) for the judges, (2) install the template evaluators from the gallery (table in `evals/README.md`), (3) fix `.env` (Langfuse keys with the variable name twice, `LLM_MODEL=openai`).
 - **Trace ids:** `pet:suggest.traceId` is now set at once (known before the draft finishes). `draft-messages` edits are scored on the draft trace, not on the suggestion.
 - Learnings and setup: `docs/langfuse-learnings.md`.
+- **Capture stream (12.12):** everything the sensor captures is in Langfuse too, in the same session as the pet's traces. Trace `capture-stream` (tag `capture`): one `obs:<kind>` event per Observation (input = wire JSON, camelCase, masked; metadata app/actor/via/origin/record; agent actions at level DEBUG), plus `source:snapshot` when the Excel source changes. A batch closes after 100 events, 30 s idle, watch off or scope change; its output counts events by kind/app/actor. Every sent item is also printed as a `[langfuse] …` line in the brain terminal (masked, same as sent; `CAPTURE_LOG=off` silences it). Env: `CAPTURE_TRACE=off`, `CAPTURE_BATCH_MAX`, `CAPTURE_BATCH_IDLE_S`. Code: `brain/capture_trace.py`. `run-skill` now has one `step:<label>` tool observation per executor step and a `question:<reason>` event (WARNING) when a step gets stuck. Click crops / frames are not shipped (flag `has_crop`).
 - **Reading traces by script:** `GET /api/public/traces` and the SDK's `api.trace.list` are gone (HTTP 410 since 2026-11-16). Use `GET /api/public/v2/observations?fields=core,basic,usage&fromStartTime=…&toStartTime=…` with Basic auth (public:secret key), group rows by `traceId`, sum `totalCost` per trace. Scores: `GET /api/public/v3/scores?traceId=…` (v2 also 410; the v3 list rows carry no `traceId` field, filter by it instead).
 - Score names are fixed (dashboards and evaluators target them): `user_choice`, `message_edited`, `edit_ratio`, `run_success_rate`, `executor_step_failed`, `secret_in_prompt`, `false_success_claim`, `message_personalised`; security (T0014): `prompt_injection`, `pii_leakage` (templates), `draft_policy_violation`, `sop_rejected_unsafe`; review (T0015): `sop_accepted`, `sop_edited`.
 
@@ -81,3 +82,5 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
 - 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)
 - 12.12 @NoFunCode claimed (agents act for @NoFunCode)
 - 12.12 @NoFunCode (agent): WP-2/3 done and tested offline (`evals/trace_shape.py`), WP-5 dataset + experiment (5-lead smoke live), WP-6 script in `evals/VIDEO.md`; WP-4 blocked on an OpenAI connection in Langfuse (setup steps in `evals/README.md`)
+- 12.12 @NoFunCode (agent): capture stream in Langfuse (`capture-stream` traces with `obs:*` events, live `step:*` tool spans and `question:*` events under `run-skill`); `ai.tracing.add_span` takes `as_type`
+- 12.12 @NoFunCode unassigned (owner -> @unassigned, status -> next)

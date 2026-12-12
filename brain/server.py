@@ -28,6 +28,8 @@ from websockets.asyncio.server import ServerConnection, serve
 import ai.llm as llm
 from ai import guard
 from brain import writer
+from brain.capture_trace import CaptureStream
+from brain.capture_trace import log as capture_log
 from brain.gate import Decision, Watcher
 from brain.mining import RoutineCandidate, Session
 from brain.plan import RoutinePlan, build_plan, sop_to_plan
@@ -272,6 +274,22 @@ def trace_run(report: RunReport, planned: int) -> None:
         llm.score(name, value, trace_id)
 
 
+def trace_step(p: Progress) -> None:
+    """One `tool` observation per executor step under the run-skill trace (live, so the timeline
+    shows what the pet did when). Called from the run's own task, so the trace is current."""
+    with contextlib.suppress(Exception):
+        if llm.current_trace_id():
+            extra = (" · verified" if p.verified else "") + (f" · {p.note}" if p.note else "")
+            capture_log(f"run-skill step:{p.label} · {p.name} ({p.record_id}/{p.node_id}){extra}")
+        llm.add_span(
+            f"step:{p.label}", llm.current_trace_id(), llm.current_observation_id(),
+            as_type="tool",
+            input={"record_id": p.record_id, "name": p.name, "node_id": p.node_id,
+                   "screen_point": p.screen_point},
+            output={"verified": p.verified, "note": p.note},
+        )
+
+
 # ---- the brain ----------------------------------------------------------------------------------
 
 
@@ -358,6 +376,7 @@ class Brain:
             front_workbook if sensor_factory is default_sensor else None
         )
         self.workbooks = allowed_workbooks()
+        self.capture = CaptureStream(USER_ID)  # the sensor stream as capture-stream traces
 
     # ---- wire ----
     async def send(self, msg: dict) -> None:
@@ -443,6 +462,7 @@ class Brain:
         self._review_obs = []
         self._review_choices = []
         self._review_state = {}
+        self.capture.start(self.session_id, self.scope.model_dump(by_alias=True))
         loop = asyncio.get_running_loop()
 
         def emit(obs: Observation) -> None:  # may be called from a sensor thread
@@ -470,9 +490,11 @@ class Brain:
             with contextlib.suppress(Exception):
                 await self.sensor.stop()
             self.sensor = None
+        self.capture.close("watch off")
         log("watching off")
 
     def ingest(self, obs: Observation) -> None:
+        self.capture.add(obs)
         if obs.actor == "human":
             self._review_obs.append(obs)
         self.watcher.ingest(obs)
@@ -500,6 +522,7 @@ class Brain:
         snap = await asyncio.to_thread(self.snapshot_fn, self.scope)
         if snap:
             self.watcher.snapshot = snap
+            self.capture.snapshot(snap)
         self._last_snapshot = time.monotonic()
         return self.watcher.snapshot
 
@@ -522,6 +545,7 @@ class Brain:
             return
         log(f"scope -> {name} (was {self.scope.workbook})")
         self.scope = self.scope.model_copy(update={"workbook": name})
+        self.capture.start(self.session_id, self.scope.model_dump(by_alias=True))
         self.watcher.reset()
         self.watcher.snapshot = None
         if self.sensor:
@@ -546,6 +570,7 @@ class Brain:
         if time.monotonic() - self._last_snapshot > SNAPSHOT_EVERY_S:
             await self.follow_workbook()
             await self.refresh_snapshot()
+        self.capture.idle()
         decision = self.watcher.tick(self.clock())
         cand = decision.candidate
         if cand and not self.watcher.busy:
@@ -1002,6 +1027,7 @@ class Brain:
             }
         if p.note:
             msg["note"] = p.note
+        trace_step(p)
         await self.send(msg)
 
     async def _on_question(self, q: Question) -> None:
@@ -1010,6 +1036,15 @@ class Brain:
             return
         run["questions"][q.id] = q
         run["open"].add(q.id)
+        with contextlib.suppress(Exception):  # the stuck step, visible in the run-skill trace
+            if llm.current_trace_id():
+                capture_log(f"run-skill question:{q.reason} · {q.record_id}/{q.node_id} · "
+                            f"{len(q.options)} options")
+            llm.add_span(f"question:{q.reason}", llm.current_trace_id(),
+                         llm.current_observation_id(), as_type="event", level="WARNING",
+                         input={"record_id": q.record_id, "node_id": q.node_id, "text": q.text},
+                         output={"options": [o.get("title") for o in q.options],
+                                 "suggested": q.suggested_option_id, "blocking": q.blocking})
         await self.send(
             {
                 "type": "run:question",

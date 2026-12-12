@@ -79,13 +79,19 @@ def with_trace_id(trace_id: str | None) -> dict:
     return {"langfuse_trace_id": trace_id} if trace_id else {}
 
 
-def add_span(name: str, trace_id: str | None, parent_id: str | None = None, **fields) -> None:
-    """Attach a finished span (input=, output=, metadata=) to a trace that may have ended."""
+def add_span(
+    name: str, trace_id: str | None, parent_id: str | None = None, as_type: str = "span", **fields
+) -> None:
+    """Attach a finished observation (input=, output=, metadata=, level=) to a trace that may have
+    ended. as_type: span (default), tool, event, retriever, guardrail, ..."""
     if not (TRACING and trace_id):
         return
     context = {"trace_id": trace_id} | ({"parent_span_id": parent_id} if parent_id else {})
-    with get_client().start_as_current_observation(name=name, trace_context=context, **fields):
-        pass
+    client = get_client()
+    if as_type == "event":
+        client.create_event(name=name, trace_context=context, **fields)
+        return
+    client.start_observation(name=name, trace_context=context, as_type=as_type, **fields).end()
 
 
 def score(

@@ -1,8 +1,8 @@
 ---
 id: T0005
 title: Draft the demo script and the backup recording plan
-owner: "@NoFunCode"
-status: doing
+owner: "@unassigned"
+status: next
 priority: high
 paths: [DEMO.md]
 ---
@@ -19,3 +19,4 @@ paths: [DEMO.md]
 ## Log
 - kickoff: created
 - 12.12 @NoFunCode claimed (agents act for @NoFunCode)
+- 12.12 @NoFunCode unassigned (owner -> @unassigned, status -> next)

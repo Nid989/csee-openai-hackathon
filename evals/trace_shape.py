@@ -7,7 +7,8 @@ It drives the brain through the same round trip as brain/tests/test_ws.py (offer
 preflight -> edit one draft -> approve -> run -> done) with tracing switched on against a dummy
 Langfuse host, collects the spans in memory and records every score() call instead of sending it.
 Expected: root `pet-suggestion` (children `detect-pattern`, `gate`, `draft-sop`), then
-`draft-messages`, `run-skill`, `explain-run` as own traces, all in one session, user `demo-user`.
+`draft-messages`, `run-skill` (with `step:*` tool and `question:*` children), `explain-run` as own
+traces, plus `capture-stream` batches of `obs:*` events, all in one session, user `demo-user`.
 """
 
 import asyncio

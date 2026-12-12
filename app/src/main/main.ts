@@ -54,6 +54,19 @@ function createWindow() {
   win.on('closed', () => { win = null; });
   if (shootDir) return shoot(win, query, shootDir);
   win.loadFile(path.join(root, 'dist/renderer/index.html'), { query });
+  if (process.env.PET_DEV === '1') watchRenderer(win); // npm run dev: reload when vite rebuilds
+}
+
+// npm run dev only: reload the window whenever vite rewrites dist/renderer.
+async function watchRenderer(w: BrowserWindow) {
+  const { watch } = await import('node:fs');
+  let timer: NodeJS.Timeout | undefined;
+  const watcher = watch(path.join(root, 'dist'), { recursive: true }, (_event, file) => {
+    if (!file?.startsWith('renderer')) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (!w.isDestroyed()) w.webContents.reloadIgnoringCache(); }, 300);
+  });
+  w.on('closed', () => watcher.close());
 }
 
 // npm run shoot: one PNG per state and pet, for reviews without clicking through the app.

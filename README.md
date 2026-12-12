@@ -1,81 +1,124 @@
-# AI hackathon starter
+# Pet: a desktop coworker that finishes your repetitive tasks
 
-A starting point for a short team hackathon:
-- **Coordination as Markdown:** one file per task with exactly one owner, plus a shared state file. Humans and coding agents read the same files and pass context through them, without merge conflicts.
-- **One LLM entry point:** `ask()` for text, `ask_json()` for structured output. It works with OpenAI or Claude, is traced in Langfuse, and has a demo cache for offline replay.
-- **Secret protection:** keys stay out of the repo.
+Built at the CSEE × OpenAI hackathon (Munich, 11–12 Dec 2026) for the **Marble Cognition** track ("Task autocomplete for knowledge work"), with a **Langfuse** side track (observability and evals).
 
-It does not contain product code. The team chooses the product at kickoff. New here? Read `BRIEFING.md`.
+**What it does.** A small cat sits beside the MacBook notch. While watching is on, it observes your work in allowlisted apps with plain code (no LLM tokens), notices when you repeat a routine, and asks whether it should do the rest. Demo: after you message two leads by hand (copy the name from Excel, search, open the profile, send a message, write "Sent"), the cat offers to do the other eight in your real Chrome and Excel.
 
-| File | Purpose |
+- **You stay in control:** you approve a preflight card of drafts, every send is verified in the page before Excel says "Sent", unsure rows (e.g. two people with the same name) are parked as a question, and Esc stops it at any time.
+- **It remembers:** a routine is saved as a skill only if you say so, and is recalled later even on a sheet with reordered columns.
+- **It is observable:** every LLM call is traced in Langfuse, with evals and scores per suggestion and run.
+
+Details: [DEMO.md](DEMO.md) (pitch and live script), [PLAN_Reconciled_V2.md](PLAN_Reconciled_V2.md) (design), [docs/demo-video-storyline.md](docs/demo-video-storyline.md), [evals/README.md](evals/README.md).
+
+## How it fits together
+| Part | Folder | Role |
+|---|---|---|
+| Pet UI | `app/` | Electron overlay (TypeScript/React). Talks to the brain over WebSocket. |
+| Brain | `brain/` | One Python process: pet WebSocket (:8787), sensor, pattern mining, LLM steps, executor. |
+| Sensor / Executor | `sensor/`, `executor/` | Observe Excel and Chrome; run the routine (API → selector → vision fallback) and verify each step. |
+| Review | `review/` | After a run: explain it, refine the SOP, suggest new routines. |
+| LLM layer | `ai/` | The only place that talks to a model: `ask()` / `ask_json()`, with demo cache, guard against prompt injection, Langfuse tracing. |
+| Demo data | `demo/` | Mock "network" website (:8790), demo workbooks, reset and end-to-end scripts. |
+| Evals | `evals/` | Langfuse evaluators, 50-lead dataset, prompt experiment. |
+
+## Run it (macOS with a notch, Excel and Google Chrome installed)
+
+### One-time setup
+1. Install [uv](https://docs.astral.sh/uv/) and a recent Node.js (22 or newer).
+2. Install dependencies:
+   ```bash
+   uv sync
+   (cd app && npm install)
+   ```
+3. Create your `.env` and fill in the keys (never commit it):
+   ```bash
+   cp .env.example .env
+   ```
+   Set `OPENAI_API_KEY`. Leave `LLM_MODEL` empty. The `LANGFUSE_*` keys are optional (empty = tracing off).
+4. Check that everything works offline, then with a live call:
+   ```bash
+   uv run pytest -q          # offline, needs no keys
+   uv run smoke.py           # expect: [openai] ok
+   ```
+5. macOS will ask for permissions on first run (Automation for Excel, Accessibility and Screen Recording for the terminal and Electron). Allow them.
+
+### Every time: start the demo in dev mode with hot reload (steps 2, 3, 5 and 6 each keep running, so use a separate terminal tab for each; run everything from the repo root, `app/` for step 6)
+1. **Reset to a clean state** (nobody done yet, no saved skills, so the first routine is a discovery):
+   ```bash
+   uv run python -m demo.reset --clean
+   ```
+2. **Mock website** (port 8790):
+   ```bash
+   uv run python dev.py site
+   ```
+3. **Chrome** with remote debugging (port 9222), opened on the mock site:
+   ```bash
+   demo/chrome.sh
+   ```
+4. **Excel:** open `demo/leads.xlsx`. Put Excel on the left half of the screen and Chrome on the right half.
+5. **Brain** (WebSocket on port 8787):
+   ```bash
+   uv run python dev.py brain
+   ```
+6. **Pet:**
+   ```bash
+   cd app && npm run dev
+   ```
+   The cat appears next to the notch.
+
+**Hot reload:** save a file and the matching process picks it up, no manual restart.
+
+| Terminal | What reloads | How |
+|---|---|---|
+| `dev.py brain` | `ai/`, `brain/`, `executor/`, `sensor/`, `review/` (`.py` files and `ai/prompts/*.md`) | Restarts the brain (about 1 s). A running routine ends, the pet reconnects by itself. |
+| `dev.py site` | `demo/*.py`, `demo/mock-linkedin/people.json` | Restarts the mock site. Its state is kept in `demo/.site-state.json`. HTML, CSS and JS of the mock are read per request: just reload the Chrome tab. |
+| `npm run dev` | `app/src/renderer` (React, CSS) | The pet window reloads. |
+| `npm run dev` | `app/src/main`, `app/src/preload` | Electron restarts. |
+
+For the stage or a plain run without reload, use `uv run python -m brain`, `uv run python -m demo.site` and `npm start` instead (`npm run dev -- --mode=stage` opens the mock desktop with reload).
+
+### Use it
+1. Do leads 1 and 2 by hand: copy the name, search, open the profile, "Message", send, write "Sent" in Excel.
+2. The cat offers to do the other 8. Accept, review the preflight card, approve.
+3. Answer the parked question if one appears (namesake), then save the routine when asked.
+4. Optional recall test: open `demo/leads-fresh-reordered.xlsx` and start the first lead by hand. The cat offers the saved routine.
+
+Keys: `Cmd+Shift+.` toggles watching, `Esc` stops a run. Tray icon: watching on/off, choose pet, restart, quit.
+
+### Rehearse and test
+| Command | What it does |
 |---|---|
-| `BRIEFING.md` | Team briefing: schedule, how we work, prep before the event, partners. |
-| `AGENTS.md` | Project context, ownership rules and the task protocol. Claude Code (via `CLAUDE.md`), Cursor and Codex read it. |
-| `tasks/` | One file per task: owner, status, priority, owned `paths`, needs, handoff. Copy `tasks/_TEMPLATE.md`. |
-| `board.py` | Kanban from the task files, plus open requests to you. Prints itself after every `git pull` once hooks are installed. |
-| `PROGRESS.md` | Team state: status, timeline, decisions, log, demo checklist. Append-only. |
-| `DEMO.md` | Pitch structure, live script, backup plan, jury questions. |
-| `ai/llm.py` | `ask(prompt, system=None) -> str` and `ask_json(prompt, Schema) -> Schema`. |
-| `.claude/commands/` | Claude Code commands: `/task T####` (work on a task by the protocol) and `/sync @you`. |
-| `notify.py` | Posts new needs and blocked/done tasks to the team's Discord channel after every push. Run by `.github/workflows/notify.yml`. |
-| `smoke.py` | One live call through `ask()` to check keys, provider and tracing. |
-| `tests/` | Offline tests (no keys, no network). |
-| `.env.example` | Names of all keys and switches. Copy it to `.env`. Never commit `.env`. |
+| `uv run python -m demo.e2e` | Full scripted demo against its own brain (needs nothing on port 8787). Must end with `31/31 checks passed`. |
+| `LLM_CACHE=on uv run python dev.py brain` | Replays recorded LLM answers from `.llm-cache/`: the stage demo then runs offline and identically. Rehearse once with it on. |
+| `uv run python -m demo.reset` | Reset with leads 1 and 2 already done (rehearsal state). `--clean` for nobody done. |
+| `uv run pytest -q` | Python tests (offline). |
+| `cd app && npm test` | Pet UI engine tests. |
+| `cd app && npm run stage` | Mock desktop showing every pet state, no notch or brain needed (`npm run dev -- --mode=stage` for the same with hot reload). |
+| `cd app && npm run fake-brain` | Scripted fake brain on ws://127.0.0.1:8787/pet for UI work. |
+| `uv run ruff check . && uv run ruff format --check .` | Lint (also run by CI). |
 
-## Setup (5 min, needs [uv](https://docs.astral.sh/uv/))
-```bash
-uv sync
-uv run pytest -q                  # offline, no keys needed
-cp .env.example .env              # fill in keys + LLM_MODEL
-uv run smoke.py                   # expect: [openai] ok
-git config hackathon.handle @you  # your GitHub handle, used by board.py
-uvx pre-commit install            # gitleaks + ruff before each commit, task board after each pull
-```
+### Troubleshooting
+- **Port 8787, 8790 or 9222 already in use:** a previous brain, site or Chrome is still running. Stop it, then start again.
+- **Edit not picked up:** the brain restarts on `.py` files and prompts only; data files such as `skills/` or the ledger never trigger a restart.
+- **Cat does not react:** the brain must be running before or after the app; check the tray icon says "Watching".
+- **No keys / offline:** set `BRAIN_LLM=off` to run without LLM calls, or use `LLM_CACHE=on` after one rehearsal.
+- **A step is stuck:** press `Esc`, then `uv run python -m demo.reset --clean`.
 
 ## The LLM layer
 ```python
-from pydantic import BaseModel
-
 from ai.llm import ask, ask_json
 
-
-class Offer(BaseModel):
-    supplier: str
-    price_eur: float
-
-
-answer = ask("Summarize this ticket: ...", system="You are a terse support engineer.")
-offer = ask_json("Extract the offer: ACME sells 100 bolts for 42 EUR.", Offer)
+text = ask("Summarize this ticket: ...", system="You are a terse support engineer.")
+offer = ask_json("Extract the offer: ACME sells 100 bolts for 42 EUR.", OfferModel)  # a pydantic model
 ```
+Never create SDK clients elsewhere: provider switch, demo cache and Langfuse tracing live in `ai/llm.py`.
 
-| Switch (`.env`) | Effect |
+| `.env` switch | Effect |
 |---|---|
-| `LLM_PROVIDER` | `openai` (Responses API) or `anthropic` (official SDK, default model `claude-opus-5-5`, server-side refusal fallback on) |
+| `LLM_PROVIDER` | `openai` (default) or `anthropic`. |
 | `LLM_MODEL` | Model id. Empty = `gpt-6.1-terra` (cheap tier); `gpt-6-luna` for high-volume work. |
-| `LLM_CACHE=on` | Stores every answer in `.llm-cache/` and serves repeats from disk. Rehearse once, then the stage demo runs offline with identical answers. |
-| `LANGFUSE_*` | Traces every `ask()` / `ask_json()` call. Empty = tracing off. |
+| `LLM_CACHE=on` | Stores answers in `.llm-cache/` and serves repeats from disk. |
+| `LANGFUSE_*` | Traces every call. Empty = tracing off. |
 
-## Secrets
-- Keep keys only in `.env`. Use one key per person, each with a spending limit set by its provider.
-- The gitleaks pre-commit hook catches a key before the commit. **Required for every teammate:** this repo is private on a personal account, so GitHub push protection is not available here.
-
-## Team chat notifications (Discord)
-A push notifies nobody on GitHub. `.github/workflows/notify.yml` runs `notify.py` after every push to `main` that touches `tasks/` and posts to one Discord channel, only what someone must act on: **new needs, tasks that became blocked, tasks that became done**, one message per task. Starting a task and code-only pushes stay silent. When a need is ticked or a task is no longer blocked, the bot takes that line out of its message and deletes an empty message (message ids kept in the Actions cache; older messages: delete by hand).
-
-Setup (~5 min, once, by the repo owner):
-1. Discord webhooks work only in a **server channel**, not in a group DM. Create a small server (+ → Create My Own), invite the team, use one channel.
-2. Channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. No bot account is needed.
-3. `gh secret set DISCORD_WEBHOOK_URL` and paste the URL when asked. It is a secret: never put it in a file or a chat.
-4. Test: `gh workflow run notify.yml`. A test line naming you appears in the channel within ~30 s, pings nobody and deletes itself after 60 s.
-
-Messages name GitHub handles; they do not ping Discord accounts. Kill switch: delete the webhook in Discord.
-
-## CI
-GitHub Actions runs ruff and the offline tests on every push. It is information, not a gate: there is no branch protection, so a red run never blocks a merge.
-
-## Use it
-1. Create a new repo from this template with "Use this template". Keep it private during the event.
-2. At kickoff, fill the blanks in `AGENTS.md` → The project, then do T0001 and T0002 in `tasks/`.
-3. Give each agent its task: in Claude Code `/task T0007`, elsewhere "Read AGENTS.md, then work on tasks/T0007-*.md by the task protocol."
-
-_Before submission, replace this README with the project README._
+## Team workflow
+Work is split into one file per task in `tasks/` with exactly one owner; agents and humans follow [AGENTS.md](AGENTS.md). Team state is in [PROGRESS.md](PROGRESS.md); `uv run board.py` prints the task board. Onboarding: [BRIEFING.md](BRIEFING.md). `notify.py` posts new needs and blocked/done tasks to the team's Discord after each push (see `.github/workflows/notify.yml`). Secrets live only in `.env`; install the commit hooks with `uvx pre-commit install` (gitleaks + ruff).
