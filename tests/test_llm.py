@@ -61,7 +61,23 @@ def test_generation_name_only_sent_when_tracing(monkeypatch):
         "model": "test-model",
         "instructions": "be terse",
         "name": "ask",
+        "metadata": {"provider": "openai"},
     }
+
+
+def test_reasoning_summary_is_opt_in(monkeypatch):
+    from ai import config
+
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setattr(tracing, "TRACING", False)
+    monkeypatch.setattr(config, "REASONING_SUMMARY", None)
+    assert "reasoning" not in openai.request_kwargs(None, "ask")  # non-reasoning models reject it
+    monkeypatch.setattr(config, "REASONING_SUMMARY", "auto")
+    assert openai.request_kwargs(None, "ask")["reasoning"] == {"summary": "auto"}
+
+
+def test_openai_input_is_role_labeled():
+    assert openai.messages("hi") == [{"role": "user", "content": "hi"}]
 
 
 def test_claude_generation_gets_role_labeled_input(monkeypatch):
@@ -80,6 +96,7 @@ def test_claude_generation_gets_role_labeled_input(monkeypatch):
             "output": None,
             "model": "claude-x",
             "usage_details": {"input": 12, "output": 3},
+            "metadata": {"provider": "anthropic"},
         }
     ]
 
