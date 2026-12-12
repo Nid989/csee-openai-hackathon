@@ -20,9 +20,24 @@ Own Python launch command, shared dependencies, brain/schema.py, WebSocket serve
 - [ ] T0010: two-leads, noisy and reordered fixtures before M1
 
 ## For others
-Publish §5 JSON examples and stub at M0 for T0009. Forward shown/choice events to the T0011 scoring handler. Coordinate launch, cancellation and result IDs with T0010.
+**Run:** `uv run python -m brain` starts everything: pet WebSocket `ws://127.0.0.1:8787/pet`, `POST http://127.0.0.1:8788/feedback`, sensor on `watch:toggle`, detector tick (4/s), LLM steps, executor run.
+Tests: `uv run pytest brain` (11 tests, synthetic fixtures in `brain/tests/fixtures/`, regenerate with `uv run python brain/tests/fixtures/make_fixtures.py`).
+
+**Env:** `PET_TOKEN` (require `?token=`), `PET_PORT` 8787, `PET_FEEDBACK_PORT` 8788, `PET_WORKBOOK` leads.xlsx, `PET_SHEET`, `PET_ORIGINS` http://127.0.0.1:8790 (comma list), `BRAIN_LLM=off` (force template fallbacks).
+Demo without Chrome/Excel: `PET_REPLAY=brain/tests/fixtures/two-leads.jsonl PET_FAKE_EXECUTOR=1 uv run python -m brain` replays a recorded session (4x, `PET_REPLAY_SPEED`) and runs `brain/sim.py` (no clicks; Jan Weber parks, Lena Fischer uses the learned rule).
+
+**T0009 (pet):** speaks exactly `app/src/shared/protocol.ts`. `origin` is `discovery|recall` on the wire (`discover` inside RunPlan). `target` = Progress.screen_point / main display size (AppKit, fallback 1512x982). `run:progress.done` = records with a verified step; `parked` = open questions. `run:paused` is sent on `run:pause`; `run:resume` sends nothing, the next progress frame resumes. `skills:decision` answers with `watch:state` (back to watching). Recall sends `canSave:false`.
+
+**T0011 (Langfuse):** traces `pet-suggestion` (spans `detect-pattern`, `draft-sop`), `draft-messages`, `run-skill`, `patch-sop`, `explain-run`, all in session = watch period, user `demo-user`. Scores: `user_choice` (do_all|not_now|never) from `pet:choice` and `POST /feedback {traceId, choice, editedText?}` (same handler), `message_edited` + `edit_ratio` on approve, `run_success_rate` on done. Only offers are traced, not quiet ticks.
+
+**T0010 (executor):** brain calls `executor.api.Run(plan, RunHooks(on_progress, on_question))` unchanged; `RunImpl` constructs fine from a drafted SOP. Drafted SOPs use `{lead.<Header>}` in target labels/hints, DECIDE has `candidates_from {name_header, item_selector, role, label}` and no separate result click (executor opens the pick), the send step has `risk: irreversible` + `target_visible` testid from the outcome evidence (`msg-sent`), spreadsheet hints drop `row`/`col`. Rules from `/sop/patch`: `field` lower-case candidate field, `value_from: lead.<column>`, `added_by: user`. `run:answer.pick` is passed through as is (`skip`/`self`/`none` or an option id). If `Run()` fails to construct, brain hands every row back (run:done) and logs it.
+
+**T0007 (sensor):** brain uses `Sensor(scope, emit, session_id)` on watch on/off; `emit` may be called from any thread. Needs `record_ref.record_id/field` on Excel copy + Status write, `clip_hash` on copy and paste (same session key), an `outcome` with `state: verified` after the send (no record_id needed, brain uses the active record). `selection`, `focus`, `navigate`, `idle` are ignored. Snapshot: `ExcelSource(workbook, sheet).snapshot()` every 3 s; if that fails brain reads `demo/<workbook>` with openpyxl.
+
+**Real vs fallback:** detection, gate, matcher, preflight issues, rule replay, skill store: always real code (0 LLM calls while watching, asserted in tests). `/sop/draft`, `/plan` drafts, `/sop/patch`, `/explain` call `ai/llm.py` when the provider's API key is set (and `BRAIN_LLM` is not off); any invalid answer (unknown evidence ids, changed nodes/verbs/domains, unknown placeholder, rule that fails replay, draft with `{` or without the first name) falls back to the deterministic template. With no key everything still runs on templates. Ties between 2+ saved skills stay quiet (no luna tie-break yet). `/sop/refine` (V2) and `/act` not built.
 
 ## Log
+- 2026-12-12, @NoFunCode (agent), brain built: pipeline + gate + matcher (code only), SOP writer/plan/patch/explain via ai/llm.py with template fallbacks, skill store, WebSocket server + /feedback, sensor and executor wiring, sim executor, 11 tests green
 - 02:40 @NoFunCode claimed: build brain/ + skills/: code-only detector, skill matcher, SOP writer via ai/llm.py, WebSocket server speaking app/src/shared/protocol.ts
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md

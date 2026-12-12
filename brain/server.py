@@ -1,0 +1,840 @@
+"""The pet backend: WebSocket ws://127.0.0.1:8787/pet (app/src/shared/protocol.ts), the sensor,
+the detector tick, the LLM steps and the executor run, in one asyncio process.
+
+    uv run python -m brain
+
+Env: PET_TOKEN (require ?token=), PET_PORT (8787), PET_FEEDBACK_PORT (8788, POST /feedback),
+PET_WORKBOOK (leads.xlsx), PET_SHEET, PET_ORIGINS (http://127.0.0.1:8790, comma separated),
+PET_REPLAY (fixture .jsonl instead of the live sensor), PET_FAKE_EXECUTOR=1 (simulated run),
+BRAIN_LLM=off (template fallbacks even with an API key).
+"""
+
+import asyncio
+import contextlib
+import json
+import os
+import time
+import uuid
+from collections.abc import Callable
+from http import HTTPStatus
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from rapidfuzz import fuzz
+from websockets.asyncio.server import ServerConnection, serve
+
+import ai.llm as llm
+from brain import writer
+from brain.gate import Watcher
+from brain.pipeline import TaskInstance, segment
+from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
+from brain.skills import SkillStore, add_rule_to_sop
+from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
+
+TICK_S = 0.25
+SNAPSHOT_EVERY_S = 3.0
+USER_ID = "demo-user"
+CHOICE_SCORE = {"accept": "do_all", "not_now": "not_now", "never": "never"}
+
+
+def log(msg: str) -> None:
+    print(f"[brain] {msg}", flush=True)
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def screen_size() -> tuple[float, float]:
+    try:
+        from AppKit import NSScreen
+
+        size = NSScreen.mainScreen().frame().size
+        return float(size.width), float(size.height)
+    except Exception:
+        return 1512.0, 982.0
+
+
+# ---- default adapters (fail soft when sensor/ or executor/ are not built yet) -----------------
+
+
+def default_sensor(scope: Scope, emit: Callable[[Observation], None], session_id: str):
+    try:
+        from sensor.api import Sensor
+
+        return Sensor(scope, emit, session_id)
+    except Exception as err:
+        log(f"sensor not available ({err!r}); watching produces no events (try PET_REPLAY=...)")
+        return None
+
+
+def default_snapshot(scope: Scope) -> SourceSnapshot | None:
+    if not scope.workbook:
+        return None
+    try:
+        from sensor.api import ExcelSource
+
+        return ExcelSource(scope.workbook, scope.sheet).snapshot()
+    except Exception as err:
+        snap = openpyxl_snapshot(scope)
+        if snap is None:
+            log(f"no sheet snapshot ({err!r})")
+        return snap
+
+
+def openpyxl_snapshot(scope: Scope) -> SourceSnapshot | None:
+    """Fallback: read the workbook file directly (demo/<workbook>), headers from row 1."""
+    path = Path(scope.workbook or "")
+    if not path.exists():
+        path = Path(__file__).resolve().parent.parent / "demo" / (scope.workbook or "")
+    if not path.is_file():
+        return None
+    from openpyxl import load_workbook
+
+    wb = load_workbook(path, read_only=True, data_only=True)
+    ws = wb[scope.sheet] if scope.sheet else wb.worksheets[0]
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows:
+        return None
+    columns = [str(c or "").strip() for c in rows[0]]
+    id_col = next((c for c in columns if c.lower() in ("leadid", "id")), None)
+    records = []
+    for i, row in enumerate(rows[1:], start=2):
+        fields = {c: ("" if v is None else str(v)) for c, v in zip(columns, row, strict=False) if c}
+        if not any(fields.values()):
+            continue
+        rid = fields.get(id_col) if id_col else None
+        status = next((v for k, v in fields.items() if k.lower() == "status"), "") or None
+        records.append(SourceRecord(id=rid or str(i), row=i, fields=fields, status=status))
+    return SourceSnapshot(
+        source_id=f"excel:{path.name}!{ws.title}",
+        revision=str(path.stat().st_mtime),
+        columns=columns,
+        records=records,
+    )
+
+
+def default_run_factory():
+    if os.getenv("PET_FAKE_EXECUTOR") == "1":
+        from brain.sim import SimRun
+
+        log("PET_FAKE_EXECUTOR=1: simulated run, no real clicks or Excel writes")
+        return SimRun
+    try:
+        from executor.api import Run
+
+        return Run
+    except Exception as err:
+        log(f"executor not importable ({err!r})")
+        return None
+
+
+def scope_from_env() -> Scope:
+    origins = os.getenv("PET_ORIGINS", "http://127.0.0.1:8790")
+    return Scope(
+        workbook=os.getenv("PET_WORKBOOK", "leads.xlsx"),
+        sheet=os.getenv("PET_SHEET") or None,
+        origins=[o.strip() for o in origins.split(",") if o.strip()],
+    )
+
+
+# ---- traced pipeline steps (run in a worker thread) ------------------------------------------
+
+
+@llm.observe(name="detect-pattern")
+def _detect_span(cand: Candidate) -> dict:
+    return {
+        "result": "matched_skill" if cand.matched_skill_id else "candidate",
+        "candidate": cand.id,
+        "confidence": cand.confidence,
+        "llm_calls": 0,
+    }
+
+
+@llm.observe(name="pet-suggestion")
+def suggestion_trace(cand: Candidate, instances: list[TaskInstance], snapshot, saved: Sop | None):
+    _detect_span(cand)
+    sop = saved or writer.draft_sop(cand, instances, snapshot)
+    return sop, llm.current_trace_id()
+
+
+# ---- the brain ----------------------------------------------------------------------------------
+
+
+class Brain:
+    def __init__(
+        self,
+        store: SkillStore | None = None,
+        scope: Scope | None = None,
+        sensor_factory=default_sensor,
+        snapshot_fn=default_snapshot,
+        run_factory=None,
+        clock: Callable[[], int] = now_ms,
+        screen: tuple[float, float] | None = None,
+    ) -> None:
+        self.store = store or SkillStore()
+        self.scope = scope or scope_from_env()
+        self.sensor_factory, self.snapshot_fn = sensor_factory, snapshot_fn
+        self.run_factory = run_factory if run_factory is not None else default_run_factory()
+        self.clock = clock
+        self.screen = screen or screen_size()
+        self.clients: set[ServerConnection] = set()
+        self.watcher = Watcher(skills=self.store.load_all, suppressed=self.store.is_suppressed)
+        self.watching = False
+        self.session_id = ""
+        self.sensor = None
+        self.tasks: list[asyncio.Task] = []
+        self.replay: str | None = os.getenv("PET_REPLAY")
+        self.offer: dict | None = None  # suggestionId, candidate, key, origin, skill_id, sop_task
+        self.run: dict | None = None  # run state, see _approve
+        self.done: dict | None = None  # finished discovery run waiting for skills:decision
+        self._last_snapshot = 0.0
+
+    # ---- wire ----
+    async def send(self, msg: dict) -> None:
+        data = json.dumps(msg)
+        for ws in list(self.clients):
+            with contextlib.suppress(Exception):
+                await ws.send(data)
+
+    async def handler(self, ws: ServerConnection) -> None:
+        self.clients.add(ws)
+        await ws.send(json.dumps({"type": "watch:state", "watching": self.watching}))
+        try:
+            async for raw in ws:
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    log(f"bad frame ignored: {str(raw)[:80]}")
+                    continue
+                try:
+                    await self.handle(msg)
+                except Exception as err:  # keep the socket alive on one bad message
+                    log(f"error handling {msg.get('type')}: {err!r}")
+        finally:
+            self.clients.discard(ws)
+
+    async def handle(self, msg: dict) -> None:
+        kind = msg.get("type")
+        handlers = {
+            "watch:toggle": self._watch_toggle,
+            "pet:shown": self._shown,
+            "pet:choice": self._choice,
+            "run:approve": self._approve,
+            "run:answer": self._answer,
+            "run:pause": self._pause,
+            "run:resume": self._resume,
+            "run:cancel": self._cancel,
+            "skill:rule-decision": self._rule_decision,
+            "skills:decision": self._skills_decision,
+        }
+        fn = handlers.get(kind)
+        if fn:
+            await fn(msg)
+        else:
+            log(f"unknown message {kind}")
+
+    # ---- watching ----
+    async def _watch_toggle(self, msg: dict) -> None:
+        if msg.get("watching"):
+            await self.start_watching()
+        else:
+            await self.stop_watching()
+        await self.send({"type": "watch:state", "watching": self.watching})
+
+    async def start_watching(self) -> None:
+        if self.watching:
+            return
+        self.watching = True
+        self.session_id = f"s-{uuid.uuid4().hex[:8]}"
+        self.watcher.reset()
+        self.watcher.busy = False
+        loop = asyncio.get_running_loop()
+
+        def emit(obs: Observation) -> None:  # may be called from a sensor thread
+            loop.call_soon_threadsafe(self.watcher.ingest, obs)
+
+        if self.replay:
+            self.tasks.append(asyncio.create_task(self._replay(self.replay)))
+        else:
+            self.sensor = self.sensor_factory(self.scope, emit, self.session_id)
+            if self.sensor:
+                try:
+                    await self.sensor.start()
+                except Exception as err:
+                    log(f"sensor failed to start ({err!r})")
+                    self.sensor = None
+        self.tasks.append(asyncio.create_task(self._tick_loop()))
+        log(f"watching, session {self.session_id}, scope {self.scope.model_dump()}")
+
+    async def stop_watching(self) -> None:
+        self.watching = False
+        for t in self.tasks:
+            t.cancel()
+        self.tasks = []
+        if self.sensor:
+            with contextlib.suppress(Exception):
+                await self.sensor.stop()
+            self.sensor = None
+        log("watching off")
+
+    def ingest(self, obs: Observation) -> None:
+        self.watcher.ingest(obs)
+
+    async def _replay(self, path: str) -> None:
+        """Play a fixture as if it were live (PET_REPLAY), 4x faster, re-stamped to now."""
+        speed = float(os.getenv("PET_REPLAY_SPEED", "4"))
+        lines = [
+            Observation.model_validate_json(x) for x in Path(path).read_text().splitlines() if x
+        ]
+        snap_path = Path(path.replace(".jsonl", ".snapshot.json"))
+        if snap_path.exists():
+            snap = SourceSnapshot.model_validate_json(snap_path.read_text())
+            self.snapshot_fn = lambda _scope: snap
+        t0, start = lines[0].ts, self.clock()
+        for obs in lines:
+            due = start + (obs.ts - t0) / speed
+            await asyncio.sleep(max(0.0, (due - self.clock()) / 1000))
+            self.watcher.ingest(
+                obs.model_copy(update={"ts": int(due), "session_id": self.session_id})
+            )
+        log(f"replay of {path} finished")
+
+    async def refresh_snapshot(self) -> SourceSnapshot | None:
+        snap = await asyncio.to_thread(self.snapshot_fn, self.scope)
+        if snap:
+            self.watcher.snapshot = snap
+        self._last_snapshot = time.monotonic()
+        return self.watcher.snapshot
+
+    async def _tick_loop(self) -> None:
+        while self.watching:
+            try:
+                await self.tick()
+            except Exception as err:
+                log(f"tick failed: {err!r}")
+            await asyncio.sleep(TICK_S)
+
+    async def tick(self) -> None:
+        if time.monotonic() - self._last_snapshot > SNAPSHOT_EVERY_S:
+            await self.refresh_snapshot()
+        decision = self.watcher.tick(self.clock())
+        cand = decision.candidate
+        if cand and not self.watcher.busy:
+            self._ensure_draft(cand)
+        if decision.action == "offer":
+            await self._offer(cand, decision.key)
+
+    def _ensure_draft(self, cand: Candidate) -> None:
+        """Start the SOP draft (and its pet-suggestion trace) as soon as a candidate exists, so the
+        offer at the next natural break is usually sopReady."""
+        if self.offer and self.offer.get("draft_for") == cand.id:
+            return
+        saved = self.store.get(cand.matched_skill_id) if cand.matched_skill_id else None
+        instances = segment(self.watcher.observations, self.watcher.snapshot)
+        snap = self.watcher.snapshot
+        session = self.session_id
+
+        def work():
+            with llm.trace_context(session_id=session, user_id=USER_ID):
+                return suggestion_trace(cand, instances, snap, saved)
+
+        self.offer = {
+            "draft_for": cand.id,
+            "sop_task": asyncio.ensure_future(asyncio.to_thread(work)),
+            "instances": instances,
+        }
+
+    async def _offer(self, cand: Candidate, key: str | None) -> None:
+        self._ensure_draft(cand)
+        offer = self.offer
+        task = offer["sop_task"]
+        trace_id = None
+        if task.done() and not task.exception():
+            trace_id = task.result()[1]
+        origin = "recall" if cand.matched_skill_id else "discovery"
+        n = len(cand.remaining_entities)
+        if origin == "recall":
+            saved = self.store.get(cand.matched_skill_id)
+            message = (
+                f"Use your saved routine “{saved.name if saved else 'skill'}” for the other {n}?"
+            )
+        else:
+            message = f"You did this for {cand.repetitions}. Do the other {n}?"
+        offer.update(
+            suggestion_id=f"sg-{uuid.uuid4().hex[:8]}",
+            candidate=cand,
+            key=key,
+            origin=origin,
+            skill_id=cand.matched_skill_id,
+            trace_id=trace_id,
+        )
+        self.watcher.busy = True
+        await self.send(
+            {
+                "type": "pet:suggest",
+                "suggestionId": offer["suggestion_id"],
+                "origin": origin,
+                "skillId": cand.matched_skill_id,
+                "sopReady": task.done(),
+                "message": message,
+                "eligibleCount": n,
+                "traceId": trace_id,
+                "choices": ["accept", "not_now", "never"],
+            }
+        )
+        log(f"offer {origin}: {cand.id} score {cand.confidence} remaining {n}")
+
+    # ---- feedback (pet:choice and POST /feedback share this) ----
+    def feedback(self, trace_id: str | None, choice: str, edited_text: str | None = None) -> None:
+        if not trace_id:
+            return
+        with contextlib.suppress(Exception):
+            llm.score("user_choice", CHOICE_SCORE.get(choice, choice), trace_id)
+            if edited_text is not None:
+                llm.score("message_edited", True, trace_id)
+
+    async def _shown(self, msg: dict) -> None:
+        log(f"suggestion {msg.get('suggestionId')} shown")
+
+    async def _choice(self, msg: dict) -> None:
+        offer = self.offer
+        if not offer or msg.get("suggestionId") != offer.get("suggestion_id"):
+            return
+        choice = msg.get("choice")
+        self.feedback(msg.get("traceId") or offer.get("trace_id"), choice, msg.get("editedText"))
+        if choice == "not_now":
+            until = self.watcher.mute(offer["key"], self.clock())
+            self._end_offer()
+            await self.send({"type": "pet:muted", "untilMs": until})
+        elif choice == "never":
+            self.store.suppress(offer["key"], offer.get("skill_id"))
+            self._end_offer()
+            await self.send({"type": "watch:state", "watching": self.watching})
+        elif choice == "accept":
+            await self._preflight(offer)
+
+    def _end_offer(self) -> None:
+        self.offer = None
+        self.watcher.busy = False
+
+    async def _preflight(self, offer: dict) -> None:
+        cand: Candidate = offer["candidate"]
+        try:
+            sop, _trace = await offer["sop_task"]
+        except Exception as err:
+            log(f"SOP draft failed ({err!r}), template SOP")
+            sop = writer.template_sop(cand, offer["instances"], self.watcher.snapshot)
+        snap = await self.refresh_snapshot() or self.watcher.snapshot
+        records = [r for r in (snap.records if snap else []) if r.id in cand.remaining_entities]
+        run_id = f"run-{uuid.uuid4().hex[:8]}"
+        session = self.session_id
+
+        def work() -> Preflight:
+            with llm.trace_context(session_id=session, user_id=USER_ID):
+                return writer.plan(sop, records, run_id)
+
+        pf = await asyncio.to_thread(work)
+        names = {r["record_id"]: r["name"] for r in pf.recipients}
+        self.run = {
+            "run_id": run_id,
+            "phase": "preflight",
+            "preflight": pf,
+            "sop": sop,
+            "records": records,
+            "origin": "recall" if offer["origin"] == "recall" else "discover",
+            "skill_id": offer.get("skill_id"),
+            "trace_id": offer.get("trace_id"),
+            "source_id": snap.source_id if snap else "",
+            "columns": snap.columns if snap else [],
+            "values": _values(records + (snap.records if snap else [])),
+        }
+        self.offer = None
+        await self.send(
+            {
+                "type": "run:preflight",
+                "runId": run_id,
+                "draftVersion": pf.draft_version,
+                "drafts": [
+                    {"rowId": rid, "name": names.get(rid, rid), "text": t}
+                    for rid, t in pf.drafts.items()
+                ],
+                "flagged": [{"rowId": i["record_id"], "issue": i["text"]} for i in pf.issues],
+            }
+        )
+
+    # ---- run ----
+    async def _approve(self, msg: dict) -> None:
+        run = self.run
+        if not run or run["phase"] != "preflight" or msg.get("runId") != run["run_id"]:
+            return
+        pf: Preflight = run["preflight"]
+        if msg.get("draftVersion") != pf.draft_version:
+            log("approve ignored: stale draftVersion")
+            return
+        skipped = set(msg.get("skippedIds") or [])
+        drafts = {
+            d["rowId"]: d["text"] for d in msg.get("drafts") or [] if d.get("rowId") not in skipped
+        }
+        records = [r for r in run["records"] if r.id in drafts]
+        self._score_edits(run, pf, drafts)
+        plan = RunPlan(
+            run_id=run["run_id"],
+            origin=run["origin"],
+            sop=run["sop"],
+            records=records,
+            drafts=drafts,
+            source_id=run["source_id"],
+        )
+        run.update(
+            phase="running",
+            plan=plan,
+            skipped=len(skipped),
+            verified=set(),
+            questions={},
+            open=set(),
+            answers=[],
+            pending_rules={},
+            total=len(records),
+        )
+        if not records:
+            await self._finish(
+                RunReport(
+                    run_id=plan.run_id,
+                    origin=plan.origin,
+                    skill_id=run["skill_id"],
+                    started=now_ms(),
+                    finished=now_ms(),
+                )
+            )
+            return
+        if not self.run_factory:
+            log("no executor: handing every row back")
+            await self._finish(
+                RunReport(
+                    run_id=plan.run_id,
+                    origin=plan.origin,
+                    skill_id=run["skill_id"],
+                    started=now_ms(),
+                    finished=now_ms(),
+                    handed_back_ids=[r.id for r in records],
+                )
+            )
+            return
+        try:
+            from executor.api import RunHooks
+        except Exception:  # executor/ missing entirely: same shape
+            from types import SimpleNamespace as RunHooks
+
+        hooks = RunHooks(on_progress=self._on_progress, on_question=self._on_question)
+        try:
+            run["runner"] = self.run_factory(plan, hooks)
+        except Exception as err:  # executor/run.py not built yet
+            log(f"executor failed to start ({err!r}): handing every row back")
+            report = RunReport(
+                run_id=plan.run_id,
+                origin=plan.origin,
+                skill_id=run["skill_id"],
+                started=now_ms(),
+                finished=now_ms(),
+                handed_back_ids=[r.id for r in records],
+            )
+            await self._finish(report)
+            return
+        run["task"] = asyncio.create_task(self._drive(run))
+
+    def _score_edits(self, run: dict, pf: Preflight, drafts: dict[str, str]) -> None:
+        if not run.get("trace_id"):
+            return
+        edited = [rid for rid, t in drafts.items() if pf.drafts.get(rid, t) != t]
+        ratio = 1 - sum(fuzz.ratio(pf.drafts[r], drafts[r]) for r in edited) / 100 / max(
+            1, len(drafts)
+        )
+        with contextlib.suppress(Exception):
+            llm.score("message_edited", bool(edited), run["trace_id"])
+            llm.score("edit_ratio", round(ratio if edited else 0.0, 3), run["trace_id"])
+
+    async def _drive(self, run: dict) -> None:
+        session = self.session_id
+
+        @llm.observe(name="run-skill")
+        async def traced():
+            return await run["runner"].execute()
+
+        try:
+            with llm.trace_context(session_id=session, user_id=USER_ID):
+                report = await traced()
+        except Exception as err:
+            log(f"run failed: {err!r}")
+            report = RunReport(
+                run_id=run["run_id"],
+                origin=run["origin"],
+                skill_id=run["skill_id"],
+                started=now_ms(),
+                finished=now_ms(),
+                handed_back_ids=[r.id for r in run["plan"].records if r.id not in run["verified"]],
+                verified_ids=sorted(run["verified"]),
+            )
+        await self._finish(report)
+
+    async def _on_progress(self, p: Progress) -> None:
+        run = self.run
+        if not run or p.run_id != run["run_id"]:
+            return
+        if p.verified:
+            run["verified"].add(p.record_id)
+        msg = {
+            "type": "run:progress",
+            "runId": p.run_id,
+            "done": len(run["verified"]),
+            "total": run["total"],
+            "label": f"{p.label} · {p.name}",
+            "parked": len(run["open"]),
+        }
+        if p.screen_point:
+            w, h = self.screen
+            msg["target"] = {
+                "fx": round(min(1.0, max(0.0, p.screen_point[0] / w)), 4),
+                "fy": round(min(1.0, max(0.0, p.screen_point[1] / h)), 4),
+            }
+        if p.note:
+            msg["note"] = p.note
+        await self.send(msg)
+
+    async def _on_question(self, q: Question) -> None:
+        run = self.run
+        if not run or q.run_id != run["run_id"]:
+            return
+        run["questions"][q.id] = q
+        run["open"].add(q.id)
+        await self.send(
+            {
+                "type": "run:question",
+                "runId": q.run_id,
+                "questionId": q.id,
+                "rowId": q.record_id,
+                "prompt": q.text,
+                "options": [
+                    {
+                        "id": o.get("id"),
+                        "label": o.get("title", ""),
+                        "evidence": [str(e) for e in o.get("matched", [])],
+                    }
+                    for o in q.options
+                ],
+            }
+        )
+
+    async def _answer(self, msg: dict) -> None:
+        run = self.run
+        if not run or run["phase"] != "running" or msg.get("runId") != run["run_id"]:
+            return
+        q: Question | None = run["questions"].get(msg.get("questionId"))
+        if not q:
+            return
+        pick = msg.get("pick", "")
+        prior = list(run["answers"])
+        run["answers"].append((q, pick))
+        run["open"].discard(q.id)
+        run["runner"].answer(q.id, pick)
+        if msg.get("scope") != "remember":
+            return
+        session = self.session_id
+
+        def work():
+            with llm.trace_context(session_id=session, user_id=USER_ID):
+                return writer.patch(q, pick, prior, run["columns"])
+
+        result = await asyncio.to_thread(work)
+        if not result:
+            log("no rule proposed (no distinguishing evidence, or replay failed)")
+            return
+        rule, sentence = result
+        rule_id = f"{rule.id}-{len(run['pending_rules']) + 1}"
+        run["pending_rules"][rule_id] = (q.node_id, rule)
+        await self.send(
+            {
+                "type": "skill:rule-proposed",
+                "runId": run["run_id"],
+                "ruleId": rule_id,
+                "text": sentence,
+            }
+        )
+
+    async def _rule_decision(self, msg: dict) -> None:
+        run = self.run
+        if not run or msg.get("runId") != run["run_id"]:
+            return
+        pending = run["pending_rules"].pop(msg.get("ruleId"), None)
+        if not pending or msg.get("decision") != "save":
+            return
+        node_id, rule = pending
+        if run["phase"] == "running":
+            run["runner"].add_rule(node_id, rule)
+        run["sop"] = add_rule_to_sop(run["sop"], node_id, rule)
+        if run["origin"] == "recall" and run.get("skill_id"):
+            self.store.add_rule(run["skill_id"], node_id, rule)
+            log(f"rule {rule.id} saved to skill {run['skill_id']}")
+
+    async def _pause(self, msg: dict) -> None:
+        run = self.run
+        if run and run["phase"] == "running" and msg.get("runId") == run["run_id"]:
+            run["runner"].pause()
+            await self.send(
+                {
+                    "type": "run:paused",
+                    "runId": run["run_id"],
+                    "reason": msg.get("reason") or "stop",
+                }
+            )
+
+    async def _resume(self, msg: dict) -> None:
+        run = self.run
+        if run and run["phase"] == "running" and msg.get("runId") == run["run_id"]:
+            run["runner"].resume()
+
+    async def _cancel(self, msg: dict) -> None:
+        run = self.run
+        if not run or msg.get("runId") != run["run_id"]:
+            return
+        if run["phase"] == "running":
+            run["runner"].cancel()  # execute() returns its report, _drive sends run:done
+        elif run["phase"] == "preflight":
+            pf: Preflight = run["preflight"]
+            await self._finish(
+                RunReport(
+                    run_id=run["run_id"],
+                    origin=run["origin"],
+                    skill_id=run["skill_id"],
+                    started=now_ms(),
+                    finished=now_ms(),
+                    skipped_ids=list(pf.drafts),
+                )
+            )
+
+    async def _finish(self, report: RunReport) -> None:
+        run = self.run
+        if not run:
+            return
+        run["phase"] = "done"
+        verified = len(report.verified_ids)
+        can_save = run["origin"] == "discover" and verified >= 1
+        await self.send(
+            {
+                "type": "run:done",
+                "runId": report.run_id,
+                "verified": verified,
+                "failed": len(report.failed_ids) + len(report.unknown_ids),
+                "skipped": len(report.skipped_ids) + run.get("skipped", 0),
+                "handedBack": len(report.handed_back_ids),
+                "canSave": can_save,
+            }
+        )
+        total = verified + len(report.failed_ids) + len(report.unknown_ids)
+        if run.get("trace_id") and total:
+            with contextlib.suppress(Exception):
+                llm.score("run_success_rate", verified / total, run["trace_id"])
+        session, sop = self.session_id, run["sop"]
+
+        def work():
+            with llm.trace_context(session_id=session, user_id=USER_ID):
+                return writer.explain(report, sop)
+
+        run["explain"] = asyncio.ensure_future(asyncio.to_thread(work))
+        run["report"] = report
+        self.done = run if can_save else None
+        if not can_save:
+            self._back_to_watching()
+
+    def _back_to_watching(self) -> None:
+        self.run = None
+        self.watcher.reset()
+        self.watcher.busy = False
+
+    async def _skills_decision(self, msg: dict) -> None:
+        run = self.done
+        if not run or msg.get("runId") != run["run_id"]:
+            return
+        if msg.get("decision") == "save":
+            _summary, md = await run["explain"]
+            saved = self.store.save(run["sop"], md, run["values"])
+            log(f"skill saved: skills/{saved.id}/ (v{saved.version})")
+        else:
+            log("just this once: nothing saved")
+        self.done = None
+        self._back_to_watching()
+        await self.send({"type": "watch:state", "watching": self.watching})
+
+
+def _values(records: list[SourceRecord]) -> list[str]:
+    """Every row value (and first names) that must never reach a saved skill."""
+    out: set[str] = set()
+    for r in records:
+        for k, v in r.fields.items():
+            if k.lower() == "status" or not v:
+                continue
+            out.add(v.strip())
+            out.update(p for p in v.split() if len(p) >= 3)
+    return sorted(out)
+
+
+# ---- servers ----------------------------------------------------------------------------------
+
+
+def make_process_request(token: str | None):
+    def process_request(connection, request):
+        url = urlsplit(request.path)
+        if url.path.rstrip("/") != "/pet":
+            return connection.respond(HTTPStatus.NOT_FOUND, "use /pet\n")
+        if token and parse_qs(url.query).get("token", [""])[0] != token:
+            return connection.respond(HTTPStatus.FORBIDDEN, "bad token\n")
+        return None
+
+    return process_request
+
+
+async def feedback_server(brain: Brain, port: int):
+    """POST /feedback {traceId, choice, editedText?} -> same scoring as pet:choice."""
+
+    async def handle(reader: asyncio.StreamReader, writer_: asyncio.StreamWriter) -> None:
+        status = "400 Bad Request"
+        try:
+            head = await reader.readuntil(b"\r\n\r\n")
+            lines = head.decode().split("\r\n")
+            method, path, _ = lines[0].split(" ", 2)
+            length = next(
+                (int(x.split(":", 1)[1]) for x in lines if x.lower().startswith("content-length")),
+                0,
+            )
+            body = json.loads(await reader.readexactly(length) or b"{}") if length else {}
+            if method == "POST" and path.startswith("/feedback") and body.get("choice"):
+                brain.feedback(body.get("traceId"), body["choice"], body.get("editedText"))
+                status = "204 No Content"
+        except Exception as err:
+            log(f"feedback request failed: {err!r}")
+        writer_.write(
+            f"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode()
+        )
+        await writer_.drain()
+        writer_.close()
+
+    return await asyncio.start_server(handle, "127.0.0.1", port)
+
+
+async def main() -> None:
+    port = int(os.getenv("PET_PORT", "8787"))
+    fb_port = int(os.getenv("PET_FEEDBACK_PORT", "8788"))
+    token = os.getenv("PET_TOKEN") or None
+    brain = Brain()
+    steps = "live via ai/llm.py" if writer.llm_enabled() else "template fallbacks (no key)"
+    log(f"LLM steps: {steps}, tracing {'on' if llm.TRACING else 'off'}")
+    runner = getattr(brain.run_factory, "__name__", None)
+    log(f"skills: {[s.id for s in brain.store.load_all()]}, executor: {runner}")
+    fb = await feedback_server(brain, fb_port)
+    async with serve(brain.handler, "127.0.0.1", port, process_request=make_process_request(token)):
+        log(
+            f"pet WebSocket on ws://127.0.0.1:{port}/pet{' (token required)' if token else ''}, "
+            f"POST http://127.0.0.1:{fb_port}/feedback"
+        )
+        async with fb:
+            await asyncio.Future()

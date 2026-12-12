@@ -1,0 +1,73 @@
+{
+ "sourceId": "excel:leads-fresh-reordered.xlsx!Leads",
+ "revision": "rev-0",
+ "columns": [
+  "Status",
+  "Company",
+  "Email",
+  "Name",
+  "LeadID"
+ ],
+ "records": [
+  {
+   "id": "F01",
+   "row": 2,
+   "fields": {
+    "Status": "",
+    "Company": "Pine & Co",
+    "Email": "eva.lang@example.com",
+    "Name": "Eva Lang",
+    "LeadID": "F01"
+   },
+   "status": null
+  },
+  {
+   "id": "F02",
+   "row": 3,
+   "fields": {
+    "Status": "",
+    "Company": "Kiln",
+    "Email": "max.vogel@example.com",
+    "Name": "Max Vogel",
+    "LeadID": "F02"
+   },
+   "status": null
+  },
+  {
+   "id": "F03",
+   "row": 4,
+   "fields": {
+    "Status": "",
+    "Company": "Tallow",
+    "Email": "ida.brenner@example.com",
+    "Name": "Ida Brenner",
+    "LeadID": "F03"
+   },
+   "status": null
+  },
+  {
+   "id": "F04",
+   "row": 5,
+   "fields": {
+    "Status": "",
+    "Company": "Quarry",
+    "Email": "leo.hahn@example.com",
+    "Name": "Leo Hahn",
+    "LeadID": "F04"
+   },
+   "status": null
+  },
+  {
+   "id": "F05",
+   "row": 6,
+   "fields": {
+    "Status": "",
+    "Company": "Mistral",
+    "Email": "ute.sommer@example.com",
+    "Name": "Ute Sommer",
+    "LeadID": "F05"
+   },
+   "status": null
+  }
+ ]
+}
