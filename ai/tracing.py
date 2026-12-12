@@ -3,17 +3,46 @@
 @observe(name="extract-facts")            nest the calls of a pipeline step under it
 with trace_context(session_id, user_id):  group traces into a session
 score(name, value, trace_id)              attach feedback or a check result to a trace
+mask(data=...)                            redacts keys, tokens, card numbers, e-mails (T0014 C7)
 """
 
 import contextlib
 import os
+import re
 
 from ai import config  # noqa: F401  (loads .env before TRACING is read)
 
 TRACING = bool(os.getenv("LANGFUSE_SECRET_KEY"))
 
+_SECRETS = [  # (pattern, replacement): Langfuse is cloud storage outside our machine
+    (re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{12,}"), "[REDACTED]"),
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer [REDACTED]"),
+    (re.compile(r"(?<![\w])(?:\d[ -]?){12,18}\d(?![\w])"), "[REDACTED_CARD]"),
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[REDACTED_EMAIL]"),
+]
+
+
+def _mask_text(text: str) -> str:
+    for pattern, repl in _SECRETS:
+        text = pattern.sub(repl, text)
+    return text
+
+
+def mask(*, data, **_kwargs):
+    """Langfuse mask function: runs on every input, output and metadata before export."""
+    if isinstance(data, str):
+        return _mask_text(data)
+    if isinstance(data, dict):
+        return {k: mask(data=v) for k, v in data.items()}
+    if isinstance(data, list | tuple):
+        return [mask(data=v) for v in data]
+    return data
+
+
 if TRACING:
-    from langfuse import get_client, observe, propagate_attributes
+    from langfuse import Langfuse, get_client, observe, propagate_attributes
+
+    Langfuse(mask=mask)  # registers the client that get_client() returns, with masking on
 else:
 
     def observe(**_kwargs):

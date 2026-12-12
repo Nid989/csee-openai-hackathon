@@ -26,7 +26,7 @@ from ai import cache, config, decisions
 from ai.config import PROVIDER
 from ai.decisions import Answer, Choice, Predicate, Question, Score
 from ai.providers import anthropic, openai
-from ai.tracing import TRACING, current_trace_id, observe, score, trace_context
+from ai.tracing import TRACING, current_trace_id, mask, observe, score, trace_context
 
 __all__ = [
     "PROVIDER",
@@ -40,6 +40,7 @@ __all__ = [
     "ask_json",
     "current_trace_id",
     "decide",
+    "mask",
     "observe",
     "score",
     "trace_context",
