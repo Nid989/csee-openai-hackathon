@@ -62,6 +62,7 @@ from executor.prototype_cua_lane import (
     image_items,
     openai_client,
     prune,
+    span,
 )
 
 DB = OUT / "graph-checkpoints.sqlite"
@@ -210,19 +211,29 @@ def run(args) -> int:
                 "pending": [], "queue": [], "answered": [], "finish_call": None, "summary": None, "step": 0, "rounds": 0}
 
     stopped = False
-    try:
-        while True:
-            attrs = tracing.propagate_attributes(session_id=thread, tags=tags, trace_name="cua-graph-prototype",
-                                                 metadata={"sop": Path(args.sop).parent.name}) if tracing.TRACING else contextlib.nullcontext()
-            with attrs:
+    # One Langfuse trace per run: every invoke (the first one and each resume after an answer) nests under `cua-run`.
+    attrs = tracing.propagate_attributes(session_id=thread, tags=tags, trace_name="cua-graph-prototype",
+                                         metadata={"sop": Path(args.sop).parent.name}) if tracing.TRACING else contextlib.nullcontext()
+    with attrs, span("cua-run", "agent", input={"thread": thread, "resume": bool(args.resume)}) as root:
+        try:
+            while True:
                 out = graph.invoke(todo, config, version="v2")
-            if not out.interrupts:
-                break
-            q = out.interrupts[0].value
-            head = f"Question {q['i']} of {q['n']}" + (f" · {q['row']}" if q.get("row") else "")
-            todo = Command(resume=island.ask(f"{head}: {q['question']}", q.get("options") or []))
-    except Stopped:
-        stopped = True
+                if not out.interrupts:
+                    break
+                q = out.interrupts[0].value
+                head = f"Question {q['i']} of {q['n']}" + (f" · {q['row']}" if q.get("row") else "")
+                with span(f"human:question {q['i']}/{q['n']}", "tool", input=q) as wait:  # the time the human took
+                    answer = island.ask(f"{head}: {q['question']}", q.get("options") or [])
+                    if wait is not None:
+                        wait.update(output={"answer": answer})
+                todo = Command(resume=answer)
+        except Stopped:
+            stopped = True
+        if root is not None:
+            done = graph.get_state(config).values
+            root.update(output={"summary": done.get("summary"), "answered": done.get("answered"), "unasked": done.get("queue"),
+                                "steps": done.get("step"), "stopped": stopped},
+                        level="WARNING" if stopped else None, status_message="stopped by the human" if stopped else None)
 
     final = graph.get_state(config).values
     (run_dir / "asked.json").write_text(json.dumps(final.get("answered") or [], indent=2))
