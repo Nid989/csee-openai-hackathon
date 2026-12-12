@@ -1,0 +1,35 @@
+"""OpenAI through the Responses API. Langfuse's drop-in client records tokens and cost."""
+
+from pydantic import BaseModel
+
+from ai import config, tracing
+
+
+def client():
+    if tracing.TRACING:
+        from langfuse.openai import OpenAI
+    else:
+        from openai import OpenAI
+    return OpenAI()
+
+
+def request_kwargs(system: str | None, name: str) -> dict:
+    kwargs = {"model": config.model()}
+    if system:
+        kwargs["instructions"] = system
+    if tracing.TRACING:
+        kwargs["name"] = name  # generation name in Langfuse; the plain client rejects it
+    return kwargs
+
+
+def ask(prompt: str, system: str | None) -> str:
+    return client().responses.create(input=prompt, **request_kwargs(system, "ask")).output_text
+
+
+def ask_json[T: BaseModel](prompt: str, schema: type[T], system: str | None) -> T:
+    response = client().responses.parse(
+        input=prompt, text_format=schema, **request_kwargs(system, "ask_json")
+    )
+    if response.output_parsed is None:
+        raise RuntimeError("OpenAI returned no parsable output (refusal or empty answer).")
+    return response.output_parsed

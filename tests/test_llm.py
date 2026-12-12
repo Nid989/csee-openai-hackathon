@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 from pydantic import BaseModel
 
-from ai import llm
+from ai import llm, tracing
+from ai.providers import anthropic, openai
 
 
 class Answer(BaseModel):
@@ -15,8 +16,8 @@ def _fake_calls(monkeypatch):
     calls = []
     monkeypatch.setattr(llm, "PROVIDER", "openai")
     monkeypatch.setenv("LLM_MODEL", "test-model")
-    monkeypatch.setattr(llm, "_ask_openai", lambda p, s: calls.append(p) or "Paris")
-    monkeypatch.setattr(llm, "_json_openai", lambda p, sc, s: calls.append(p) or sc(city="Paris"))
+    monkeypatch.setattr(openai, "ask", lambda p, s: calls.append(p) or "Paris")
+    monkeypatch.setattr(openai, "ask_json", lambda p, sc, s: calls.append(p) or sc(city="Paris"))
     return calls
 
 
@@ -53,10 +54,10 @@ def test_unknown_provider_fails_clearly(monkeypatch):
 
 def test_generation_name_only_sent_when_tracing(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "test-model")
-    monkeypatch.setattr(llm, "TRACING", False)
-    assert "name" not in llm._openai_kwargs(None, "ask")  # plain OpenAI client rejects it
-    monkeypatch.setattr(llm, "TRACING", True)
-    assert llm._openai_kwargs("be terse", "ask") == {
+    monkeypatch.setattr(tracing, "TRACING", False)
+    assert "name" not in openai.request_kwargs(None, "ask")  # plain OpenAI client rejects it
+    monkeypatch.setattr(tracing, "TRACING", True)
+    assert openai.request_kwargs("be terse", "ask") == {
         "model": "test-model",
         "instructions": "be terse",
         "name": "ask",
@@ -66,16 +67,17 @@ def test_generation_name_only_sent_when_tracing(monkeypatch):
 def test_claude_generation_gets_role_labeled_input(monkeypatch):
     updates = []
     client = SimpleNamespace(update_current_generation=lambda **kw: updates.append(kw))
-    monkeypatch.setattr(llm, "TRACING", True)
-    monkeypatch.setattr(llm, "get_client", lambda: client, raising=False)
+    monkeypatch.setattr(tracing, "TRACING", True)
+    monkeypatch.setattr(tracing, "get_client", lambda: client, raising=False)
     usage = SimpleNamespace(input_tokens=12, output_tokens=3)
-    llm._trace_claude(SimpleNamespace(model="claude-x", usage=usage), "hi", "be terse")
+    anthropic.trace(SimpleNamespace(model="claude-x", usage=usage), "hi", "be terse")
     assert updates == [
         {
             "input": [
                 {"role": "system", "content": "be terse"},
                 {"role": "user", "content": "hi"},
             ],
+            "output": None,
             "model": "claude-x",
             "usage_details": {"input": 12, "output": 3},
         }
@@ -85,8 +87,8 @@ def test_claude_generation_gets_role_labeled_input(monkeypatch):
 def test_score_maps_python_types_to_langfuse_types(monkeypatch):
     sent = []
     client = SimpleNamespace(create_score=lambda **kw: sent.append(kw))
-    monkeypatch.setattr(llm, "TRACING", True)
-    monkeypatch.setattr(llm, "get_client", lambda: client, raising=False)
+    monkeypatch.setattr(tracing, "TRACING", True)
+    monkeypatch.setattr(tracing, "get_client", lambda: client, raising=False)
     llm.score("message_edited", True, "t1")
     llm.score("user_choice", "do_all", "t1", comment="clicked")
     llm.score("edit_ratio", 0.25, "t1")
@@ -99,8 +101,56 @@ def test_score_maps_python_types_to_langfuse_types(monkeypatch):
 
 
 def test_tracing_helpers_are_no_ops_without_tracing(monkeypatch):
-    monkeypatch.setattr(llm, "TRACING", False)
+    monkeypatch.setattr(tracing, "TRACING", False)
     llm.score("user_choice", "do_all", "t1")  # must not raise or call Langfuse
     assert llm.current_trace_id() is None
     with llm.trace_context(session_id="s1", user_id="demo-user"):
         pass
+
+
+# --- decide(): OpenAI Decisions API ------------------------------------------
+
+from ai import decisions  # noqa: E402
+
+PROFILE = llm.Choice("profile", "Which result is the sheet's lead?", ["A", "B", "none"])
+POPUP = llm.Predicate("popup", "A dialog blocks the page.")
+RAW = [
+    {
+        "type": "choice",
+        "name": "profile",
+        "choice": "B",
+        "confidence": 0.97,
+        "probabilities": [{"value": "A", "probability": 0.03}, {"value": "B", "probability": 0.97}],
+    },
+    {"type": "predicate", "name": "popup", "probability": 0.1},
+]
+
+
+def test_question_payloads_match_the_api():
+    assert PROFILE.payload() == {
+        "type": "choice",
+        "name": "profile",
+        "instructions": "Which result is the sheet's lead?",
+        "choices": [{"value": "A"}, {"value": "B"}, {"value": "none"}],
+    }
+    levels = llm.Score("tone", "How formal?", ["casual", "formal"]).payload()["levels"]
+    assert levels == [{"label": "casual"}, {"label": "formal"}]
+
+
+def test_decide_keys_answers_by_name_and_caches(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LLM_CACHE", "on")
+    calls = []
+    monkeypatch.setattr(decisions, "call", lambda t, q, i: calls.append(t) or RAW)
+    first = llm.decide("Jan Weber results", [PROFILE, POPUP], images=[b"png"])
+    second = llm.decide("Jan Weber results", [PROFILE, POPUP], images=[b"png"])
+    assert first["profile"].choice == "B" and first["profile"].confidence == 0.97
+    assert first["popup"].probability == 0.1 and not first["popup"].refused
+    assert first == second and len(calls) == 1
+
+
+def test_decide_sends_images_as_input_parts():
+    parts = decisions._input("look", [b"\x89PNG"])[0]["content"]
+    assert parts[0] == {"type": "input_text", "text": "look"}
+    assert parts[1]["image_url"].startswith("data:image/png;base64,")
+    assert decisions._input("plain", []) == "plain"
