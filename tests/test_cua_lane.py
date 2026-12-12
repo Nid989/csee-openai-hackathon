@@ -228,3 +228,10 @@ def test_brain_routes_cua_questions_through_the_island(tmp_path, monkeypatch, en
         assert "Brightwave" in given["output"] and done["verified"] == 1
     else:
         assert done["verified"] == 0 and model.i == 2
+
+
+def test_unverified_send_is_unknown_not_handed_back(tmp_path, monkeypatch):
+    script = [("finish", {"summary": "done", "rows": [{"row_id": "L001", "outcome": "unverified"}, {"row_id": "L002", "outcome": "handed_back"}]})]
+    run, _, _ = make(tmp_path, monkeypatch, script, {})
+    report = asyncio.run(run.execute())
+    assert report.unknown_ids == ["L001"] and report.handed_back_ids == ["L002", "L003"]

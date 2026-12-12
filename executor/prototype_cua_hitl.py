@@ -61,6 +61,8 @@ Row workflow
 4. Settle doubts yourself first. Use the sheet's own values to choose between candidates, and check any fact on its most
    direct, freshly loaded view (that person's own page, not a list, an older screenshot or memory). One more look or a
    retry always comes before a question.
+   Before you treat anything as already done or already sent, reload that page (or open it fresh) and look again.
+   A page you did not load yourself in this run is not evidence.
 5. Call ask_human only when a doubt that would change who receives something, what is sent, or whether it is sent is
    still open after that check. Never ask the human to confirm your own work or anything you can check on screen.
    Give row ID/name, one short question with what you saw, and the concrete on-screen choices, if any. This saves the

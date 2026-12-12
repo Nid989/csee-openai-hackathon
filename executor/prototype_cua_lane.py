@@ -267,7 +267,8 @@ def tools(desktop: bool) -> list[dict]:
             "type": "array", "description": "One entry per row you were asked to handle.",
             "items": {"type": "object", "properties": {
                 "row_id": {"type": "string"},
-                "outcome": {"type": "string", "enum": ["sent", "skipped", "handed_back"], "description": "sent only if you saw it delivered."},
+                "outcome": {"type": "string", "enum": ["sent", "unverified", "skipped", "handed_back"],
+                            "description": "sent: you saw it delivered. unverified: you may have sent it but could not confirm. Never use handed_back after a send attempt."},
                 "note": {"type": "string"}}, "required": ["row_id", "outcome"]}}}, ["summary"]),
     ]
 

@@ -54,6 +54,23 @@ def browser_title() -> str:
     return os.getenv("PET_CUA_BROWSER_TITLE", "network.demo")
 
 
+def fresh_pages() -> int:
+    """Reload the demo site's tabs in the demo Chrome (CDP), so the agent's first look is never a page from before
+    a reset. Setup only, best effort: the agent itself still works through screenshots and cua-driver."""
+    cdp = os.getenv("PET_CDP_URL", "http://127.0.0.1:9222")
+    origin = os.getenv("PET_ORIGINS", "http://127.0.0.1:8790").split(",")[0].strip()
+    with contextlib.suppress(Exception):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            pages = [pg for c in pw.chromium.connect_over_cdp(cdp, timeout=3000).contexts for pg in c.pages
+                     if pg.url.startswith(origin)]
+            for pg in pages:
+                pg.reload(timeout=5000)
+            return len(pages)
+    return 0
+
+
 def sheet_title(source_id: str) -> str:
     """excel:leads.xlsx!Leads -> 'leads' (the Excel window title)."""
     book = source_id.split(":", 1)[-1].split("!", 1)[0]
@@ -82,7 +99,7 @@ def run_plan_text(rows: list[tuple[Any, str]]) -> str:
     for rec, text in rows:
         fields = ", ".join(f"{k}: {v}" for k, v in rec.fields.items() if v and k.lower() != "status")
         lines.append(f"- {rec.id} ({fields}) -> send: {json.dumps(text)}")
-    lines.append("In finish, give `rows` with one entry per row above: outcome sent (seen delivered), skipped, or handed_back.")
+    lines.append("In finish, give `rows` with one entry per row above: outcome sent (seen delivered), unverified (maybe sent, not confirmed), skipped, or handed_back (never tried).")
     return "\n".join(lines)
 
 
@@ -202,6 +219,7 @@ class CuaRun:
                                         {"sheet": sheet_title(p.source_id), "browser": browser_title()})
         if self._screen is None:
             screen.find_windows()
+            fresh_pages()
         self._db.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(self._db, check_same_thread=False)
         args = SimpleNamespace(effort=self.effort, max_steps=self.max_steps)
@@ -266,6 +284,8 @@ class CuaRun:
                 handed.append(rec.id)  # no approved draft: never touched
             elif outcome == "sent":
                 (verified if (await self._status(rec.id)).lower() == "sent" else unknown).append(rec.id)
+            elif outcome == "unverified":
+                unknown.append(rec.id)  # maybe sent: never handed back as untouched, so nobody sends twice
             elif outcome == "skipped":
                 skipped.append(rec.id)
             else:
