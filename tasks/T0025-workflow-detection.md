@@ -1,8 +1,8 @@
 ---
 id: T0025
 title: Detection tells workflows apart: site tokens, workflow key and name, status per column
-owner: "@unassigned"
-status: next
+owner: "@diersmann"
+status: doing
 priority: high
 paths: [brain/tests/test_multi_workflow.py, tests/fixtures/multi/]  # + lines marked T0025 in brain/mining.py, brain/gate.py, brain/server.py (offer text, trace metadata), brain/schema.py (Candidate.workflow_key/name)
 ---
