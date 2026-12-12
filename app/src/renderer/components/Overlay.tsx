@@ -15,8 +15,6 @@ import { EAR as PEEK_EAR, Peek } from './Peek'; // T0020
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
-  /** The design's full cards (step chips, time saved, "What I did"); off = the minimal cards. */
-  detailed?: boolean;
   send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept') => void;
   /** T0020: hovering the notch opens these settings (the same list as the tray menu). */
   settings?: Settings;
@@ -35,7 +33,7 @@ const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet si
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
 const SNOOZE_MIN = [1, 2, 5]; // "Not now" choices, in minutes
 
-export function Overlay({ view, pet, width, height, menuBar, detailed = false, send, onWatch, onAnswered, settings }: Props) {
+export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered, settings }: Props) {
   const { phase, run, question, rule, result, suggestion, preflight, review } = view;
   const routine = review?.[0];
   const [laterId, setLaterId] = useState<string | null>(null); // a parked question the user put aside
@@ -59,10 +57,10 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     : null;
   const cardH = card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76
-    : card === 'offer' && detailed ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0)
+    : card === 'offer' ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0)
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
     : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
-    : card === 'save' && detailed && view.did?.length ? 60 + 16 + view.did.length * 20
+    : card === 'save' && view.did?.length ? 60 + 16 + view.did.length * 20
     : card === 'review' && routine!.frames?.length ? 60 + 48
     : card ? 60 : 0;
 
@@ -271,7 +269,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
           </div>
 
           {card === 'offer' && suggestion && (
-            <Card top={detailed && (
+            <Card top={(
               <>
                 {!!suggestion.steps?.length && (
                   <div className="chips">
@@ -404,7 +402,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
           )}
 
           {card === 'save' && result && (
-            <Card top={detailed && !!view.did?.length && (
+            <Card top={!!view.did?.length && (
               <div className="did">
                 <span className="did-title">What I did</span>
                 {view.did.map((d, i) => <span key={d} className="did-row"><span className="did-n">{i + 1}</span>{d}</span>)}

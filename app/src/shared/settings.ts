@@ -3,9 +3,9 @@
 // Add one entry here, then handle its id in main's applySetting and App's onSetting.
 import type { PetKind } from './protocol';
 
-export interface SettingsState { watching: boolean; pet: PetKind; detailed: boolean }
-export type ToggleId = 'watching' | 'detailed';
-export type ActionId = 'review' | 'restart' | 'quit';
+export interface SettingsState { watching: boolean; pet: PetKind }
+export type ToggleId = 'watching';
+export type ActionId = 'quit';
 
 /** T0021: the notch panel's tabs. Start and Settings render entries from SETTINGS; Apps and Routines are their own. */
 export type Tab = 'start' | 'apps' | 'routines' | 'settings';
@@ -22,9 +22,6 @@ export type Setting = { tab: 'start' | 'settings' } & (
 export const SETTINGS: Setting[] = [
   { tab: 'start', kind: 'toggle', id: 'watching', label: 'Learning Mode', hint: 'Watches allowed apps to learn your routines', accelerator: 'Cmd+Shift+.' },
   { tab: 'settings', kind: 'choice', id: 'pet', label: 'Pet', options: [{ id: 'felix', label: 'Felix' }, { id: 'pip', label: 'Pip' }, { id: 'clippy', label: 'Clippy' }] },
-  { tab: 'settings', kind: 'toggle', id: 'detailed', label: 'Detailed cards', hint: 'Step chips, time saved, what I did' },
-  { tab: 'settings', kind: 'action', id: 'review', label: 'Review routines', needsWatching: true },
-  { tab: 'settings', kind: 'action', id: 'restart', label: 'Restart demo' },
   { tab: 'settings', kind: 'action', id: 'quit', label: 'Quit Pet', quiet: true },
 ];
 
