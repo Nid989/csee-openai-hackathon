@@ -7,6 +7,9 @@ One `capture-stream` trace per batch of observations (same Langfuse session as t
     ├─ obs:focus                   event per Observation, input = the observation (camelCase wire
     ├─ obs:text_commit             format, masked by ai.tracing.mask), metadata = app/actor/via
     ├─ source:snapshot             event when the Excel source changes (columns, rows, revision)
+    ├─ ax:<kind>                   Apple Accessibility events (sensor/ax.py): focus, click, value,
+    │                              selection, window, menu, app, and ax:tree (window snapshot);
+    │                              input = element role/label/path/window/frame, never content
     └─ ...
 
 Beyond the observations, one batch also carries what the sensor does not emit as an event:
@@ -28,6 +31,7 @@ Events are created live (on ingest), so their timestamps are the capture times.
     cap = CaptureStream(user_id)
     cap.start(session_id); cap.add(obs); cap.snapshot(snap); cap.idle(); cap.close("why")
     cap.frame(frame_id, jpeg); cap.mouse(points); cap.mark("recording:paused")
+    cap.ax(ax_event)
 """
 
 import asyncio
@@ -43,6 +47,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import ai.llm as llm
+from sensor.ax import AXEvent
 from sensor.frames import FrameBuffer, learning_paused
 from sensor.schema import Observation, SourceSnapshot
 
@@ -57,6 +62,8 @@ MOUSE = _on("CAPTURE_MOUSE")
 DATASET = os.getenv("CAPTURE_DATASET", "capture-sessions")  # "off" = no dataset items
 BATCH_MAX = int(os.getenv("CAPTURE_BATCH_MAX", "100"))  # observations per batch
 BATCH_IDLE_S = float(os.getenv("CAPTURE_BATCH_IDLE_S", "30"))
+AX_BATCH_MAX = int(os.getenv("CAPTURE_AX_BATCH_MAX", "400"))  # AX events per batch
+AX_DATASET_MAX = 300  # AX events (trees excluded) that go into one dataset item
 MOUSE_HZ = float(os.getenv("CAPTURE_MOUSE_HZ", "5"))
 MOUSE_FLUSH_S = float(os.getenv("CAPTURE_MOUSE_FLUSH_S", "2"))
 MOUSE_MIN_PX = 3  # smaller moves are not recorded
@@ -161,6 +168,8 @@ class CaptureStream:
         self._counts: dict[str, Counter] = {}
         self._extra: Counter = Counter()  # screenshots, mouse_points, marks
         self._wire: list[dict] = []  # the batch's observations, for the dataset item
+        self._ax: list[dict] = []  # the batch's AX events (no trees), for the dataset item
+        self._ax_n = 0
         self._marks: list[tuple[str, dict]] = []  # pauses seen while no batch was open
         self._origins: set[str] = set()
         self._first_ts: int | None = None
@@ -219,9 +228,11 @@ class CaptureStream:
             f"session {self.session_id}")
         self._seq = self._obs = 0
         self._last = time.monotonic()
-        self._counts = {"kind": Counter(), "app": Counter(), "actor": Counter()}
+        self._counts = {k: Counter() for k in ("kind", "app", "actor", "ax_kind", "ax_role")}
         self._extra = Counter()
         self._wire = []
+        self._ax = []
+        self._ax_n = 0
         self._origins = set()
         self._first_ts = self._last_ts = None
         marks, self._marks = self._marks, []
@@ -245,6 +256,9 @@ class CaptureStream:
                 "screenshots": self._extra["screenshots"],
                 "mouse_points": self._extra["mouse_points"],
                 "pauses": self._extra["pauses"],
+                "ax_events": self._ax_n,
+                "ax_by_kind": dict(self._counts["ax_kind"]),
+                "ax_top_roles": dict(self._counts["ax_role"].most_common(8)),
                 "origins": sorted(self._origins),
                 "first_ts": self._first_ts,
                 "last_ts": self._last_ts,
@@ -253,7 +267,7 @@ class CaptureStream:
             log(f"capture-stream batch closed ({reason}): {self._obs} observations, "
                 f"kinds {dict(self._counts['kind'])}, actors {dict(self._counts['actor'])}, "
                 f"{self._extra['screenshots']} screenshots, "
-                f"{self._extra['mouse_points']} mouse points")
+                f"{self._extra['mouse_points']} mouse points, {self._ax_n} AX events")
         self._dataset_item(trace_id, reason)
 
     def idle(self) -> None:
@@ -306,6 +320,40 @@ class CaptureStream:
                 self._origins.add(origin)
             self._first_ts = self._first_ts or obs.ts
             self._last_ts = obs.ts
+        except Exception:
+            pass
+
+    def ax(self, ev: AXEvent) -> None:
+        """One Apple Accessibility event (sensor/ax.py). Never raises. Own cap per batch."""
+        if not ENABLED or not self.session_id:
+            return
+        try:
+            if self._span is not None and self._ax_n >= AX_BATCH_MAX:
+                self.close("full")
+            wire = ev.wire()
+            node = ev.node
+            self._event(
+                f"ax:{ev.kind}", input=wire,
+                metadata={
+                    "seq": self._seq + 1, "app": ev.app, "bundle_id": ev.bundle_id,
+                    "role": node.role if node else None,
+                    "label": node.label if node else None,
+                    "window": node.window if node else None,
+                    "notification": ev.notification, "via": "ax",
+                })
+            self._last = time.monotonic()
+            self._ax_n += 1
+            self._counts["ax_kind"][ev.kind] += 1
+            if node:
+                self._counts["ax_role"][node.role] += 1
+            if ev.kind != "tree":
+                self._ax.append(wire)
+            self._first_ts = self._first_ts or ev.ts
+            self._last_ts = ev.ts
+            what = f'{node.role} "{_short(node.label, 40)}"' if node and node.label else (
+                node.role if node else "")
+            log(f"#{self._seq} ax:{ev.kind} · {ev.app} · {what}"
+                + (f" · {len(ev.tree)} nodes" if ev.tree else ""))
         except Exception:
             pass
 
@@ -376,7 +424,7 @@ class CaptureStream:
     def _dataset_item(self, trace_id: str | None, reason: str) -> None:
         """A closed batch with observations becomes one item of the Langfuse dataset (background
         thread: a blocking HTTP call). id = trace id, so a retry overwrites, not duplicates."""
-        if not (ENABLED and trace_id and self._wire):
+        if not (ENABLED and trace_id and (self._wire or self._ax)):
             return
         if DATASET.lower() in ("off", "0", "false", ""):
             return
@@ -386,10 +434,13 @@ class CaptureStream:
                 "session": self.session_id, "scope": scope,
                 "screen": list(self.screen) if self.screen else None,
                 "observations": self._wire,
+                "ax_events": self._ax[:AX_DATASET_MAX],
             }),
             "metadata": {
                 "session_id": self.session_id, "trace_id": trace_id, "closed": reason,
-                "observations": self._obs, "screenshots": self._extra["screenshots"],
+                "observations": self._obs, "ax_events": self._ax_n,
+                "ax_by_kind": dict(self._counts["ax_kind"]),
+                "screenshots": self._extra["screenshots"],
                 "mouse_points": self._extra["mouse_points"],
                 "by_kind": dict(self._counts["kind"]), "by_app": dict(self._counts["app"]),
                 "origins": sorted(self._origins),

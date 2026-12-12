@@ -1,4 +1,4 @@
-"""T0020: screenshots, mouse trail, pauses and the dataset item of brain/capture_trace.py."""
+"""T0021: screenshots, mouse trail, pauses and the dataset item of brain/capture_trace.py."""
 
 import contextlib
 
@@ -260,3 +260,54 @@ def test_to_jpeg_falls_back_to_the_png(monkeypatch):
 
     monkeypatch.setattr(ct.subprocess, "run", boom)
     assert ct.to_jpeg(b"png-bytes") == (b"png-bytes", "image/png")
+
+
+# ---- Apple Accessibility events (sensor/ax.py) -----------------------------------------------
+
+
+def ax_event(kind="click", label="Send", tree=None):
+    from sensor.ax import AXEvent, Node
+
+    return AXEvent(kind=kind, ts=2000, bundle_id="com.google.Chrome", app="Google Chrome", pid=7,
+                   node=Node(role="button", label=label, window="Inbox", path=["toolbar:Main"]),
+                   cursor=(5, 6) if kind == "click" else None, tree=tree)
+
+
+def test_ax_event_is_an_ax_kind_event_with_element_metadata(client):
+    cap = stream()
+    cap.ax(ax_event())
+    e = client.events[0]
+    assert e["name"] == "ax:click" and e["metadata"]["via"] == "ax"
+    assert e["metadata"]["role"] == "button" and e["metadata"]["window"] == "Inbox"
+    assert e["input"]["element"]["label"] == "Send" and e["input"]["cursor"] == {"x": 5, "y": 6}
+
+
+def test_ax_events_open_a_batch_and_land_in_the_dataset_item_without_trees(client):
+    cap = stream()
+    cap.ax(ax_event())
+    cap.ax(ax_event("tree", tree=[{"depth": 0, "role": "window"}]))
+    cap.ax(ax_event("focus", label="Search"))
+    cap.close("test")
+    item = client.items[0]
+    assert item["metadata"]["ax_events"] == 3
+    assert item["metadata"]["ax_by_kind"] == {"click": 1, "tree": 1, "focus": 1}
+    assert [e["kind"] for e in item["input"]["ax_events"]] == ["click", "focus"]
+    assert item["input"]["observations"] == []
+
+
+def test_ax_batch_is_capped_on_its_own(client, monkeypatch):
+    monkeypatch.setattr(ct, "AX_BATCH_MAX", 2)
+    cap = stream()
+    for _ in range(3):
+        cap.ax(ax_event())
+    assert len(cap.trace_ids) == 2
+
+
+def test_ax_needs_a_session_and_the_switch(client, monkeypatch):
+    cap = ct.CaptureStream("u1")
+    cap.ax(ax_event())  # no session yet
+    assert client.events == []
+    monkeypatch.setattr(ct, "ENABLED", False)
+    cap.start("s1")
+    cap.ax(ax_event())
+    assert client.events == []

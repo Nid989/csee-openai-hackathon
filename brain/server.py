@@ -39,6 +39,7 @@ from brain.capture_trace import (
 from brain.capture_trace import log as capture_log
 from brain.gate import Decision, Watcher
 from brain.mining import RoutineCandidate, Session
+from brain.mining_trace import MiningTrace
 from brain.plan import RoutinePlan, build_plan, sop_to_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
 from brain.skills import SkillStore, add_rule_to_sop, pick_skill
@@ -46,6 +47,7 @@ from review.digest import digest_session
 from review.mine import mine_routine_candidates
 from review.refine import key_frames, refine_candidate
 from review.sop import draft_review_sop, save_review_candidate
+from sensor.ax import AXEvent, AXSensor, to_observation
 from sensor.frames import FrameRecorder, learning_paused, thumbnail_url
 from sensor.notes import NOTES_BUNDLE_ID, NotesSource, is_notes_source
 from sensor.notes import PREFIX as NOTES_PREFIX
@@ -54,6 +56,7 @@ from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
 TICK_S = 0.25
 SNAPSHOT_EVERY_S = 3.0
 USER_ID = "demo-user"
+AX_FEED_MINER = os.getenv("AX_FEED_MINER", "off").lower() in ("on", "1", "true")
 CHOICE_SCORE = {"accept": "do_all", "not_now": "not_now", "never": "never"}
 GATE_SPANS_PER_TRACE = 12
 ROOT_SPANS: dict[str, str] = {}  # pet-suggestion trace id -> its root span id (parent of `gate`)
@@ -421,6 +424,9 @@ class Brain:
         self.clients: set[ServerConnection] = set()
         self.watcher = Watcher(skills=self.store.load_all, suppressed=self.store.is_suppressed,
                                tiebreak=pick_skill, background_tiebreak=True)
+        self.mining = MiningTrace(USER_ID, session_fn=lambda: self.session_id or None)
+        self.watcher.on_mined = lambda sessions, patterns, ranked_all, kept: (
+            self.mining.record(sessions, patterns, ranked_all, kept))
         self.watching = False
         self.session_id = ""
         self.sensor = None
@@ -438,11 +444,15 @@ class Brain:
             front_workbook if sensor_factory is default_sensor else None
         )
         self.workbooks = allowed_workbooks()
-        # sensor stream as capture-stream traces (T0020: + screenshots, mouse, dataset; live only)
+        # sensor stream as capture-stream traces (T0021: + screenshots, mouse, dataset; live only)
         live = sensor_factory is default_sensor
         self.capture = CaptureStream(USER_ID, cursor_fn=cursor_position if live else None,
                                      screen=self.screen)
         self.mouse = MouseRecorder(self.capture) if live else None
+        # Apple Accessibility sensor (sensor/ax.py): live only, goes to Langfuse; AX_FEED_MINER=on
+        # also lets the miner read it (off by default: the Chrome/Excel sensors already cover it)
+        self.ax: AXSensor | None = None
+        self._ax_live = live
         self._loop: asyncio.AbstractEventLoop | None = None
         # Learning Mode (T0016): window frames per human action, live sensor only
         self.frames = FrameRecorder(TracedFrameBuffer(self._frame_ready)) if live else None
@@ -583,6 +593,8 @@ class Brain:
         self.tasks.append(asyncio.create_task(self._tick_loop()))
         if self.mouse and not self.replay:
             self.tasks.append(asyncio.create_task(self.mouse.run()))
+        if self._ax_live and not self.replay:
+            self._start_ax(loop)
         log(f"watching, session {self.session_id}, scope {self.scope.model_dump()}")
 
     async def stop_watching(self) -> None:
@@ -596,8 +608,28 @@ class Brain:
             self.sensor = None
         if self.mouse:
             self.mouse.flush()
+        if self.ax:
+            self.ax.stop()
+            self.ax = None
         self.capture.close("watch off")
         log("watching off")
+
+    def _start_ax(self, loop: asyncio.AbstractEventLoop) -> None:
+        ax = AXSensor(lambda ev: loop.call_soon_threadsafe(self._ax_event, ev))
+        if ax.start():
+            self.ax = ax
+            scope = "all apps" if ax.allowed is None else ", ".join(sorted(ax.allowed))
+            log(f"AX sensor on ({scope})")
+        else:
+            log(f"AX sensor off: {ax.error}")
+
+    def _ax_event(self, ev: AXEvent) -> None:
+        if not self.watching:
+            return
+        self.capture.ax(ev)
+        if AX_FEED_MINER and (obs := to_observation(ev, self.session_id)):
+            self._review_obs.append(obs)
+            self.watcher.ingest(obs)
 
     def ingest(self, obs: Observation) -> None:
         self.capture.add(obs)
