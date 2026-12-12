@@ -38,7 +38,7 @@ We dropped most of the "agent decides everything" idea. The model now works only
 1. **Trigger:** an app or a file opens. Then a query to our process database runs (code, probably not agentic). The database is mocked, because Marble has it as a product and we have no access.
 2. **Ranking:** the query returns the routines that fit best, weighted by how often they are used. Only options above a threshold go to the pet.
 3. **At most 2 options plus "Other:".** In "Other:" the user describes the task in their own words, and a model maps it to one of the known routines.
-4. **Built so far (T0034, @nidhirbhavsar):** workflows are JSON data (`recipes/`). Every window switch, filled field and click updates P(workflow) in `brain/workflow_model.py`. Candidates show from 50 %, one offer at 90 %. The invoice → ERP routine runs end to end; the pet has no view yet for several candidates.
+4. **Built so far (T0034 @nidhirbhavsar, T0035 @diersmann):** workflows are JSON data (`recipes/`). Every window switch, filled field and click updates P(workflow) in `brain/workflow_model.py`. Below 90 % the pet shows a "maybe" list (up to 4 workflows, each ≥ 10 %) with a natural-language search (`brain/search.py`). At 90 % it makes one offer, which has "No, something else". Invoice → ERP runs end to end with the agent; the HR outreach agent is wired but has never run. The design says at most 2 options; the built list shows up to 4.
 
 **Design points we agreed to watch:**
 - **Opening a file says little on its own.** The same sheet starts outreach and CRM work. Rank by context (file type such as "invoice", window title, URL, time, weekday), and re-rank after the first 1–2 actions. T0034 already does the re-ranking.
