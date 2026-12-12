@@ -53,7 +53,8 @@ function step(view: View, msg: BrainMsg): View {
       const name = msg.label.split(' · ')[1];
       const sent = view.sent ?? [];
       // Progress for a parked row means it was resolved (e.g. by a rule): its question is stale.
-      const fresh = msg.rowId ? dropQuestions(view, (q) => q.rowId === msg.rowId) : view;
+      // Except the frame that parks it: it follows its own question and must not drop it again.
+      const fresh = msg.rowId && !isParkNote(msg.note) ? dropQuestions(view, (q) => q.rowId === msg.rowId) : view;
       return {
         ...fresh,
         // A frame already in flight must not un-pause the pet; resume is set locally when the user presses ▶.
@@ -108,6 +109,11 @@ export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resum
   if (what === 'question') return dropQuestions(view, (q) => q.id === view.question?.id);
   if (what === 'rule') return { ...view, rule: undefined };
   return view.result ? { ...view, phase: 'watching', result: { ...view.result, canSave: false } } : view;
+}
+
+/** The executor's note on the frame that parks a lead behind a question ("parked: needs your answer…"). */
+export function isParkNote(note?: string): boolean {
+  return !!note && note.startsWith('parked');
 }
 
 function addAction(did: string[] | undefined, action: string): string[] {

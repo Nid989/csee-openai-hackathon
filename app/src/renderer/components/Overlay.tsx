@@ -1,15 +1,15 @@
 // Everything the pet draws: the island growing out of the notch, the cat beside it,
 // the screen-edge glow while it acts, and the marble that works as its cursor.
 // Text stays to one short line per card; every decision is a labelled pair of capsules.
-// The pet can be dragged anywhere; dropped near the notch it docks again. While it works,
-// a small window beside it lists the planned steps and marks the one being done.
+// The pet can be dragged anywhere; dropped near the notch it docks again. While it works, the
+// island shows what it is doing; hovering it (or clicking the pet) unfolds every planned step.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { PET_BOX, Pet } from '../pets/Pet';
 import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
 import { host, launch } from '../lib/host';
-import { moodOf, type View } from '../lib/state';
+import { isParkNote, moodOf, type View } from '../lib/state';
 import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
 import { EAR as PEEK_EAR, Peek } from './Peek'; // T0020
 
@@ -26,7 +26,8 @@ const NOTCH = launch.notch; // the idle island hides inside the hardware notch
 const EAR = 84;              // visible black beside the notch, room for two controls
 const PANEL = 460;
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
-const STEPS_W = 250;
+const ACT_H = 48;          // the live activity row under the menu bar
+const STEP_H = 30;         // one row of the unfolded step list
 const POS_KEY = 'pet-position';
 const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet sits on
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
@@ -80,15 +81,29 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     return () => clearTimeout(t);
   }, [overIsland, panelOK]);
   const settingsOpen = !!settings && ((panelOK && panelOpen) || (!card && !!view.settingsOpen));
-  const wide = !!card || settingsOpen;
-  const panelH = card ? cardH : settingsOpen ? NOTCH_PANEL_H : 0;
+
+  // While it acts the island is a live activity: the step being done, the lead, the progress.
+  // Hover (or a click on the pet) unfolds the whole plan; a card on the island always wins.
+  const activity = acting && !card;
+  const plan = usePlan(run);
+  const [stepsPinned, setStepsPinned] = useState(false);
+  const [activityHover, setActivityHover] = useState(false);
+  useEffect(() => {
+    if (!activity || !run) return setActivityHover(false);
+    const t = setTimeout(() => setActivityHover(overIsland), overIsland ? 90 : 300);
+    return () => clearTimeout(t);
+  }, [overIsland, activity, !!run]);
+  const unfolded = activity && !!run && plan.steps.length > 0 && (activityHover || stepsPinned);
+  const activityH = !activity ? 0 : ACT_H + (unfolded ? plan.steps.length * STEP_H + 12 : 0);
+
+  const wide = !!card || settingsOpen || activity;
+  const panelH = card ? cardH : settingsOpen ? NOTCH_PANEL_H : activityH;
 
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
   // (T0014). Watching comes back from the tray or Cmd+Shift+.
   const hidden = phase === 'off';
   // Learning Mode (T0016): red dot + time + steps beside the notch while it watches; grey when paused.
   const learning = phase === 'watching' && !card ? view.learning : undefined;
-  const now = useNow(!!learning);
   const ears = acting || phase === 'done' || !!learning;
   const islandW = wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = menuBar + panelH;
@@ -103,6 +118,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const petRight = width - left - petH * overlap;
   const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
+  const waiting = parked ? 1 + (view.queue?.length ?? 0) : 0;
   // Visible cat = the screen is being recorded (T0014, T0016). Off, or learning paused because an
   // app outside the allowlist is in front: the cat slides behind the notch; the ears still say why.
   const catHidden = hidden || !!learning?.paused;
@@ -128,31 +144,21 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
 
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
-  // Clickable: the island and the cat. The marble never blocks the desktop.
-  // The step list: closed with its ✕ for this run; a click on the pet opens it again.
-  const [stepsClosed, setStepsClosed] = useState<string | null>(null);
-  // T0020: one dark panel at a time: while the island shows a card (a question, a rule), the step
-  // list steps back; it returns once the card is answered.
-  const showSteps = acting && !!run && stepsClosed !== run.id && !card;
-  const [stepsRect, setStepsRect] = useState<number[] | null>(null);
-  // Hover over the pet or the step list shows the list's ✕ (index into the rects below).
-  // T0020: while the cat hides, index 1 is the peek; the island (index 0) is always there.
+  // Clickable: the island and the cat (index 0 and 1). The marble never blocks the desktop.
+  // T0020: while the cat hides, index 1 is the peek.
   const petShown = !catHidden || summoned;
-  const petAt = petShown ? 1 : -1;
-  const stepsAt = 2;
   const peeking = catHidden && !wide && !summoned;
   const [peekRect, setPeekRect] = useState<number[]>(NO_RECT);
-  const stepsHover = showSteps && (hoverAt === petAt || hoverAt === stepsAt);
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
     host.setRects(dragging || pulling ? [[0, 0, width, height]] : [
-      [left, 0, islandW, islandH], !petShown ? (peeking ? peekRect : NO_RECT) : [pos.x, pos.y, petW, petH], ...(showSteps && stepsRect ? [stepsRect] : []),
+      [left, 0, islandW, islandH], !petShown ? (peeking ? peekRect : NO_RECT) : [pos.x, pos.y, petW, petH],
     ]);
-  }, [petShown, peeking, peekRect, dragging, pulling, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height, showSteps, stepsRect]);
+  }, [petShown, peeking, peekRect, dragging, pulling, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
-    if (acting && run && stepsClosed === run.id) return setStepsClosed(null);
+    if (acting && run) return setStepsPinned((p) => !p); // the cat pins the unfolded step list
     if (phase === 'watching' || phase === 'muted') onWatch(false);
   };
 
@@ -224,6 +230,17 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       }}
         onPointerEnter={() => { host.setHit(true); setPointerIn(true); }} onPointerLeave={() => { host.setHit(false); setPointerIn(false); }}>
         <div className="island" style={{ borderRadius: wide ? '0 0 30px 30px' : '0 0 10px 10px' }}>
+          {activity && (waiting > 0 || !!view.held) && (
+            <div className="ear ear-left" style={{ height: menuBar }}>
+              {waiting > 0 ? (
+                <button type="button" className="ear-pill ear-pill-warn" onClick={() => setLaterId(null)} title="Answer the question you put aside">
+                  <span className="warn">?</span>{waiting} waiting
+                </button>
+              ) : (
+                <span className="ear-pill" role="status"><span className="warn">!</span>{view.held} held back</span>
+              )}
+            </div>
+          )}
           {learning && (
             <div className="ear ear-left" style={{ height: menuBar }} role="status">
               <span className={`dot ${learning.paused ? '' : 'dot-rec'}`} aria-hidden="true" />
@@ -231,8 +248,9 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
             </div>
           )}
           <div className="ear ear-right" style={{ height: menuBar }}>
-            {learning && (
-              <span className="count" aria-label={`${learning.steps} steps`}>{clock(now - learning.since)} · {learning.steps}</span>
+            {/* No clock or step count: only news. Routines it found wait here for the after-review. */}
+            {learning && !!review?.length && (
+              <span className="count count-news" aria-label={`${review.length} routines found`}>{review.length} found</span>
             )}
             {phase === 'working' && run && (
               <>
@@ -413,6 +431,8 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
             </Card>
           )}
 
+          {activity && <Activity run={run} plan={plan} paused={phase === 'paused'} pet={pet} top={menuBar} unfolded={unfolded} />}
+
           {settingsOpen && settings && (
             <NotchPanel settings={settings} top={menuBar} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Learning'} />
           )}
@@ -420,13 +440,6 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
           {acting && run && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}
         </div>
       </div>
-
-      {phase === 'working' && run?.note && <div className="note" style={{ left: width / 2, top: islandH + 8 }}><Check />{run.note}</div>}
-      {phase === 'working' && !run && <div className="note" role="status" style={{ left: width / 2, top: islandH + 8 }}><Marble size={12} theme={pet} spinning />Starting…</div>}
-      {phase === 'working' && !run?.note && view.held ? <div className="note" style={{ left: width / 2, top: islandH + 8 }}><span className="warn">!</span>{view.held} held back for you</div> : null}
-
-      {showSteps && run && <StepList run={run} paused={phase === 'paused'} pet={pet} anchor={{ x: pos.x, y: pos.y, w: petW, h: petH }} width={width} height={height}
-        hover={stepsHover} onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
 
       {peeking && (
         <Peek pet={pet} side={side} edge={side === 'right' ? left + islandW : left} menuBar={menuBar} asleep={!hidden} onRect={setPeekRect} onPulling={setPulling}
@@ -441,7 +454,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
             ['--from-rot' as string]: `${side === 'right' ? PEEK_EAR[pet].rot : -PEEK_EAR[pet].rot}deg`, ['--from-scale' as string]: PEEK_EAR[pet].scale / box.scale,
           }),
         }}
-        role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching (drag to move)'}
+        role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : 'Stop watching (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
         <Pet kind={pet} mood={moodOf(view)} height={petH} />
@@ -453,23 +466,6 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   );
 }
 
-/** Wall-clock time, ticking once a second while `on`. */
-function useNow(on: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [on]);
-  return now;
-}
-
-/** 252000 ms -> "04:12" */
-function clock(ms: number) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-}
 
 function Card({ children, top }: { children: ReactNode; top?: ReactNode }) {
   return <div className="panel">{top}<div className="panel-foot">{children}</div></div>;
@@ -501,57 +497,54 @@ function Actions({ no, yes }: { no: { label: string; onClick: () => void }; yes:
 
 type RunView = NonNullable<View['run']>;
 
-/** The plan beside the pet: every step of one lead, done ones ticked, the current one lit. */
-function StepList({ run, paused, pet, anchor, width, height, hover, onRect, onClose }: {
-  run: RunView; paused: boolean; hover: boolean; pet: PetKind; anchor: { x: number; y: number; w: number; h: number }; width: number; height: number;
-  /** Its box in window px, so the click-through overlay lets hover and the ✕ in. */
-  onRect: (r: number[]) => void; onClose: () => void;
-}) {
-  const [action, name] = run.label.split(' · ');
+type Plan = { steps: Array<{ id: string; label: string; app: 'sheet' | 'browser' }>; at: number; action?: string; name?: string };
+
+/** The run's plan and where it is: every step of one lead, the index of the one being done. */
+function usePlan(run: RunView | undefined): Plan {
   // Older brains send no plan: then the steps are the actions seen so far, in order.
-  const seen = useRef<string[]>([]);
-  if (action && !seen.current.includes(action)) seen.current = [...seen.current, action];
-  const steps = run.steps?.length ? run.steps : seen.current.map((l) => ({ id: l, label: l, app: 'browser' as const }));
+  const seen = useRef<{ runId?: string; actions: string[] }>({ actions: [] });
+  if (!run) return { steps: [], at: 0 };
+  const [action, name] = run.label.split(' · ');
+  if (seen.current.runId !== run.id) seen.current = { runId: run.id, actions: [] };
+  if (action && !seen.current.actions.includes(action)) seen.current.actions = [...seen.current.actions, action];
+  const steps = run.steps?.length ? run.steps : seen.current.actions.map((l) => ({ id: l, label: l, app: 'browser' as const }));
   const at = Math.max(0, run.stepId ? steps.findIndex((s) => s.id === run.stepId) : steps.findIndex((s) => s.label === action));
-  const lead = Math.min(run.done + 1, run.total);
+  return { steps, at, action, name };
+}
 
-  // Beside the pet, on the side with room; below it when it sits at the top of the screen.
-  const listH = 58 + steps.length * 30;
-  const below = anchor.y + anchor.h + 8 + listH < height;
-  const x = clamp(anchor.x + anchor.w - STEPS_W, 8, width - STEPS_W - 8);
-  const y = below ? anchor.y + anchor.h + 8 : Math.max(8, anchor.y - listH - 8);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const h = box.current?.offsetHeight ?? listH;
-    onRect([x, y, STEPS_W, h]);
-  }, [x, y, steps.length, !!run.note]);
-
+/** The island while the pet acts: the step being done and the lead on one row, the plan below it when unfolded. */
+function Activity({ run, plan, paused, pet, top, unfolded }: {
+  run?: RunView; plan: Plan; paused: boolean; pet: PetKind; top: number; unfolded: boolean;
+}) {
+  const current = plan.steps[plan.at]?.label ?? plan.action;
+  // The parking frame's note is not news: the question itself shows on the island.
+  const note = run?.note && !isParkNote(run.note) ? run.note : undefined;
   return (
-    <div ref={box} className={`steps ${hover ? 'is-hover' : ''}`} role="status" aria-live="polite" style={{ left: x, top: y, width: STEPS_W }}
-      onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
-      <div className="steps-head">
-        <span className="steps-title">{paused ? 'Paused' : `Lead ${lead} of ${run.total}`}</span>
-        {name && <span className="steps-name">{name}</span>}
-        <button type="button" className="steps-close" aria-label="Close steps" title="Close (click the pet to open again)"
-          onClick={onClose}>
-          <svg width="10" height="10" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
-        </button>
+    <div className="panel activity" style={{ top }} role="status" aria-live="polite">
+      <div className="act-row">
+        <span className="act-mark">{paused ? <span className="step-dot" /> : <Marble size={18} theme={pet} spinning />}</span>
+        <span className="act-text">
+          <span className="act-label">{!run ? 'Starting…' : paused ? 'Paused' : current}</span>
+          {run && (note
+            ? <span className="act-sub act-sub-ok"><Check />{note}</span>
+            : plan.name && <span className="act-sub">{paused && current ? `${current} · ` : ''}{plan.name}</span>)}
+        </span>
+        {run && <span className="act-lead">{Math.min(run.done + 1, run.total)}<span className="act-of"> of {run.total}</span></span>}
       </div>
-      <ol className="steps-list">
-        {steps.map((s, i) => {
-          const state = i < at ? 'done' : i === at ? 'now' : 'next';
-          return (
-            <li key={s.id} className={`step step-${state}`} aria-current={state === 'now' ? 'step' : undefined}>
-              <span className="step-mark">
-                {state === 'done' ? <Check /> : state === 'now' ? (paused ? <span className="step-dot" /> : <Marble size={12} theme={pet} spinning />) : <span className="step-ring" />}
-              </span>
-              <span className="step-label">{s.label}</span>
-              <span className="step-app"><AppGlyph app={s.app} /></span>
-            </li>
-          );
-        })}
-      </ol>
-      {run.note && <div className="steps-note">{run.note}</div>}
+      {unfolded && (
+        <ol className="steps-list act-steps">
+          {plan.steps.map((s, i) => {
+            const state = i < plan.at ? 'done' : i === plan.at ? 'now' : 'next';
+            return (
+              <li key={s.id} className={`step step-${state}`} aria-current={state === 'now' ? 'step' : undefined}>
+                <span className="step-mark">{state === 'done' ? <Check /> : state === 'now' ? <span className={paused ? 'step-dot' : 'step-live'} /> : <span className="step-ring" />}</span>
+                <span className="step-label">{s.label}</span>
+                <span className="step-app"><AppGlyph app={s.app} /></span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }
@@ -589,6 +582,8 @@ function Check() {
   return <svg width="11" height="11" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5 8.5 15 16.5 5.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
+const MARBLE_CURSOR = 26;
+
 function MarbleCursor(props: { pet: PetKind; start: { x: number; y: number }; target?: { x: number; y: number }; paused: boolean }) {
   const [pos, setPos] = useState(props.start);
   useEffect(() => {
@@ -596,9 +591,12 @@ function MarbleCursor(props: { pet: PetKind; start: { x: number; y: number }; ta
     const id = requestAnimationFrame(() => setPos(props.target!));
     return () => cancelAnimationFrame(id);
   }, [props.target?.x, props.target?.y]);
+  // The marble is the cursor: centred on the point it acts on, a ripple each time it lands.
+  const r = MARBLE_CURSOR / 2;
   return (
-    <div className={`marble-cursor ${props.paused ? 'is-paused' : ''}`} style={{ transform: `translate(${pos.x + 4}px, ${pos.y + 4}px)` }} aria-hidden="true">
-      <Marble size={26} theme={props.pet} spinning={!props.paused} />
+    <div className={`marble-cursor ${props.paused ? 'is-paused' : ''}`} style={{ transform: `translate(${pos.x - r}px, ${pos.y - r}px)` }} aria-hidden="true">
+      {props.target && <span key={`${props.target.x},${props.target.y}`} className="marble-ripple" />}
+      <Marble size={MARBLE_CURSOR} theme={props.pet} spinning={!props.paused} />
     </div>
   );
 }

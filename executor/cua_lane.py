@@ -108,8 +108,9 @@ class _Bridge:
         self.stop = threading.Event()
         self._run = run
 
-    def progress(self, step: int, total: int, action: str, unsure: int, row: str | None = None) -> None:
-        self._run._progress(action, row)
+    def progress(self, step: int, total: int, action: str, unsure: int, row: str | None = None,
+                 point: tuple[float, float] | None = None) -> None:
+        self._run._progress(action, row, point=point)
 
 
 class CuaRun:
@@ -176,10 +177,10 @@ class CuaRun:
         rec = self.by_id.get(rid or "")
         return str(rec.fields.get("Name") or rid) if rec else "CUA agent"
 
-    def _progress(self, label: str, row: str | None, verified: bool = False) -> None:
+    def _progress(self, label: str, row: str | None, verified: bool = False, point: tuple[float, float] | None = None) -> None:
         self._row = self._row_id(row) or self._row
         self._call(self.hooks.on_progress(Progress(run_id=self.plan.run_id, record_id=self._row or "", name=self._name(self._row),
-                                                   node_id="cua", label=label, note="via cua", verified=verified)))
+                                                   node_id="cua", label=label, verified=verified, screen_point=point)))
 
     def _ask(self, q: dict) -> str:
         """One interrupt from the graph -> a Question for the brain -> the human's answer (blocks the worker)."""
@@ -293,7 +294,7 @@ class CuaRun:
         for rid in verified:
             with contextlib.suppress(Exception):
                 await self.hooks.on_progress(Progress(run_id=self.plan.run_id, record_id=rid, name=self._name(rid),
-                                                      node_id="cua", label="Sent", note="via cua", verified=True))
+                                                      node_id="cua", label="Sent", note="sent", verified=True))
         return RunReport(run_id=self.plan.run_id, origin=self.plan.origin, skill_id=self.plan.sop.id, started=started,
                          finished=int(time.time() * 1000), verified_ids=verified, unknown_ids=unknown,
                          skipped_ids=skipped, handed_back_ids=handed, questions_asked=self.questions_asked,

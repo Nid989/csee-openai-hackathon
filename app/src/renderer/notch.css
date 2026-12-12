@@ -38,7 +38,7 @@
 .panel.notch-panel { bottom: auto; justify-content: flex-start; gap: 10px; padding: 12px 18px 14px; }
 .setting-row { position: relative; display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 34px; }
 .setting-row input { position: absolute; opacity: 0; pointer-events: none; }
-.setting-row input:checked + .switch { --tint: rgba(48, 209, 88, 0.6); }
+.setting-row input:checked + .switch { --tint: var(--go); }
 .setting-row input:checked + .switch::after { transform: translateX(12px); }
 .setting-row input:focus-visible + .switch { outline: 2px solid var(--live); outline-offset: 2px; }
 .setting-row .switch { flex: none; }

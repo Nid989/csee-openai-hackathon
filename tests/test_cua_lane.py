@@ -143,8 +143,8 @@ def test_pause_stops_at_a_checkpoint_and_resume_continues(tmp_path, monkeypatch)
     run, model, seen = make(tmp_path, monkeypatch, script, {"L001": "Sent"})
     orig = run._progress
 
-    def pause_after_first(label, row, verified=False):
-        orig(label, row, verified)
+    def pause_after_first(label, row, verified=False, **kw):
+        orig(label, row, verified, **kw)
         if len(seen["progress"]) == 1:
             run.pause()
 
@@ -242,3 +242,14 @@ def test_screen_creates_its_screenshot_folder(tmp_path):
     run_dir = tmp_path / "runs" / "r1"
     Screen(run_dir, "r1", False, {"sheet": "leads", "browser": "network.demo"})
     assert run_dir.is_dir()
+
+
+def test_a_click_maps_to_screen_points_for_the_marble(tmp_path):
+    # Browser window at (100, 50), 800 pt wide; its screenshot is 1600 px (retina), shrunk 1.6x for the model.
+    s = graph_mod.Screen(tmp_path, "s", False, {})
+    s.bounds["browser"], s.px_w["browser"], s.scale["browser"] = (100.0, 50.0, 800.0, 600.0), 1600, 1.6
+    assert s.point_for("click", {"app": "browser", "x": 500, "y": 250}) == pytest.approx((500.0, 250.0))
+    assert s.point_for("type_text", {"app": "browser", "text": "hi"}) is None
+    assert s.point_for("click", {"app": "sheet", "x": 1, "y": 1}) is None  # bounds unknown: no point, no guess
+    assert graph_mod.window_bounds({"bounds": {"x": 1, "y": 2, "width": 3, "height": 4}}) == (1, 2, 3, 4)
+    assert graph_mod.window_bounds({"title": "leads"}) is None
