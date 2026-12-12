@@ -252,6 +252,37 @@ class RecipeWatch:
             "steps": [{"label": x["label"], "app": x["app"]} for x in STEPS],
         })
 
+    # ---- T0035: the notch's "maybe" list: search the stored processes, pick one ----
+
+    def search_items(self) -> list:
+        """The stored workflows (recipes/workflows) as search items."""
+        from brain.search import Item, app_of
+        out = []
+        for f in sorted((ROOT / "recipes" / "workflows").glob("*.json")):
+            try:
+                w = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if w.get("status", "live") != "live":
+                continue
+            apps = sorted(w.get("apps", []), key=lambda a: a.get("role") != "source")
+            labels = [x.get("label", "") for fs in w.get("fields", {}).values() for x in fs]
+            steps = [s.get("label", "") for s in w.get("steps", [])]
+            about = " · ".join([w.get("kind", ""), *[a.get("what", "") for a in apps], *steps, *labels])
+            out.append(Item(w["id"], w.get("name", w["id"]), about, list(dict.fromkeys(app_of(f"{a.get('app', '')} {a.get('what', '')}") for a in apps))))
+        return out
+
+    async def search(self, msg: dict) -> None:
+        from brain.search import search
+        query = str(msg.get("query", ""))[:200]
+        hits = await asyncio.to_thread(search, query, self.search_items(), os.getenv("PET_SEARCH_MODEL", "1") != "0")
+        log(f"search {query!r}: " + (", ".join(f"{h['key']} {h['p']:.0%}" for h in hits) or "nothing"))
+        await self.send({"type": "search:result", "query": msg.get("query", ""), "hits": hits})
+
+    async def pick(self, msg: dict) -> None:
+        """Only the workflow model (PET_RECOGNISER=model) can offer a stored workflow on request."""
+        log(f"pick {msg.get('key')!r}: this recogniser cannot offer it (PET_RECOGNISER=model can)")
+
     # ---- the human's answer ----
 
     def owns(self, suggestion_id: str | None) -> bool:

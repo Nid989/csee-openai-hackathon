@@ -321,8 +321,8 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .offer-foot .icon-btn { width: 36px !important; height: 36px !important; }
 .offer-busy { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #c7c7cc; }
 @media (prefers-reduced-motion: reduce) { .offer, .offer-step, .app-tile, .ear-pet, .offer-pet-in, .done-big, .done-check { animation: none; } }
-.ear-assist { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; border: 0; border-radius: 13px; background: #fff; color: #000; font: 600 12.5px var(--font); letter-spacing: -0.01em; animation: rise 0.3s var(--spring) both; transition: transform 0.15s var(--spring), background 0.15s; }
-.ear-assist:hover { background: #e9e9ee; }
+.ear-assist { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; border: 0; border-radius: 13px; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.92); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14); font: 600 12.5px var(--font); letter-spacing: -0.01em; animation: rise 0.3s var(--spring) both; transition: transform 0.15s var(--spring), background 0.15s, color 0.15s; } /* T0036: dark glass like Stop, not a white slab */
+.ear-assist:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .ear-assist:active { transform: scale(0.95); }
 .ear-assist .dot { width: 7px; height: 7px; }
 /* Stop Assist me: the quiet twin of the white "Assist me" pill, a stop square instead of a red × */
@@ -340,3 +340,36 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .ear-btn-stop { background: rgba(255, 69, 58, 0.18); color: #ff8a82; }
 .ear-btn-stop:hover { background: rgba(255, 69, 58, 0.3); color: #ffb1ab; }
 .ear-right .ear-stop + .ear-stop { margin-left: -1px; }
+
+/* ---------- T0035: maybe (unsure which process): marble ×N in the ear, hover list with a search ---------- */
+.ear-maybe { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 5px; border-radius: 11px; background: rgba(140, 190, 255, 0.12); color: var(--live); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; animation: maybe-pop 0.5s var(--spring) both; transition: background 0.2s; }
+.ear-maybe.is-open { background: rgba(140, 190, 255, 0.22); }
+.ear-maybe-n { letter-spacing: -0.01em; }
+@keyframes maybe-pop { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.maybe-wrap { position: absolute; left: 0; right: 0; bottom: 0; }
+.maybe { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 12px; animation: rise 0.35s var(--spring) both; }
+.maybe-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14); transition: background 0.15s, box-shadow 0.15s; }
+.maybe-search:focus-within { background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(140, 190, 255, 0.6); }
+.maybe-search-glyph { flex: none; color: var(--muted); }
+.maybe-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: #fff; font: inherit; font-size: 13px; outline: none; }
+.maybe-search input::placeholder { color: rgba(235, 235, 245, 0.38); }
+
+.maybe-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.maybe-rows li { animation: rise 0.3s var(--spring) both; }
+.maybe-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 46px; padding: 0 8px 0 4px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background 0.12s; }
+.maybe-row:hover, .maybe-row:focus-visible { background: rgba(255, 255, 255, 0.08); }
+.maybe-icon { flex: none; width: 24px; height: 24px; margin-left: 4px; border-radius: 7px; display: grid; place-items: center; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 6px rgba(0, 0, 0, 0.4); }
+.maybe-icon svg { width: 14px; height: 14px; }
+.maybe-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.maybe-name { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.maybe-apps { display: flex; align-items: center; gap: 3px; color: var(--muted); }
+.maybe-app { display: inline-flex; align-items: center; gap: 3px; }
+.maybe-app i { font-style: normal; font-size: 10px; opacity: 0.7; }
+.maybe-app svg { width: 11px; height: 11px; }
+.maybe-bar { flex: 1; max-width: 120px; height: 3px; margin-left: 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.maybe-bar i { display: block; height: 100%; border-radius: 2px; background: var(--live); }
+.maybe-p { flex: none; width: 38px; text-align: right; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.maybe-row:hover .maybe-p { color: #fff; }
+.maybe-empty { margin: 0; height: 30px; display: flex; align-items: center; padding: 0 6px; font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .ear-maybe, .maybe, .maybe-rows li { animation: none; } }

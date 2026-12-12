@@ -186,3 +186,16 @@
   .ear-zzz i:first-child { opacity: 0.8; transform: translate(4px, -8px); }
   .study-app { animation: none; }
 }
+
+/* T0036: the pet lives in the notch. Off it is grey (hovered too); it only jumps out to work. */
+.ear-pet.is-off .pets-sprite { filter: grayscale(1) brightness(0.86); transition: filter 0.3s; }
+.ear-pet .pets-sprite { transition: filter 0.3s; }
+/* Leaving the notch: a hop up and out (the `translate` property, so it does not fight face-left's transform). */
+.pet-seat:not(.pet-hidden) .pet-face { animation: pet-hop-out 0.55s var(--spring) both; }
+@keyframes pet-hop-out { 0% { translate: 0 -40%; } 45% { translate: 0 -55%; } 100% { translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .pet-seat:not(.pet-hidden) .pet-face { animation: none; } }
+/* T0036: hovered, the ears sit where they will be once the pet picker opens, so opening it does not
+   squeeze the pet and the buttons inward (it only grows down). */
+.island-open .ear-left { left: 22px; }
+.island-open .ear-right { right: 22px; }
+.island-open .ear-pet { padding-left: 0; }

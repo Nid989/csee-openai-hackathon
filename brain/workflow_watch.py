@@ -11,9 +11,8 @@ It reads the frontmost app (Quartz), Preview's front document (AppleScript) and 
   - prints every observation with the probabilities of the stored workflows (recipes/workflows/*.json),
   - prints the candidates once a stored workflow is likely, and the definitive one at 90 %,
   - sends ONE `pet:suggest` when a workflow is definitive and its steps happened in order.
-
-Recognition only for now: "accept" is logged, the agent is NOT started. The pet has no view for several
-candidates yet, so the candidate stage shows in this log only.
+  - T0035: before that, while it is unsure, sends `pet:candidates` (the notch shows a marble ×N and, on hover,
+    the list). `pet:pick` from that list (or its search) offers that workflow at once.
 
 Env: PET_DECIDE=0 turns the decision model off (gpt-6-luna, asked once per unknown document or screen).
      WATCH_FRONT_FILE: a JSON file {"bundle", "title"} read instead of asking macOS (scripted checks only).
@@ -140,6 +139,8 @@ class WorkflowWatch(RecipeWatch):
         bg = json.loads(bg_file.read_text()) if bg_file.exists() else wm.BG_DEFAULT
         self.M = wm.Model(wm.open_db(bg, spec))
         self.decide = os.getenv("PET_DECIDE", "1") != "0"
+        self.items = {i.key: i for i in self.search_items()}  # T0035: name and apps per workflow, for the pet
+        self.sent_cands: tuple = ()  # T0035: what the pet shows now, so an unchanged list is not sent again
         self._fresh()
         say(f"{len(self.M.wfs)} stored workflows: " + ", ".join(self.M.wfs))
         say(f"background rates: {'measured' if bg.get('measured') else 'defaults'} · decision model: {'on' if self.decide else 'off'} · "
@@ -283,6 +284,7 @@ class WorkflowWatch(RecipeWatch):
                     say(f"could not read the screen: {err!r:.160}")
                     continue
                 self._print()
+                await self._candidates()  # T0035
                 lv = self.live
                 if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until):
                     await self._offer(lv.offered[1])
@@ -292,7 +294,33 @@ class WorkflowWatch(RecipeWatch):
                     say("   the workflow was finished by hand: starting a fresh session")
                     self._fresh()
 
+    async def _candidates(self) -> None:
+        """T0035: the likely workflows while it is not sure (stage 'candidates'), at most 4; [] clears them."""
+        lv, M = self.live, self.M
+        quiet = self.run or self.offer or self.off or time.monotonic() < self.muted_until
+        keys = [] if quiet or self._stage()[0] != "candidates" else lv.candidates()[:4]
+        sig = tuple((w, round(lv.p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
+        if sig == self.sent_cands:
+            return
+        self.sent_cands = sig
+        await self.send({"type": "pet:candidates", "candidates": [
+            {"key": w, "name": M.wfs[w]["name"], "p": round(lv.p[w], 2), "apps": self.items[w].apps if w in self.items else ["browser"]} for w in keys]})
+
+    async def pick(self, msg: dict) -> None:
+        """T0035: the user picked a workflow in the maybe list or its search: offer it now, even if muted."""
+        w = msg.get("key")
+        if w not in self.M.wfs or self.run or self.offer:
+            say(f"   >>> PICK {w!r} ignored" + (" (not a stored workflow)" if w not in self.M.wfs else " (busy)"))
+            return
+        say(f"   >>> PICKED from the {msg.get('from', 'list')}: {self.M.wfs[w]['name']}")
+        self.answered.discard(w)
+        self.muted_until = 0.0
+        await self._offer(w)
+
     async def _offer(self, w: str) -> None:
+        if self.sent_cands:  # T0035: sure now (or picked): the guesses go
+            self.sent_cands = ()
+            await self.send({"type": "pet:candidates", "candidates": []})
         d, lv = self.M.wfs[w], self.live
         self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w}
         msg = f"This looks like: {d['name']}. {lv.pet_line(w).capitalize()}. Shall I finish it?"

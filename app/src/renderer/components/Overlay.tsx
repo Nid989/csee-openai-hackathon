@@ -17,6 +17,7 @@ import { ForecastCard, forecastH, QuietCard, quietH, quietKey } from './Forecast
 import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
 import { withFieldEdits } from '../lib/workflows'; // T0027
 import { OFFER_W, OfferCard, offerH } from './OfferCard'; // T0031
+import { MAYBE_W, MaybeEar, MaybeList, maybeH, maybeRows } from './MaybeList'; // T0035
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
@@ -67,6 +68,19 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   useEffect(() => { if (!ack) return; const t = setTimeout(() => setAck(false), 2400); return () => clearTimeout(t); }, [ack]);
   const [fcHidden, setFcHidden] = useState<string | null>(null); // T0030: hidden for this applicant; the ear brings it back
   const forecasting = view.forecast?.status === 'acting' || view.forecast?.status === 'ask';
+  // T0035: unsure which process it is: the ear shows a marble ×N, hovering opens the list (with a search).
+  const [query, setQuery] = useState(view.searchText ?? '');
+  const [maybeHover, setMaybeHover] = useState(false);
+  useEffect(() => { if (phase !== 'watching') { setQuery(''); setMaybeHover(false); } }, [phase]);
+  useEffect(() => { if (view.searchText) setQuery(view.searchText); }, [view.searchText]); // previews arrive after the first render
+  useEffect(() => { // the brain is asked once typing pauses
+    const q = query.trim();
+    if (!q || q === view.search?.query) return;
+    const t = setTimeout(() => send({ type: 'search:query', query: q }), 400);
+    return () => clearTimeout(t);
+  }, [query]);
+  const maybeAvail = phase === 'watching' && (!!view.candidates?.length || !!query.trim());
+  const maybeOpen = maybeAvail && (maybeHover || !!query.trim() || !!view.maybeOpen);
 
   // Which card the island shows, most urgent first. A parked question rides on top of the running work.
   const card =
@@ -80,6 +94,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : view.forecast && !acting && phase !== 'off' && fcHidden !== view.forecast.caseId ? 'forecast' // T0030
     : view.due?.length && !acting && phase !== 'off' && fcHidden !== quietKey(view.due) ? 'quiet'
     : routine && !acting ? 'review'
+    : maybeOpen ? 'maybe' // T0035
     : ack && !acting ? 'ack'
     : null;
   // Done reports the steps the offer promised (same names), or the actions seen when there was no offer.
@@ -88,6 +103,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : card === 'rule' ? 60
     : card === 'preflight' ? (preflight!.flagged.length ? 76 : 60) + (fillDraft ? 22 + Object.keys(fillDraft.fields!).length * 28 : 0) // T0027: field table
     : card === 'offer' ? offerH(menuBar, !!suggestion!.steps?.length) // T0031
+    : card === 'maybe' ? maybeH(maybeRows(view, query).rows.length) // T0035
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
     : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
     : card === 'save' ? 60 + 46 + (doneSteps.length ? 20 + doneSteps.length * 20 : 0)
@@ -102,8 +118,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const [pointerIn, setPointerIn] = useState(false); // plain browser: no cursor poll from main
   const [panelOpen, setPanelOpen] = useState(false);
   // Never while the pet is held: then the whole screen is rect 0, which is not the island.
-  // Only while idle: while Assist me is on the pet is out of the notch and the ear already holds Stop.
-  const panelOK = !!settings && !card && !acting && !dragging && phase === 'off';
+  // T0036: off and watching alike (the pet is in the notch in both); never while it works or a card is up.
+  const panelOK = !!settings && !card && !acting && !dragging && (phase === 'off' || phase === 'watching' || phase === 'muted');
   const overIsland = hoverAt === 0 || pointerIn;
   // T0031: hovering near the notch opens the full view, while off and while watching alike. After
   // "Assist me" it stays shut until the pointer has left, or it would reopen right under the cursor.
@@ -114,6 +130,11 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 90 : 300);
     return () => clearTimeout(t);
   }, [overIsland, panelOK, hoverBlocked]);
+  useEffect(() => { // T0035: same timing as the home panel: opens fast, closes a little later
+    if (!maybeAvail) return setMaybeHover(false);
+    const t = setTimeout(() => setMaybeHover(overIsland), overIsland ? 90 : 350);
+    return () => clearTimeout(t);
+  }, [overIsland, maybeAvail]);
   const assist = () => { setPanelOpen(false); setHoverBlocked(true); onWatch(true); };
   const stopAssist = () => { onWatch(false); };
   // T0032: hover only widens the island (pet, Assist me); a click on the sleeping pet opens the pet picker below.
@@ -147,15 +168,17 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const learning = phase === 'watching' && !card ? view.learning : undefined;
   // T0031: watching = a stop button in the island's right ear; the pet has popped out and sits beside the notch.
   const watchEars = (phase === 'watching' || phase === 'muted') && card !== 'offer';
-  // Idle (Assist me off): the pet lives in the island's left ear and sleeps there. Hovering the notch
-  // wakes it; now and then it wakes by itself and points at the notch (the nudge).
-  const earPet = hidden && !card;
-  const asleep = earPet && !expanded;
+  // T0036: the pet lives in the island's left ear and only jumps out to do work handed to it (a run, or a
+  // forecast step it does itself); when that ends it walks back and tucks in. Off it sleeps there, grey;
+  // hovering wakes it, and now and then it wakes by itself and points at the notch (the nudge).
+  const out = acting || view.forecast?.status === 'acting';
+  const earPet = !out && card !== 'offer';
+  const asleep = hidden && earPet && !expanded;
   const nudging = useNudge(asleep, nudgeMs(pet), !!view.nudge);
   // watchEars: the island must reach past the hardware notch, or the Stop button sits behind it, unseen.
   const ears = acting || phase === 'done' || !!learning || earPet || watchEars;
   const expandedW = Math.max(PANEL, NOTCH + EAR_OPEN * 2);
-  const islandW = card === 'offer' ? OFFER_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  const islandW = card === 'offer' ? OFFER_W : card === 'maybe' ? MAYBE_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = head + panelH;
   // T0020: the island grows with a bounce but shrinks without one: a spring that overshoots while
   // shrinking makes it briefly narrower than its end size, and the cat hiding behind it shows.
@@ -168,10 +191,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
   const waiting = parked ? 1 + (view.queue?.length ?? 0) : 0;
-  // Visible cat = the screen is being recorded (T0014, T0016). Off: it sleeps in the notch.
-  const catHidden = hidden;
-  // Idle it sleeps inside the island, and an offer shows it on the card. Assist me on: it pops out.
-  const inIsland = hidden || card === 'offer';
+  // T0036: the pet beside the notch (and roaming) only while it works; otherwise it is in the ear or on the offer card.
+  const catHidden = !out;
+  const inIsland = !out;
   const dozing = phase === 'muted';
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
@@ -220,9 +242,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   }, [petShown, !!roam, dragging, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
   const [seatBoop, boopSeat] = useBoop();
-  useEffect(() => { // Done: the pet celebrates the result with a hop and a heart
+  const [earBoop, boopEar] = useBoop(); // T0036: the pet in the ear
+  useEffect(() => { // Done: the pet celebrates the result with a hop and a heart (back in the notch by then)
     if (card !== 'save') return;
-    const t = setTimeout(boopSeat, 450);
+    const t = setTimeout(earPet ? boopEar : boopSeat, 450);
     return () => clearTimeout(t);
   }, [card === 'save', result?.runId]);
   const onPetClick = () => {
@@ -275,7 +298,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         transition: `width var(--island-t) ${growW ? 'var(--spring)' : SHRINK}, height var(--island-t) ${growH ? 'var(--spring)' : SHRINK}`,
       }}
         onPointerEnter={() => { host.setHit(true); setPointerIn(true); }} onPointerLeave={() => { host.setHit(false); setPointerIn(false); }}>
-        <div className="island" style={{ borderRadius: wide ? '0 0 30px 30px' : expanded ? '0 0 20px 20px' : '0 0 10px 10px' }}>
+        <div className="island" style={{ borderRadius: wide ? '0 0 30px 30px' : expanded ? '0 0 12px 12px' : '0 0 10px 10px' }}>
           {activity && (waiting > 0 || !!view.held) && (
             <div className="ear ear-left" style={{ height: head }}>
               {waiting > 0 ? (
@@ -289,12 +312,17 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
           {earPet && (
             <div className="ear ear-left" style={{ height: head }}>
-              {/* Asleep in the notch. A click opens the pet picker (only here: once Assist me is on, the pet is out). */}
-              <button type="button" className={`ear-pet ${asleep ? 'is-asleep' : ''} ${nudging ? 'is-nudging' : ''}`} onClick={() => setGearOn((o) => !o)}
+              {/* Off: asleep and grey. Assist me on: awake, in colour, waiting (grey again when muted). Hovered, a click opens the pet picker. */}
+              <button type="button" className={`ear-pet ${hidden ? 'is-off' : ''} ${dozing ? 'is-dozing' : ''} ${asleep ? 'is-asleep' : ''} ${nudging ? 'is-nudging' : ''}`}
+                onClick={() => { if (expanded) setGearOn((o) => !o); else boopEar(); }}
                 aria-label="Choose your pet" aria-expanded={petsOpen} title="Choose your pet"
                 onPointerEnter={() => host.setHit(true)}>
                 <span className={`ear-pet-art ${expanded ? 'is-big' : ''}`}>
-                  <Pet kind={pet} mood="idle" pose={!asleep ? undefined : nudging ? 'nudge' : 'sleep'} height={menuBar - 2} />
+                  <span className="boop" ref={earBoop}>
+                    <Pet kind={pet} mood={hidden ? 'idle' : dozing ? 'sulk' : moodOf(view)} pose={!asleep ? undefined : nudging ? 'nudge' : 'sleep'} height={menuBar - 2}>
+                      {phase === 'watching' && !card && <StudyProps kind={pet} />}
+                    </Pet>
+                  </span>
                 </span>
                 {asleep && !nudging && <span className="ear-zzz" aria-hidden="true"><i>z</i><i>z</i><i>z</i></span>}
                 {nudging && <span className="ear-hint" aria-hidden="true"><i /><i /><i /></span>}
@@ -309,6 +337,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {learning && !!review?.length && (
               <span className="count count-news" aria-label={`${review.length} skills found`}>{review.length} found</span>
             )}
+            {phase === 'watching' && !!view.candidates?.length && (!card || card === 'maybe') && <MaybeEar n={view.candidates.length} pet={pet} open={card === 'maybe'} />}
             {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
               <button type="button" className="ear-stop" style={{ height: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
                 aria-label="Stop Assist me" title="Stop Assist me">
@@ -338,6 +367,14 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             <OfferCard s={suggestion} pet={pet} menuBar={menuBar} preparing={view.preparing}
               onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck(true); }}
               onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }} />
+          )}
+
+          {card === 'maybe' && ( // T0035
+            <div className="maybe-wrap" style={{ top: head }}>
+              <MaybeList view={view} pet={pet} query={query} onType={setQuery}
+                onPick={(key, from) => { send({ type: 'pet:pick', key, from }); setQuery(''); setMaybeHover(false); }}
+                onClose={() => setMaybeHover(false)} />
+            </div>
           )}
 
           {card === 'preflight' && preflight && (

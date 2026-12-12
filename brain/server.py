@@ -575,6 +575,8 @@ class Brain:
             "review:list": self._review_list,
             "review:decision": self._review_decision,
             "demo:restart": self._demo_restart,
+            "search:query": self.recipe.search,  # T0035
+            "pet:pick": self.recipe.pick,
             "home:get": self._home_get,  # T0021
             "allowlist:set": self._allowlist_set,
             "record:toggle": self._record_toggle,

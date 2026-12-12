@@ -20,6 +20,7 @@ function parseArgs(argv) {
   let port = DEFAULT_PORT;
   let flow = 'outreach'; // T0027
   let steps = ''; // T0032: folder with steps.json + JPEGs (see use cases/crm/workflow)
+  let maybe = false; // T0035: hold the guesses 20 s before the sure offer
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -35,6 +36,8 @@ function parseArgs(argv) {
       flow = arg.slice('--flow='.length);
     } else if (arg === '--steps' && i + 1 < argv.length) { // T0032
       steps = argv[++i];
+    } else if (arg === '--maybe') { // T0035
+      maybe = true;
     } else if (arg === '--help' || arg === '-h') {
       printUsage();
       process.exit(0);
@@ -57,11 +60,12 @@ function parseArgs(argv) {
     process.exit(1);
   }
 
-  return { fast, port, flow, steps };
+  return { fast, port, flow, steps, maybe };
 }
 
 function printUsage() {
-  console.log('Usage: node scripts/fake-brain.mjs [--fast] [--port N] [--flow outreach|crm] [--steps DIR]');
+  console.log('Usage: node scripts/fake-brain.mjs [--fast] [--port N] [--flow outreach|crm] [--steps DIR] [--maybe]');
+  console.log('  --maybe   Keep the unsure guesses (marble ×N) 20 s before the sure offer'); // T0035
   console.log('  --fast    Divide all scenario timings by 10');
   console.log('  --flow F  Scenario: outreach (default) or crm (Leads → CRM)'); // T0027
   console.log(`  --port N  Port to listen on (default ${DEFAULT_PORT})`);
@@ -85,7 +89,7 @@ function scaleScenario(base, factor) {
   };
 }
 
-const { fast, port, flow, steps: stepsDir } = parseArgs(process.argv.slice(2));
+const { fast, port, flow, steps: stepsDir, maybe } = parseArgs(process.argv.slice(2));
 
 // T0032: offers carry the steps + screenshots recorded from a real run (same shape the brain sends, brain/step_shots.py)
 let stepPack = null;
@@ -109,6 +113,7 @@ wss.on('connection', (ws, req) => {
 
   const engine = createEngine({
     scenario,
+    maybeHoldMs: maybe ? 20_000 : 0, // T0035
     send: (/** @type {BrainMsg} */ brainMsg) => {
       const line = JSON.stringify(stepPack && brainMsg.type === 'pet:suggest' ? { ...brainMsg, ...stepPack } : brainMsg); // T0032
       console.log(`[#${connId} ->] ${line}`);
