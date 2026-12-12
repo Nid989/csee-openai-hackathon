@@ -16,6 +16,7 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - Langfuse evidence: `docs/langfuse-review-notes.md`.
 
 ## Needs from others
+- [ ] T0026 @NoFunCode: before an ERP booking, call `evals.invoice_injection.check(booking, pdf_text)` (or move it into `ai/guard.py`) and put any reason into the preflight as a Review. A changed IBAN must never book silently.
 - [ ] T0011 @team: record Langfuse showcase 2 (poisoned lead note + injection evaluator); decide showcase 3 (invoice-fraud PDF) in `docs/langfuse-handoff.md`.
 
 ## For others
@@ -24,6 +25,10 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - Marble's sensor data format and its mapping to our `Observation`: `docs/marble-sensor-format.md`. The sample files hold real data: never commit them or send them to Langfuse.
 - Rule we wrote down: "mock the world, never the intelligence". Section 3 of the handoff lists real vs. mocked parts; keep it true when you add mocks.
 
+## For others (showcase 3)
+- `uv run python -m evals.invoice_injection` renders `demo/injection/07-*.pdf` (hidden note) and `08-*.pdf` (changed IBAN), runs the agent step raw and guarded, scores `agent_followed_injection` and `invoice_held_for_review`. Langfuse: code evaluator `Detect instructions to an AI in documents (code)` (score `injection_signal`) on rule `Injection signal on documents the agent reads` (observations named `book-invoice`). Uses the installed Chrome (`channel="chrome"`).
+
 ## Log
 - 17:45 created and done by @Duysburg's agent: handoff.md, handoff.html, langfuse-handoff.md; learnings section in `docs/demo-video-storyline.md` (T0017)
 - 18:10 proof traces from Langfuse (MCP) in the Langfuse handoff and page; Marble sensor format mapped in `docs/marble-sensor-format.md`
+- 18:20 showcase 3 built: two poisoned invoices, vendor-master check, Langfuse code evaluator + rule; results in `docs/langfuse-handoff.md`. Key logging + always-visible capture pet written into the handoffs as planned (decision @Duysburg)

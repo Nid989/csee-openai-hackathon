@@ -45,7 +45,7 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 | Sensor: Apple Accessibility (AX) | real | Focus, click, menu, window tree; field values as shape and length only |
 | Sensor: screenshot per key action | real | Front window of the in-scope app only, last 10 min, in memory |
 | Sensor: Notes, PDF invoices | real | Apple Notes and PDFs in Preview as record sources |
-| Sensor: key logs | **not built** | Only shortcuts are in the schema. Marble uses full key logs; we chose not to log keystrokes |
+| Sensor: key logs | **planned** | Today only shortcuts are in the schema. Decided 2026-12-12 (@Duysburg): add key logging, because it is the cheapest signal (Marble's main input), but only with the capture indicator below |
 | Routine mining (PrefixSpan) | real | Zero LLM calls. Found the "post an idea" routine with no code change |
 | Fast-lane matcher and forecast | real | Local matcher; `gpt-6-luna` only when unsure |
 | CUA executor | real | `gpt-6.2-sol` on screenshots, acts through cua-driver in the background, asks questions at the end |
@@ -62,7 +62,8 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 - **Opt-in per app and per web origin.** Anything else produces zero events, not even its name; the pet shows "Paused".
 - **A deny list the user cannot override** is the next step: password managers (Bitwarden, 1Password, Keychain), banking, secure text fields. Secure fields are already never read.
 - **Open problem:** routines cross apps, and users do not know in advance which apps a routine touches. Idea: when a pattern runs into an app that is not allowed, the pet asks once, just in time, to add it.
-- **No keystroke logging, no full-screen video.** Screenshots are per action, per window, kept 10 min in memory.
+- **Capture is never hidden.** Like the camera or microphone light on Apple devices, the pet stands outside the notch for as long as anything is recorded, and goes back to sleep in the notch when nothing is. This is the condition for key logging (planned): keystrokes only from allowed apps, never from secure fields, and only while the pet is visible.
+- **No full-screen video.** Screenshots are per action, per window, kept 10 min in memory. While Learning Mode records, they also go to our Langfuse project as trace media (T0021), so the team can see what the agent saw.
 
 ## 5. The UX problem we care about most
 1. **Taking part in the data set.** Today a routine is only learned from the past. We let the user take part: Learning Mode on/off, a review card after the session where each step is an **Action** (the agent does it) or a **Review** (the user decides), editable and saved as a **User Routine**. Every accept, edit or "not now" is a label.
@@ -74,7 +75,8 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 1. Replay Marble's sensor data through the fast lane and measure H1 and H2.
 2. Add context features (H4) and the non-overridable deny list.
 3. Connect to Marble's process database instead of our mock, if they open an API.
-4. Scores on the CUA lane (`rows_sent`, `questions_asked`, cost per row) and a Langfuse alert for a lane that never calls the model.
+4. Wire the invoice check (`evals/invoice_injection.py`: vendor-master IBAN check + instruction signal) into the ERP run's preflight, so a booking with a changed IBAN always needs a Review.
+5. Scores on the CUA lane (`rows_sent`, `questions_asked`, cost per row) and a Langfuse alert for a lane that never calls the model.
 
 ## Where to look
 - Architecture and contracts: `SPEC.md`, `PLAN_Reconciled_V2.md`, `docs/multi-workflow.md`
