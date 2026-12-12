@@ -10,6 +10,7 @@ w.snapshot = source.snapshot()     # latest sheet snapshot (headers, records, st
 d = w.tick(now_ms)                 # Decision(action="offer"|"quiet", reason, candidate, routine)
 """
 
+import contextlib
 import os
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -67,16 +68,23 @@ def session_record(s: Session) -> str | None:
     return None
 
 
-def is_routine(rc: RoutineCandidate, sessions: list[Session]) -> bool:
-    """A routine worth offering: it finished with a verified outcome, it moved a sheet value
-    (a parameter bound to a column) and it was done for >= 2 different records."""
+def routine_verdict(rc: RoutineCandidate, sessions: list[Session]) -> str | None:
+    """Why a mined pattern is not a routine worth offering (None = it is one). A routine finished
+    with a verified outcome, moved a sheet value (a parameter bound to a column) and was done for
+    >= 2 different records."""
     if not any(t.endswith(VERIFIED) for t in rc.tokens):
-        return False
+        return "no verified outcome at the end"
     if not any(p.field for p in rc.params):
-        return False
+        return "no value taken from the sheet"
     records = {session_record(sessions[i]) for i in rc.session_indices}
     records.discard(None)
-    return len(records) >= 2
+    if len(records) < 2:
+        return f"done for {len(records)} record(s), needs 2"
+    return None
+
+
+def is_routine(rc: RoutineCandidate, sessions: list[Session]) -> bool:
+    return routine_verdict(rc, sessions) is None
 
 
 def eligible(snapshot: SourceSnapshot | None, exclude: set[str]) -> list[str]:
@@ -108,6 +116,9 @@ class Watcher:
         self._pool = ThreadPoolExecutor(max_workers=1) if background_tiebreak else None
         self.muted_until: dict[str, int] = {}
         self.busy = False  # an offer, preflight or run is open: stay quiet
+        # Called with (sessions, patterns, ranked_all, kept) whenever mining ran on new events:
+        # the decisions, for the Langfuse mining trace (brain/mining_trace.py). Must be cheap.
+        self.on_mined: Callable[..., None] | None = None
         self._mined_for: tuple | None = None
         self._mined: tuple[list[Session], list[RoutineCandidate]] = ([], [])
 
@@ -142,7 +153,11 @@ class Watcher:
         ranked: list[RoutineCandidate] = []
         if len(sessions) >= 2:
             patterns = prefixspan([s.tokens for s in sessions], min_support=2, min_len=3)
-            ranked = [rc for rc in rank(patterns, sessions) if is_routine(rc, sessions)]
+            ranked_all = rank(patterns, sessions)
+            ranked = [rc for rc in ranked_all if is_routine(rc, sessions)]
+            if self.on_mined:
+                with contextlib.suppress(Exception):
+                    self.on_mined(sessions, patterns, ranked_all, ranked)
         self._mined_for, self._mined = stamp, (sessions, ranked)
         return self._mined
 

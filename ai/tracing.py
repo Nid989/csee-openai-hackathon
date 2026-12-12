@@ -1,7 +1,7 @@
 """Langfuse tracing. Everything here is a no-op unless LANGFUSE_SECRET_KEY is set.
 
 @observe(name="extract-facts")            nest the calls of a pipeline step under it
-with trace_context(session_id, user_id):  group traces into a session
+with trace_context(session_id, user_id, tags, metadata): group traces into a session, label them
 score(name, value, trace_id)              attach feedback or a check result to a trace
 mask(data=...)                            redacts keys, tokens, card numbers, e-mails (T0014 C7)
 new_trace_id() / with_trace_id(id)        know a trace's id before it starts (score it later)
@@ -36,7 +36,11 @@ def mask(*, data, **_kwargs):
     if isinstance(data, str):
         return _mask_text(data)
     if isinstance(data, dict):
-        return {k: mask(data=v) for k, v in data.items()}
+        # Responses API reasoning items carry an opaque encrypted blob: unreadable noise
+        return {
+            k: "[encrypted reasoning omitted]" if k == "encrypted_content" else mask(data=v)
+            for k, v in data.items()
+        }
     if isinstance(data, list | tuple):
         return [mask(data=v) for v in data]
     return data
@@ -52,21 +56,39 @@ else:
         return lambda fn: fn
 
 
-def trace_context(session_id: str | None = None, user_id: str | None = None):
-    """Context manager: every trace and call inside carries this session and user."""
+def trace_context(
+    session_id: str | None = None,
+    user_id: str | None = None,
+    tags: list[str] | None = None,
+    metadata: dict[str, str] | None = None,
+):
+    """Context manager: every trace and call inside carries this session, user, tags and metadata.
+
+    tags: a few independent labels known upfront (immutable once set). metadata: named attributes
+    such as {"prompt_version": "v2"}; values must be strings. Both are filterable in Langfuse.
+    """
     if not TRACING:
         return contextlib.nullcontext()
-    return propagate_attributes(session_id=session_id, user_id=user_id)
+    return propagate_attributes(
+        session_id=session_id, user_id=user_id, tags=tags or None, metadata=metadata or None
+    )
+
+
+def _in_span() -> bool:
+    """True inside a span. Asking Langfuse for ids outside one logs an error, so check first."""
+    from opentelemetry import trace
+
+    return trace.get_current_span().get_span_context().is_valid
 
 
 def current_trace_id() -> str | None:
     """Id of the trace we are inside (send it to the UI, so feedback can score it later)."""
-    return get_client().get_current_trace_id() if TRACING else None
+    return get_client().get_current_trace_id() if TRACING and _in_span() else None
 
 
 def current_observation_id() -> str | None:
     """Id of the span we are inside (parent for `add_span`)."""
-    return get_client().get_current_observation_id() if TRACING else None
+    return get_client().get_current_observation_id() if TRACING and _in_span() else None
 
 
 def new_trace_id(seed: str | None = None) -> str | None:
@@ -188,7 +210,9 @@ def check_prompt(*texts: str | None) -> list[str]:
     return kinds
 
 
-def record_generation(*, model: str, input, output=None, input_tokens=0, output_tokens=0):
+def record_generation(
+    *, model: str, input, output=None, input_tokens=0, output_tokens=0, metadata=None
+):
     """Fill the current Langfuse generation by hand, for calls no Langfuse wrapper covers."""
     if TRACING:
         get_client().update_current_generation(
@@ -196,4 +220,5 @@ def record_generation(*, model: str, input, output=None, input_tokens=0, output_
             output=output,
             model=model,
             usage_details={"input": input_tokens, "output": output_tokens},
+            metadata=metadata,
         )

@@ -24,6 +24,7 @@ def test_check_prompt_scores_once_per_trace_and_updates_on_new_kind(monkeypatch)
     sent: list[dict] = []
     monkeypatch.setattr(tracing, "TRACING", True)
     monkeypatch.setattr(tracing, "get_client", lambda: _client(sent), raising=False)
+    monkeypatch.setattr(tracing, "_in_span", lambda: True)  # the client mock stands in for a span
     tracing._found.clear()
     llm.check_prompt(None, "no secrets here")
     llm.check_prompt("still none")  # same state: no second score
@@ -60,3 +61,21 @@ def test_ask_checks_the_prompt_before_the_call(monkeypatch):
     monkeypatch.setattr(openai, "ask", lambda p, s: "ok")
     llm.ask("hello anna@example.com", system="be terse")
     assert seen == [("be terse", "hello anna@example.com")]
+
+
+def test_mask_drops_encrypted_reasoning_but_keeps_the_answer():
+    item = [{"type": "reasoning", "summary": [], "encrypted_content": "gAAAA" + "x" * 3000}]
+    out = tracing.mask(data=[*item, {"type": "message", "text": "mail anna@example.com"}])
+    assert out[0]["encrypted_content"] == "[encrypted reasoning omitted]"
+    assert out[1]["text"] == "mail [REDACTED_EMAIL]"
+
+
+def test_ids_outside_a_span_do_not_ask_langfuse(monkeypatch):
+    def boom():
+        raise AssertionError("Langfuse logs an error when asked for ids outside a span")
+
+    client = SimpleNamespace(get_current_trace_id=boom, get_current_observation_id=boom)
+    monkeypatch.setattr(tracing, "TRACING", True)
+    monkeypatch.setattr(tracing, "get_client", lambda: client, raising=False)
+    assert tracing.current_trace_id() is None
+    assert tracing.current_observation_id() is None

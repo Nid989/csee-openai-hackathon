@@ -1,5 +1,6 @@
 // Fixed states for the stage's preview buttons and for screenshots (npm run shoot).
 import { SCENARIO } from '../../shared/scenario.js';
+import type { Home } from '../../shared/protocol';
 import type { View } from './state';
 
 const steps = [
@@ -13,6 +14,16 @@ const sent = ['Mia Schulz', 'Tom Becker'];
 // Learning Mode (T0016): 4 min 12 s in, 23 steps; grey placeholder frames for the review card.
 const learning = { since: Date.now() - 252_000, steps: 23, paused: false };
 const frame = (n: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='100'><rect width='160' height='100' fill='#2c2c2e'/><rect x='12' y='14' width='136' height='10' rx='3' fill='#48484a'/><rect x='12' y='34' width='90' height='8' rx='3' fill='#3a3a3c'/><text x='140' y='88' fill='#8e8e93' font-family='sans-serif' font-size='18' text-anchor='end'>${n}</text></svg>`)}`;
+// T0021: the notch home with numbers, as the demo engine fakes it.
+const home: Home = {
+  stats: { runs: 3, rowsDone: 21, secondsSaved: 47 * 60, since: Date.now() - 3 * 86_400_000 },
+  routines: [
+    { id: 'message-a-lead', name: 'Message a lead', whenToUse: 'A lead in the sheet has no Status yet: search them, send the greeting, mark Sent', version: 2, steps: 7, apps: ['spreadsheet', 'browser'], savedAt: Date.now() - 2 * 86_400_000 },
+    { id: 'post-an-idea', name: 'Post an idea', whenToUse: 'A note in Post ideas is not marked ✅: post it and tick it off', version: 1, steps: 5, apps: ['spreadsheet', 'browser'], savedAt: Date.now() - 3 * 3_600_000 },
+  ],
+  allowlist: { apps: { chrome: true, excel: true, notes: false }, origins: ['http://127.0.0.1:8790', 'https://www.linkedin.com'], workbooks: ['leads.xlsx', 'leads-fresh-reordered.xlsx', 'notes:Post ideas'] },
+  recording: { on: true, since: Date.now() - 42_000, count: 17 },
+};
 export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Watching', view: { phase: 'watching' } },
   { label: 'Learning', view: { phase: 'watching', learning } },
@@ -32,5 +43,9 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Review frames', view: { phase: 'watching', review: [{ id: 'preview', name: 'Message a lead', summary: 'Copied {Name}, searched it, sent greeting', count: 5, totalS: 720, offeredLive: false, frames: [1, 2, 3, 4, 5, 6].map(frame) }] } },
   { label: 'Not now', view: { phase: 'muted' } },
   { label: 'Off', view: { phase: 'off' } },
-  { label: 'Settings', view: { phase: 'watching', settingsOpen: true } }, // T0020
+  { label: 'Settings', view: { phase: 'watching', settingsOpen: true, home: { ...home, stats: { runs: 0, rowsDone: 0, secondsSaved: 0, since: 0 }, recording: { on: false } } } }, // T0020
+  { label: 'Settings start', view: { phase: 'watching', learning, settingsOpen: true, home } }, // T0021: notch tabs
+  { label: 'Settings apps', view: { phase: 'watching', settingsOpen: true, settingsTab: 'apps', home } },
+  { label: 'Settings routines', view: { phase: 'watching', settingsOpen: true, settingsTab: 'routines', home } },
+  { label: 'Settings settings', view: { phase: 'watching', settingsOpen: true, settingsTab: 'settings', home } },
 ];

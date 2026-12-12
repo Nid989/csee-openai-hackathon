@@ -7,18 +7,25 @@ export interface SettingsState { watching: boolean; pet: PetKind; detailed: bool
 export type ToggleId = 'watching' | 'detailed';
 export type ActionId = 'review' | 'restart' | 'quit';
 
-export type Setting =
+/** T0021: the notch panel's tabs. Start and Settings render entries from SETTINGS; Apps and Routines are their own. */
+export type Tab = 'start' | 'apps' | 'routines' | 'settings';
+export const TABS: { id: Tab; label: string }[] = [
+  { id: 'start', label: 'Start' }, { id: 'apps', label: 'Apps' }, { id: 'routines', label: 'Routines' }, { id: 'settings', label: 'Settings' },
+];
+
+/** `tab`: where the entry sits in the notch panel (the tray menu shows every entry). */
+export type Setting = { tab: 'start' | 'settings' } & (
   | { kind: 'toggle'; id: ToggleId; label: string; hint?: string; accelerator?: string }
   | { kind: 'choice'; id: 'pet'; label: string; options: { id: PetKind; label: string }[] }
-  | { kind: 'action'; id: ActionId; label: string; needsWatching?: boolean; quiet?: boolean };
+  | { kind: 'action'; id: ActionId; label: string; needsWatching?: boolean; quiet?: boolean });
 
 export const SETTINGS: Setting[] = [
-  { kind: 'toggle', id: 'watching', label: 'Learning Mode', hint: 'Watches allowed apps to learn your routines', accelerator: 'Cmd+Shift+.' },
-  { kind: 'choice', id: 'pet', label: 'Pet', options: [{ id: 'felix', label: 'Felix' }, { id: 'pip', label: 'Pip' }, { id: 'clippy', label: 'Clippy' }] },
-  { kind: 'toggle', id: 'detailed', label: 'Detailed cards', hint: 'Step chips, time saved, what I did' },
-  { kind: 'action', id: 'review', label: 'Review routines', needsWatching: true },
-  { kind: 'action', id: 'restart', label: 'Restart demo' },
-  { kind: 'action', id: 'quit', label: 'Quit Pet', quiet: true },
+  { tab: 'start', kind: 'toggle', id: 'watching', label: 'Learning Mode', hint: 'Watches allowed apps to learn your routines', accelerator: 'Cmd+Shift+.' },
+  { tab: 'settings', kind: 'choice', id: 'pet', label: 'Pet', options: [{ id: 'felix', label: 'Felix' }, { id: 'pip', label: 'Pip' }, { id: 'clippy', label: 'Clippy' }] },
+  { tab: 'settings', kind: 'toggle', id: 'detailed', label: 'Detailed cards', hint: 'Step chips, time saved, what I did' },
+  { tab: 'settings', kind: 'action', id: 'review', label: 'Review routines', needsWatching: true },
+  { tab: 'settings', kind: 'action', id: 'restart', label: 'Restart demo' },
+  { tab: 'settings', kind: 'action', id: 'quit', label: 'Quit Pet', quiet: true },
 ];
 
 /** Plain menu items (Electron's MenuItemConstructorOptions shape), so this stays testable without Electron. */

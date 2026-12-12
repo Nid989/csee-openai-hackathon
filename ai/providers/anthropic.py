@@ -30,6 +30,7 @@ def trace(response, prompt: str, system: str | None) -> None:
         input=messages,
         input_tokens=response.usage.input_tokens,
         output_tokens=response.usage.output_tokens,
+        metadata={"provider": "anthropic"},
     )
 
 
