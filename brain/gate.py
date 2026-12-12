@@ -17,10 +17,10 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from brain.mining import (
-    DONE_STATUSES,
     NOISE_KINDS,
     RoutineCandidate,
     Session,
+    _eligible_records,
     match_prefix,
     prefixspan,
     rank,
@@ -87,14 +87,14 @@ def is_routine(rc: RoutineCandidate, sessions: list[Session]) -> bool:
     return routine_verdict(rc, sessions) is None
 
 
-def eligible(snapshot: SourceSnapshot | None, exclude: set[str]) -> list[str]:
-    out: list[str] = []
-    for r in snapshot.records if snapshot else []:
-        status = (r.status or next(
-            (v for k, v in r.fields.items() if k.strip().lower() == "status"), "") or "")
-        if r.id not in exclude and status.strip().lower() not in DONE_STATUSES:
-            out.append(r.id)
-    return out
+def eligible(
+    snapshot: SourceSnapshot | None,
+    exclude: set[str],
+    status_field: str | None = None,
+    status_value: str | None = None,
+) -> list[str]:
+    """Records still to do. T0025: a workflow with its own status column (CRM) reads only that."""
+    return _eligible_records(snapshot, exclude, status_field, status_value)
 
 
 class Watcher:
@@ -184,10 +184,15 @@ class Watcher:
                 sop: Sop = m.routine  # type: ignore[assignment]
                 matched_len = m.matched_len
             else:  # a tie stays quiet unless the tie-break (one cached decide call) is confident
+                # T0025: skills that differ in a later first step (Leads → CRM vs outreach both
+                # start with the sheet copy) are told apart by the next live step, not the LLM
+                tied, _k = tied_skills(live[:n], skills, k_min=2, k_max=TRIGGER_LEN)
+                if len({tuple(s.trigger_prefix) for s in tied}) > 1:
+                    continue
                 sop, matched_len = self._break_tie(live[:n], skills)  # type: ignore[assignment]
                 if sop is None:
                     continue
-            remaining = eligible(snap, self._seen_records())
+            remaining = eligible(snap, self._seen_records(), sop.status_field, sop.status_value)
             if not remaining:
                 return None
             cand = Candidate(
@@ -200,6 +205,10 @@ class Watcher:
                 remaining_entities=remaining,
                 matched_skill_id=sop.id,
                 match_score=round(matched_len / len(sop.trigger_prefix), 3),
+                workflow_key=sop.workflow_key,  # T0025
+                workflow_name=sop.workflow_name,
+                status_field=sop.status_field,
+                status_value=sop.status_value,
             )
             return cand, n
         return None
@@ -228,9 +237,12 @@ class Watcher:
     def _discover(self, sessions, ranked) -> tuple[Candidate, RoutineCandidate] | None:
         if not ranked:
             return None
-        rc = ranked[0]
+        # T0025: the routine whose latest round is the most recent (the one just done twice);
+        # on a tie the score order of `ranked` wins (max keeps the first)
+        rc = max(ranked, key=lambda r: max(r.session_indices, default=-1))
         cand = to_candidate(rc, self.snapshot, sessions)
-        remaining = eligible(self.snapshot, self._seen_records())
+        remaining = eligible(self.snapshot, self._seen_records(), cand.status_field,
+                             cand.status_value)
         if len(remaining) < 2:
             return None
         return cand.model_copy(update={"remaining_entities": remaining}), rc
@@ -246,13 +258,13 @@ class Watcher:
         found = self._recall(sessions)
         if found:
             cand, steps = found
-            key = cand.matched_skill_id
+            key = cand.workflow_key or cand.matched_skill_id  # T0025: mute/never by workflow
         else:
             disc = self._discover(sessions, ranked)
             if not disc:
                 return Decision("quiet", "no routine", sessions=sessions)
             cand, routine = disc
-            key = routine.key
+            key = cand.workflow_key or routine.key
 
         def quiet(reason: str) -> Decision:
             return Decision("quiet", reason, cand, key, routine, sessions, steps)

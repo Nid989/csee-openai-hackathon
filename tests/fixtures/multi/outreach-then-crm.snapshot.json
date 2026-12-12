@@ -1,0 +1,118 @@
+{
+ "sourceId": "excel:leads.xlsx!Leads",
+ "revision": "rev-multi",
+ "columns": [
+  "LeadID",
+  "Name",
+  "Company",
+  "Email",
+  "Status",
+  "CRM"
+ ],
+ "records": [
+  {
+   "id": "L01",
+   "row": 2,
+   "status": "Sent",
+   "fields": {
+    "LeadID": "L01",
+    "Name": "Anna Roth",
+    "Company": "Kessel GmbH",
+    "Email": "anna.roth@example.com",
+    "Status": "Sent",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L02",
+   "row": 3,
+   "status": "Sent",
+   "fields": {
+    "LeadID": "L02",
+    "Name": "David Brandt",
+    "Company": "Solano",
+    "Email": "david.brandt@example.com",
+    "Status": "Sent",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L03",
+   "row": 4,
+   "status": null,
+   "fields": {
+    "LeadID": "L03",
+    "Name": "Mia Schulz",
+    "Company": "Northwind",
+    "Email": "mia.schulz@example.com",
+    "Status": "",
+    "CRM": "Added"
+   }
+  },
+  {
+   "id": "L04",
+   "row": 5,
+   "status": null,
+   "fields": {
+    "LeadID": "L04",
+    "Name": "Jan Weber",
+    "Company": "Kontor AG",
+    "Email": "jan.weber@example.com",
+    "Status": "",
+    "CRM": "Added"
+   }
+  },
+  {
+   "id": "L05",
+   "row": 6,
+   "status": null,
+   "fields": {
+    "LeadID": "L05",
+    "Name": "Tom Becker",
+    "Company": "Brightlane",
+    "Email": "tom.becker@example.com",
+    "Status": "",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L06",
+   "row": 7,
+   "status": null,
+   "fields": {
+    "LeadID": "L06",
+    "Name": "Lena Fischer",
+    "Company": "Halden",
+    "Email": "lena.fischer@example.com",
+    "Status": "",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L07",
+   "row": 8,
+   "status": null,
+   "fields": {
+    "LeadID": "L07",
+    "Name": "Paul Wagner",
+    "Company": "Orbit Labs",
+    "Email": "paul.wagner@example.com",
+    "Status": "",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L08",
+   "row": 9,
+   "status": null,
+   "fields": {
+    "LeadID": "L08",
+    "Name": "Sara Klein",
+    "Company": "Fjord",
+    "Email": "sara.klein@example.com",
+    "Status": "",
+    "CRM": ""
+   }
+  }
+ ]
+}

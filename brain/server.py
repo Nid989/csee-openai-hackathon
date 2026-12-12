@@ -41,7 +41,7 @@ from brain.forecast_live import LiveForecast
 from brain.gate import Decision, Watcher
 from brain.home import PET_SECONDS_PER_ROW, Allowlist, Recorder, Stats
 from brain.home import routines as saved_routines
-from brain.mining import RoutineCandidate, Session
+from brain.mining import RoutineCandidate, Session, token_app
 from brain.mining_trace import MiningTrace
 from brain.plan import RoutinePlan, build_plan, sop_to_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
@@ -297,6 +297,8 @@ def _detect_span(cand: Candidate, routine: RoutineCandidate | None) -> dict:
         "candidate": cand.id,
         "confidence": cand.confidence,
         "llm_calls": 0,
+        "workflow_key": cand.workflow_key,  # T0025
+        "workflow_name": cand.workflow_name,
     }
     if routine is not None:
         out.update(method="prefixspan", support=routine.support, steps=len(routine.tokens),
@@ -385,7 +387,7 @@ def step_chips(tokens: list[str], limit: int = 3) -> list[dict]:
         parts = tok.split("|", 2)
         if len(parts) != 3:
             continue
-        app, act, el = parts
+        app, act, el = token_app(tok), parts[1], parts[2]  # T0025: browser@crm -> browser
         kind, _, name = el.partition(":")
         name = name.strip("<>")
         if act == "copy":
@@ -820,9 +822,12 @@ class Brain:
             log(f"recall: skill {cand.matched_skill_id} matched after {d.recall_steps} live steps")
 
         trace_id = llm.new_trace_id()  # known now, so the pet can send it back with the choice
+        # T0025: dashboards split pet-suggestion traces by workflow
+        workflow = {k: v for k, v in (("workflow_key", cand.workflow_key),
+                                      ("workflow_name", cand.workflow_name)) if v}
 
         def work():
-            with llm.trace_context(session_id=session, user_id=USER_ID):
+            with llm.trace_context(session_id=session, user_id=USER_ID, metadata=workflow):
                 return suggestion_trace(
                     cand, d.routine, d.sessions, snap, saved, **llm.with_trace_id(trace_id)
                 )
@@ -901,9 +906,13 @@ class Brain:
                 "choices": ["accept", "not_now", "never"],
                 "steps": step_chips(list(getattr(d.routine, "tokens", None) or cand.signature)),
                 "estimate": offer_estimate(getattr(d.routine, "mean_duration_s", None), n),
+                # T0025/T0027: the offer card shows "Leads → CRM" with source/destination icons
+                **({"workflowName": cand.workflow_name} if cand.workflow_name else {}),
+                **({"workflowKey": cand.workflow_key} if cand.workflow_key else {}),
             }
         )
-        log(f"offer {origin}: {cand.id} score {cand.confidence} remaining {n}")
+        log(f"offer {origin}: {cand.id} {cand.workflow_name or ''} score {cand.confidence} "
+            f"remaining {n}")
 
     # ---- feedback (pet:choice and POST /feedback share this) ----
     def feedback(self, trace_id: str | None, choice: str, edited_text: str | None = None) -> None:
@@ -922,7 +931,9 @@ class Brain:
         if not offer or msg.get("suggestionId") != offer.get("suggestion_id"):
             return
         choice = msg.get("choice")
-        self._review_choices.append({"key": offer["key"], "choice": choice})
+        # review matches choices by the mined pattern key (T0025: offer["key"] is the workflow)
+        review_key = getattr(offer.get("routine"), "key", None) or offer["key"]
+        self._review_choices.append({"key": review_key, "choice": choice})
         self.feedback(msg.get("traceId") or offer.get("trace_id"), choice, msg.get("editedText"))
         if choice == "not_now":
             until = self.watcher.mute(offer["key"], self.clock(), _minutes(msg.get("muteMinutes")))
