@@ -34,7 +34,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : phase === 'done' && result?.canSave ? 'save'
     : routine && !acting ? 'review'
     : null;
-  const cardH = card === 'question' ? 44 + (question!.options.length + 1) * 40
+  const cardH = card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76 : card ? 60 : 0;
 
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
@@ -120,6 +120,11 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                   {o.evidence.map((e) => <span key={e} className="evidence"><Check />{e}</span>)}
                 </button>
               ))}
+              {/* Always a way out: the row goes back to the human (executor HAND_BACK), e.g. unexpected_screen has no options. */}
+              <button type="button" className="option glass-pill"
+                onClick={() => { send({ type: 'run:answer', runId: run.id, questionId: question.id, pick: 'self', scope: 'this_row' }); onAnswered('question'); }}>
+                <span>I’ll do this one myself</span>
+              </button>
               <label className="remember">
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
                 <span className="switch" aria-hidden="true" />Remember for similar cases
