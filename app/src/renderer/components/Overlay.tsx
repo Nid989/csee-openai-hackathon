@@ -118,7 +118,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const [pointerIn, setPointerIn] = useState(false); // plain browser: no cursor poll from main
   const [panelOpen, setPanelOpen] = useState(false);
   // Never while the pet is held: then the whole screen is rect 0, which is not the island.
-  // T0036: off and watching alike (the pet is in the notch in both); never while it works or a card is up.
+  // T0036: off and watching alike; never while it works or a card is up.
   const panelOK = !!settings && !card && !acting && !dragging && (phase === 'off' || phase === 'watching' || phase === 'muted');
   const overIsland = hoverAt === 0 || pointerIn;
   // T0031: hovering near the notch opens the full view, while off and while watching alike. After
@@ -168,11 +168,11 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const learning = phase === 'watching' && !card ? view.learning : undefined;
   // T0031: watching = a stop button in the island's right ear; the pet has popped out and sits beside the notch.
   const watchEars = (phase === 'watching' || phase === 'muted') && card !== 'offer';
-  // T0036: the pet lives in the island's left ear and only jumps out to do work handed to it (a run, or a
-  // forecast step it does itself); when that ends it walks back and tucks in. Off it sleeps there, grey;
-  // hovering wakes it, and now and then it wakes by itself and points at the notch (the nudge).
-  const out = acting || view.forecast?.status === 'acting';
-  const earPet = !out && card !== 'offer';
+  // T0036: off, the pet sleeps grey and small in the island's left ear (hovering wakes it; now and then it
+  // wakes by itself and points at the notch). Assist me on, it is the full-size pet (draggable): over the
+  // island's left ear, on the black, while the island is shut; beside the island's edge as soon as the island
+  // opens a card (it slides out as the island grows); roaming while it works.
+  const earPet = hidden;
   const asleep = hidden && earPet && !expanded;
   const nudging = useNudge(asleep, nudgeMs(pet), !!view.nudge);
   // watchEars: the island must reach past the hardware notch, or the Stop button sits behind it, unseen.
@@ -187,13 +187,11 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const box = PET_BOX[pet];
   const petH = Math.round(menuBar * box.scale);
   // Beside the hardware notch the cat must not overlap it: the notch has no pixels.
-  const overlap = wide ? 0.12 : !ears ? 0 : box.overlap;
   const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
   const waiting = parked ? 1 + (view.queue?.length ?? 0) : 0;
-  // T0036: the pet beside the notch (and roaming) only while it works; otherwise it is in the ear or on the offer card.
-  const catHidden = !out;
-  const inIsland = !out;
+  const catHidden = hidden;
+  const inIsland = hidden; // the offer card holds no pet: it waits beside the card
   const dozing = phase === 'muted';
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
@@ -202,7 +200,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
   const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
   // On the right the Stop button sits in the ear: there the watching pet stays clear of it.
-  const tuck = (s: 'left' | 'right') => petH * (s === 'right' && watchEars && !wide ? 0 : overlap);
+  // T0036: shut island: as far onto the black ear as it goes without reaching the hardware notch; a card: beside it.
+  const tuck = (s: 'left' | 'right') => wide || !ears || (s === 'right' && watchEars) ? 0 : Math.min(petW, EAR - 4);
   const seatX = (s: 'left' | 'right') => s === 'left' ? left + tuck(s) - petW : left + islandW - tuck(s);
   // The pet never sits on the island: a pet over it docks on the side its centre is on. This also
   // moves a pet parked near the notch aside while the island grows into a card or the settings panel.
@@ -312,16 +311,14 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
           {earPet && (
             <div className="ear ear-left" style={{ height: head }}>
-              {/* Off: asleep and grey. Assist me on: awake, in colour, waiting (grey again when muted). Hovered, a click opens the pet picker. */}
-              <button type="button" className={`ear-pet ${hidden ? 'is-off' : ''} ${dozing ? 'is-dozing' : ''} ${asleep ? 'is-asleep' : ''} ${nudging ? 'is-nudging' : ''}`}
+              {/* Off: asleep and grey (hovered too). Hovered, a click opens the pet picker. */}
+              <button type="button" className={`ear-pet is-off ${asleep ? 'is-asleep' : ''} ${nudging ? 'is-nudging' : ''}`}
                 onClick={() => { if (expanded) setGearOn((o) => !o); else boopEar(); }}
                 aria-label="Choose your pet" aria-expanded={petsOpen} title="Choose your pet"
                 onPointerEnter={() => host.setHit(true)}>
                 <span className={`ear-pet-art ${expanded ? 'is-big' : ''}`}>
                   <span className="boop" ref={earBoop}>
-                    <Pet kind={pet} mood={hidden ? 'idle' : dozing ? 'sulk' : moodOf(view)} pose={!asleep ? undefined : nudging ? 'nudge' : 'sleep'} height={menuBar - 2}>
-                      {phase === 'watching' && !card && <StudyProps kind={pet} />}
-                    </Pet>
+                    <Pet kind={pet} mood="idle" pose={!asleep ? undefined : nudging ? 'nudge' : 'sleep'} height={menuBar - 2} />
                   </span>
                 </span>
                 {asleep && !nudging && <span className="ear-zzz" aria-hidden="true"><i>z</i><i>z</i><i>z</i></span>}

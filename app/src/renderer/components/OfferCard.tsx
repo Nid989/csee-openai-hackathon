@@ -6,7 +6,6 @@ import { useRef, useState, type ReactNode, type WheelEvent } from 'react';
 import type { Chip, PetKind } from '../../shared/protocol';
 import type { View } from '../lib/state';
 import { workflowEnds, type End } from '../lib/workflows';
-import { PET_BOX, Pet } from '../pets/Pet';
 import { useBoop } from '../pets/boop';
 import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
@@ -44,7 +43,8 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
     <div className="offer" style={{ animationDelay: '0.05s' }}>
       <div className="offer-hero" style={{ height: HERO_H }} aria-hidden="true">
         <svg className="offer-orbit" width="120" height="104" viewBox="0 0 120 104"><ellipse cx="60" cy="54" rx="50" ry="40" /></svg>
-        <div className="offer-pet" onClick={boop}><span className="offer-pet-in"><span className="boop" ref={petRef}><Pet kind={pet} mood={preparing ? 'working' : 'attentive'} height={Math.round(menuBar * PET_BOX[pet].scale)} /></span></span></div>
+        {/* T0036: the pet itself waits outside the card; its marble sits in the middle of the apps */}
+        <div className="offer-pet" onClick={boop}><span className="offer-pet-in"><span className="boop" ref={petRef}><Marble size={30} theme={pet} spinning={!!preparing} /></span></span></div>
         {apps.map((a, i) => (
           <span key={a} className={`app-tile app-${a}`} style={{ ...ORBIT[i % ORBIT.length], animationDelay: `${i * 0.35}s` }}><AppGlyph app={a} /></span>
         ))}
