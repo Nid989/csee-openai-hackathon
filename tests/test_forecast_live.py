@@ -263,7 +263,7 @@ def test_an_unknown_situation_is_not_called_finished():
         w.inbox["N01"] = OPEN["A01"].model_copy(
             update={"id": "N01", "message": "pizza", "thread": []})
         await w.human(obs("/messages/N01"))
-        assert not w.steps() and "Show me once" in w.last["note"]
+        assert not w.steps() and "Do it once yourself" in w.last["note"]
         await w.live.reset()
     asyncio.run(go())
 

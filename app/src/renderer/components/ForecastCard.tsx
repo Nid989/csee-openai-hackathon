@@ -34,15 +34,17 @@ const asked = (f: Forecast): Send[] => f.ask?.items ?? (f.ask ? [{ action: f.ste
 const sendOf = (f: Forecast, action: string) => f.status === 'ready' ? f.sends?.find((s) => s.action === action) : undefined;
 const answers = (f: Forecast) => !!f.sends?.some((s) => s.action.startsWith('reply_'));
 
-export function forecastH(f: Forecast): number {
+// earStop: the island's ear already shows a Stop, so the card does not repeat it while it acts
+export function forecastH(f: Forecast, earStop = false): number {
+  const foot = f.status === 'acting' && earStop ? 8 : FOOT;
   if (f.ask) return HEAD + 10 + asked(f).reduce((h, s, _i, all) => h + textH(s.text) + (all.length > 1 ? 22 : 0), 0) + (f.note ? 26 : 0) + FOOT;
-  if (f.preview) return HEAD + 14 + textH(f.preview.text) + FOOT;
-  return HEAD + (f.status === 'ready' && ready(f).length > 46 ? LINE : 0) + (f.checks?.length ? f.checks.length * CHECK + 18 : 0) + f.steps.reduce((h, s) => h + ROW + (sendOf(f, s.action) ? textH(sendOf(f, s.action)!.text) : 0), 0) + (f.more ? 26 : 0) + (f.note ? 26 : 0) + (f.status === 'finished' ? 8 : FOOT);
+  if (f.preview) return HEAD + 14 + textH(f.preview.text) + foot;
+  return HEAD + (f.status === 'ready' && ready(f).length > 46 ? LINE : 0) + (f.checks?.length ? f.checks.length * CHECK + 18 : 0) + f.steps.reduce((h, s) => h + ROW + (sendOf(f, s.action) ? textH(sendOf(f, s.action)!.text) : 0), 0) + (f.more ? 26 : 0) + (f.note ? 26 : 0) + (f.status === 'finished' ? 8 : foot);
 }
 
-export function ForecastCard({ f, pet, top, send, onHide }: { f: Forecast; pet: PetKind; top: number; send: (m: PetMsg) => void; onHide: () => void }) {
+export function ForecastCard({ f, pet, top, send, onHide, earStop = false }: { f: Forecast; pet: PetKind; top: number; send: (m: PetMsg) => void; onHide: () => void; earStop?: boolean }) {
   const title = f.batch ? f.opening : f.status === 'thinking' ? `Reading up on ${first(f.name)}…`
-    : f.status === 'finished' ? f.note ? `${first(f.name)}: over to you` : `That’s all for ${first(f.name)} for now`
+    : f.status === 'finished' ? f.note ? `Over to you for ${first(f.name)}` : `That’s all for ${first(f.name)} for now`
     : f.ask ? asked(f).length > 1 ? `Here’s what I’d send for ${first(f.name)}. OK?` : asking(f)
     : f.status === 'acting' ? doing(f)
     : ready(f);
@@ -87,7 +89,7 @@ export function ForecastCard({ f, pet, top, send, onHide }: { f: Forecast; pet: 
       )}
       {!f.ask && !f.preview && f.more && <div className="fc-more">… {f.more}</div>}
       {!f.preview && f.note && <div className="fc-more"><span className="warn">!</span> {f.note}</div>}
-      {f.status !== 'finished' && (
+      {f.status !== 'finished' && !(f.status === 'acting' && earStop) && (
         <div className="actions fc-foot">
           {f.ask ? (
             <>

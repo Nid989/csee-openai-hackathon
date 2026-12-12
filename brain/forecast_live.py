@@ -939,7 +939,7 @@ class LiveForecast:
         self.steps = list(found.steps) if found else []
         self.note = "" if found else "No forecast right now"
         if found and not found.steps and (found.cut or not did):  # unknown is not "finished"
-            self.note = "New to me. Show me once and I'll remember."
+            self.note = "I haven't seen a case like this yet. Do it once yourself and I'll learn the steps."
         await self.push()
 
     # ---- wire ----
