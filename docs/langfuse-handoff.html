@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pet × Langfuse × Marble Cognition</title>
-<meta name="claude:search" content="Team page with Langfuse and Marble logos. A Langfuse observability and evals challenge entry for a desktop agent, in cobalt blue and orange with glossy marbles. The start view shows four marbles, one per story; each opens its own sub-page that explains the story in three steps with bars and trace links: a claimed agent that was a script, invoice fraud by prompt injection, privacy scores on every prompt, and what the traffic says about cost. A fifth view lists what was built on Langfuse.">
+<meta name="claude:search" content="Team page with Langfuse and Marble logos and raw trace excerpts. A Langfuse observability and evals challenge entry for a desktop agent, in cobalt blue and orange with glossy marbles. The start view shows four marbles, one per story; each opens its own sub-page that explains the story in three steps with bars and trace links: a claimed agent that was a script, invoice fraud by prompt injection, privacy scores on every prompt, and what the traffic says about cost. A fifth view lists what was built on Langfuse.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet">
 <style>
@@ -114,6 +114,11 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
 .mcog p{margin:0;max-width:60ch;font-size:17px}
 .lfhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:6px}
 footer .lg{margin-right:10px}
+pre{background:#0e1a33;color:#e9eefb;border-radius:14px;padding:14px 16px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;margin:8px 0 16px}
+pre .c{color:#a8b4d0}pre .m{color:#ff9a76;font-weight:700}
+.said{border-left:4px solid var(--or);background:var(--card);border-radius:0 14px 14px 0;padding:14px 18px;margin:0 0 20px;max-width:none}
+.said b{display:block;font-size:13px;color:var(--soft)}
+.said q{font-size:clamp(20px,2.4vw,26px);font-weight:600}
 [data-view]{display:none}[data-view].on{display:block}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:700}.stack td:empty{display:none}.bar{grid-template-columns:6.6em minmax(0,1fr) 3.9em;font-size:14px}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -213,6 +218,57 @@ footer .lg{margin-right:10px}
     <tr><td>Every human answer started a new trace</td><td>One parent span per run, a span per wait</td></tr>
     <tr><td>The model rewrote the learned routine, code kept only its name</td><td>The routine text is now the agent's instruction</td></tr>
    </tbody></table></div>
+  </div>
+ </div></section>
+
+ <section class="band"><div class="w">
+  <p class="lab">Straight from the traces</p>
+  <h2>The claim, then the trace</h2>
+  <p class="said"><b>Our coding agent, Saturday morning, asked how the workflow runs</b><q>heavily agentic</q>: the model adapts to each lead, it said.</p>
+  <p class="cap" style="margin-bottom:16px">Copied from Langfuse with the Langfuse MCP, 2026-12-12 22:30. "…" marks what we cut. Times local (UTC+1).</p>
+  <div class="two">
+   <div>
+    <h3>Before: <a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/7ed7e81c9919b58849592056dbaf2fb0">classic run, Sat 12:20</a></h3>
+    <p>The routine had learned the click on the demo profile as a constant. For lead L010 it searched the right name, then looked for Jan Weber:</p>
+<pre>run-skill                                       SPAN   79.8 s
+├─ step:Click in Search people                  TOOL
+├─ step:Paste in Search people                  TOOL
+├─ step:Submit Search                           TOOL
+├─ <span class="m">decide   gpt-6-luna  0.81 s  $0.00012</span>       GENERATION
+├─ step:Click JW Jan Weber Head of Partnerships …   TOOL
+└─ question:unexpected_screen                   EVENT  WARNING</pre>
+    <p>The only model call saw the right person, but it could only pick an element for the fixed label:</p>
+<pre><span class="c">// decide: input (cut)</span>
+"Step: Click JW Jan Weber Head of Partnerships Brightwave GmbH Munich. …
+ Answer none if no element fits."
+"elements": [ … {"id": "e6", "role": "link",
+  "name": "NL Noah Lindqvist Platform Lead Polar Cloud Stockholm"} ]
+<span class="c">// decide: output</span>
+<span class="m">{"choice": "none", "confidence": 0.98}</span></pre>
+<pre><span class="c">// run-skill output (cut): which lane did the work?</span>
+"results": [
+  {"record_id": "L005", "node_id": "n1", "ok": true,  "via": "selector"},
+  {"record_id": "L005", "node_id": "n2", "ok": true,  "via": "selector"},
+  {"record_id": "L005", "node_id": "n3", "ok": true,  "via": "selector"},
+  {"record_id": "L005", "node_id": "n4", "ok": false, "via": "executor",
+   "note": "parked: unexpected_screen"},
+  … the same for L006 to L010 … ],
+"summary": <span class="m">"0 of 6 messages verified and marked Sent; 6 handed back to you."</span></pre>
+   </div>
+   <div>
+    <h3>After: <a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/02b3e0484360f8eaf61f0b87c60284fb">CUA run, Sat 14:15</a></h3>
+    <p>Same leads, same brain flow; the model works from screenshots:</p>
+<pre><span class="c">// run-skill output (cut)</span>
+"verified_ids": ["L003", "L004", "L005", "L006",
+                 "L007", "L008", "L009", "L010"],
+"handed_back_ids": [], "questions_asked": 0,
+"results": [
+  {"record_id": "L003", "ok": true, <span class="m">"via": "cua"</span>, "note": "Jan Weber"},
+  {"record_id": "L005", "ok": true, <span class="m">"via": "cua"</span>, "note": "Tom Becker"},
+  … ],
+"seconds_saved_estimate": 1320</pre>
+    <p>11 min, 118 model calls, $5.22: 8 of 8 sent, 0 questions, about $0.65 per lead. Before: 30 scripted tool steps, 6 small model calls, under $0.001, and 0 of 6 sent.</p>
+   </div>
   </div>
  </div></section>
  <section class="band"><div class="w pager"><a href="#">← All stories</a><a href="#fraud"><i class="mb m-bl"></i>Next: invoice fraud →</a></div></section>
@@ -346,6 +402,21 @@ footer .lg{margin-right:10px}
    </div>
    <div class="how" style="margin-top:20px"><span class="lg lg-lfm" role="img" aria-label="Langfuse"></span><p><b>How Langfuse showed it:</b> metrics grouped by model, observation type and name. The miner shows its work too: 140 passes, 1 routine kept, and each rejected pattern says why.</p></div>
   </div>
+ </div></section>
+
+ <section class="band"><div class="w two">
+  <div>
+   <p class="lab">Straight from the traces</p>
+   <h2>One agent turn: a screenshot in, one click out</h2>
+   <p>Almost all tokens are input, which is where the cost goes. From the <a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/02b3e0484360f8eaf61f0b87c60284fb">CUA run, Sat 14:15</a>:</p>
+  </div>
+<pre><span class="c">// cua-step-110   gpt-6.2-sol   4.3 s   $0.064</span>
+"usageDetails": {"input": 1282,
+  "input_cache_write_30m_tokens": 24424,
+  "output": 34, "total": 25740}
+"output": {"type": "function_call", <span class="m">"name": "click"</span>,
+  "arguments": {"app": "sheet", "x": 850, "y": 462,
+                "row": "L010", "step": "mark"}}</pre>
  </div></section>
  <section class="band"><div class="w pager"><a href="#privacy"><i class="mb m-wh"></i>← Privacy</a><a href="#built"><i class="mb m-gl"></i>Next: what we built →</a></div></section>
 </div>
