@@ -1,6 +1,8 @@
 # Demo video storyline
 
-> Owner: T0017 (@Duysburg). The video follows this file. The live stage script stays in `DEMO.md` (T0005).
+> Owner: T0017 (@Duysburg).
+> **This file is the main storyline for the demo video we must make.** It has the latest updates (decided 2026-12-12 12:00, @Duysburg).
+> `DEMO.md` (T0005) overlaps with it and is older. Where they differ, this file wins. Revise the video story here, together with @Duysburg; `DEMO.md` follows it.
 > Length target: **2:30** (main video). The 1-minute Langfuse video is T0011 and reuses scene 2b.
 
 ## The story in one line
@@ -21,6 +23,10 @@ Marble watches your work in allowlisted apps, notices a routine, asks before it 
 - **App in the video:** our LinkedIn mock (`demo/mock-linkedin`, :8790) + Excel (`demo/leads.xlsx`).
 - **Flow A, outreach (main):** send messages to leads from the Excel sheet. Exists end to end (`DEMO.md` live script).
 - **Flow B, post content (second test case, T0018):** post ideas from **Apple Notes** (folder "Post ideas", data ingestion beyond spreadsheets) → feed → "Start a post" → paste → "Post" → "Posted". Decided 2026-12-12 09:20 (@Duysburg), replaces the teaser. Built: mock feed, Notes source, tagging, executor; full live run still to rehearse.
+
+## Voice and tone (intro and voice-over)
+- **Say "sweet" often.** It is our word: "Sweet, it noticed." "Sweet, 8 drafts." Use it at the moments the product does something for you, not in every line.
+- **Introduction line about Langfuse:** "Langfuse was for us SO DOPE!" Say it in the intro (scene 0 or the start of scene 2b), with real energy, then show the trace.
 
 ## Scenes
 Status: ✅ exists · 🟡 planned in a task · ❌ gap
@@ -75,4 +81,5 @@ sensor events ──► local store (events.jsonl / SQLite) = source of truth
 ## Open decisions (team, before recording)
 - [x] Flow B (post content): build it as the second test case (2026-12-12 09:20, T0018; replaces the 09:10 teaser decision).
 - [ ] Window job: build it (new task), or show today's per-session mining and the diagram only?
+- [x] Main storyline: this file, not `DEMO.md` (2026-12-12 12:00, @Duysburg). Revise it here.
 - [ ] Who records and edits, and when (after feature freeze, deadline − 4 h).

@@ -24,7 +24,7 @@ Done when: the team agreed on `docs/demo-video-storyline.md`, the open decisions
 - Live stage script stays `DEMO.md` (T0005). Learning Mode UI: T0016. Langfuse 1-minute video: T0011.
 
 ## Needs from others
-- [ ] T0005 @NoFunCode: align `DEMO.md` live script with the five steps (scene order in the storyline).
+- [ ] T0005 @NoFunCode: align `DEMO.md` live script with the five steps (scene order in the storyline). The storyline file is the main script for the video and wins where the two differ.
 - [ ] @team: decide the window job (build as a new task, or diagram only) and who records/edits the video.
 
 ## For others
@@ -35,3 +35,4 @@ Done when: the team agreed on `docs/demo-video-storyline.md`, the open decisions
 - 09:00 created by @Duysburg's agent from the team storyline; scenes, gaps and the window-job design note in `docs/demo-video-storyline.md`
 - 09:10 Flow B cut to a teaser (decision @Duysburg); need to T0010 removed
 - 09:40 Flow B back in: built as the second test case in T0018; scene 5 shows it as the second routine
+- 12:00 storyline file declared the main script for the video (wins over `DEMO.md`, decision @Duysburg); voice notes added: say "sweet" often, intro line "Langfuse was for us SO DOPE!"
