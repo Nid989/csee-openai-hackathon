@@ -15,10 +15,12 @@ Marble watches your work in allowlisted apps, notices a routine, asks before it 
 ```
 
 ## Use case and setup
+- **Many data points.** Marble ingests Excel cells (Flow A), notes (Flow B), browser DOM, clicks and typed values. The video shows at least two sources.
+- **Irreversible actions are tagged.** Sending a message and publishing a post are tagged `irreversible` and run only after approval.
 - **Allowlist first.** Marble only sees and automates apps on the allowlist (`Scope.origins` + allowlisted apps in `sensor/observer.py`). Everything else: grey dot "Paused", nothing recorded.
 - **App in the video:** our LinkedIn mock (`demo/mock-linkedin`, :8790) + Excel (`demo/leads.xlsx`).
 - **Flow A, outreach (main):** send messages to leads from the Excel sheet. Exists end to end (`DEMO.md` live script).
-- **Flow B, post content (second test case, T0018):** post ideas from a list (`demo/posts.xlsx`, sheet "Ideas"; a notes app is the wish, see T0018) → feed → "Start a post" → paste → "Post" → "Posted". Decided 2026-12-12 09:20 (@Duysburg), replaces the teaser. Mock feed and offline test exist; the live run needs T0008/T0010 (see T0018).
+- **Flow B, post content (second test case, T0018):** post ideas from a **notes app** in the background (data ingestion beyond spreadsheets; fallback until the adapter exists: `demo/posts.xlsx`) → feed → "Start a post" → paste → "Post" → "Posted". Decided 2026-12-12 09:20 (@Duysburg), replaces the teaser. Mock feed and offline test exist; the live run needs T0008/T0010 (see T0018).
 
 ## Scenes
 Status: ✅ exists · 🟡 planned in a task · ❌ gap
@@ -27,7 +29,7 @@ Status: ✅ exists · 🟡 planned in a task · ❌ gap
 |---|---|---|---|---|---|
 | 0 | 0:00–0:15 | Hook | Split screen Excel / LinkedIn mock. A person copies a name, searches, messages, writes "Sent". Clock fast-forwards. | "10 leads a day. Copy, search, open, message, mark as sent. Every day. Nobody writes this routine down." | ✅ |
 | 1 | 0:15–0:30 | Allowlist | Tray menu or settings: "Enabled apps: Excel, LinkedIn". Switch to Mail → notch shows grey "Paused". | "Marble only works in the apps you allow. Everything else stays private." | ✅ scope in code / ❌ allowlist view (none in tray yet; fallback: show the scope in the config) / 🟡 Paused UI (T0016 WP-3) |
-| 2a | 0:30–0:50 | **Notice** | Toggle "Start learning". Notch: red dot "Learning", `00:42 · 12 steps`. I do lead 1 and 2 by hand. Small overlay labels each trigger as it fires: `click`, `DOM change`, `text commit`. | "Learning mode on. Marble does not record video. It listens to triggers: clicks, DOM changes, values you type." | ✅ triggers / 🟡 toggle + counter (T0016 WP-3) / ❌ trigger overlay (optional, editing only) |
+| 2a | 0:30–0:50 | **Notice** | Toggle "Start learning". Notch: red dot "Learning", `00:42 · 12 steps`. I do lead 1 and 2 by hand, then post 2 ideas from the notes app. Small overlay labels each trigger as it fires: `click`, `DOM change`, `text commit`. | "Learning mode on. Marble does not record video. It listens to triggers: clicks, DOM changes, values you type, in Excel, in your notes, in the browser." | ✅ triggers / ❌ notes source (T0018) / 🟡 toggle + counter (T0016 WP-3) / ❌ trigger overlay (optional, editing only) |
 | 2b | 0:50–1:05 | **Recall** | Cut to Langfuse: session with `pet-suggestion` → `detect-pattern` → `gate`. Then a simple diagram: events → windows → PrefixSpan → candidate → LLM names it. | "Detection is plain code over fixed windows of events. Only a found candidate goes to the model, once. Every step is a trace in Langfuse." | ✅ traces / 🟡 window runner (see design below) |
 | 3 | 1:05–1:35 | **Ask** | The cat in the notch, speech bubble: *"You did this for 2. Do the other 8?"* The nudge card lists the proposed actions (8 drafts, 1 flagged). Approve. The **marble cursor** (highlighted) moves fast through LinkedIn and Excel. | "The pet asks first. The nudge shows exactly what it will do. When it runs, the marble cursor shows where it acts." | ✅ (T0009, T0010) |
 | 4 | 1:35–1:55 | **Finish** | Summary card: "7 sent, 1 skipped (no company). Jan: your pick. Lena: your rule. Sofia: via vision." Time saved. | "When it is done, it tells you what it did, and what it did not do, and why." | ✅ `explain-run` + detailed cards |
