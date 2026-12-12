@@ -56,6 +56,7 @@ export interface Forecast {
   /** One question for everything left to send. */ ask: { id: string; text: string; items?: Send[]; /** button labels, if not about sending */ yes?: string; no?: string } | null;
   /** What the steps would send, word for word; `forecast:finish` with this planId approves exactly these. */ sends?: Send[]; planId?: string;
   /** The text that goes out now. */ preview?: Send | null; scope?: 'conversation' | ''; target: Target | null; checks?: CvCheck[];
+  /** A screenshot (data URL, '' = none) per step, same index as `steps`: how it looked when the recruiter last did that step. */ frames?: string[];
 }
 
 export type BrainMsg =

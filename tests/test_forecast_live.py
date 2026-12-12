@@ -104,6 +104,20 @@ def test_the_forecast_moves_on_without_asking_the_model_again():
     asyncio.run(go())
 
 
+def test_a_step_card_shows_how_the_recruiter_last_did_that_step():
+    async def go():
+        w = World()
+        w.live.shoot = lambda bundle: f"shot of {bundle}"
+        await w.human(obs("/messages/A01"))
+        assert "frames" not in w.last  # nothing seen yet: the pet draws a stand-in
+        await w.human(obs("/calendar"))  # by hand: this is how that step looks
+        assert w.live.shots == {"check_calendar": "shot of com.google.Chrome"}
+        await w.human(obs("/messages/A02"))
+        assert w.steps()[0] == "check_calendar" and len(w.steps()) > 1
+        assert w.last["frames"] == ["shot of com.google.Chrome", *[""] * (len(w.steps()) - 1)]
+    asyncio.run(go())
+
+
 def test_the_cv_changes_the_forecast():
     async def go():
         w = World()

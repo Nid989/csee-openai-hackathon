@@ -103,10 +103,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : null;
   // Done reports the steps the offer promised (same names), or the actions seen when there was no offer.
   const doneSteps = suggestion?.steps?.length ? suggestion.steps.map((c) => c.label) : view.did ?? [];
-  const earStop = phase === 'watching' || phase === 'muted'; // the ear's Stop (watchEars below) is on while a forecast card shows
+  const earStop = phase === 'watching' || phase === 'muted'; // the ear's Stop (watchEars below) is on while a forecast acts
   // T0030: an HR routine we can repeat is offered like the ERP workflow (OfferCard)
   const patternOffer = card === 'quiet' && !!view.pattern?.action;
-  const cardH = card === 'forecast' ? forecastH(view.forecast!, earStop) : patternOffer ? offerH(menuBar, true) : card === 'quiet' ? quietH(view.due!, view.pattern) : card === 'question' ? 44 + (question!.options.length + 2) * 40
+  const cardH = card === 'forecast' ? forecastH(view.forecast!, menuBar, earStop) : patternOffer ? offerH(menuBar, true) : card === 'quiet' ? quietH(view.due!, menuBar, view.pattern) : card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60
     : card === 'preflight' ? (preflight!.flagged.length ? 76 : 60) + (fillDraft ? 22 + Object.keys(fillDraft.fields!).length * 28 : 0) // T0027: field table
     : card === 'offer' ? offerH(menuBar, !!suggestion!.steps?.length) // T0031
@@ -176,7 +176,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // Learning Mode (T0016): red dot + time + steps beside the notch while it watches.
   const learning = phase === 'watching' && !card ? view.learning : undefined;
   // T0031: watching = a stop button in the island's right ear; the pet has popped out and sits beside the notch.
-  const watchEars = (phase === 'watching' || phase === 'muted') && card !== 'offer' && !patternOffer;
+  // T0030: the HR cards wear the offer's shell and close with their X; only a forecast that acts keeps the Stop (it is the one Stop then).
+  const watchEars = (phase === 'watching' || phase === 'muted') && card !== 'offer' && card !== 'quiet' && (card !== 'forecast' || view.forecast?.status === 'acting');
   // T0036: off, the pet sleeps grey and small in the island's left ear (hovering wakes it; now and then it
   // wakes by itself and points at the notch). Assist me on, it is the full-size pet (draggable): over the
   // island's left ear, on the black, while the island is shut; beside the island's edge as soon as the island
@@ -187,7 +188,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // watchEars: the island must reach past the hardware notch, or the Stop button sits behind it, unseen.
   const ears = acting || phase === 'done' || !!learning || earPet || watchEars;
   const expandedW = Math.max(PANEL, NOTCH + EAR_OPEN * 2);
-  const islandW = card === 'offer' || patternOffer ? OFFER_W : card === 'maybe' ? MAYBE_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  const islandW = card === 'offer' || card === 'forecast' || card === 'quiet' ? OFFER_W : card === 'maybe' ? MAYBE_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = head + panelH;
   // T0020: the island grows with a bounce but shrinks without one: a spring that overshoots while
   // shrinking makes it briefly narrower than its end size, and the cat hiding behind it shows.
@@ -495,7 +496,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
 
           {card === 'forecast' && view.forecast && (
-            <ForecastCard f={view.forecast} pet={pet} top={menuBar} send={send} earStop={earStop} onHide={() => setFcHidden(view.forecast!.caseId)} />
+            <ForecastCard f={view.forecast} pet={pet} menuBar={menuBar} send={send} earStop={earStop} onHide={() => setFcHidden(view.forecast!.caseId)} />
           )}
 
           {patternOffer && view.due && (
@@ -504,7 +505,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
 
           {card === 'quiet' && !patternOffer && view.due && (
-            <QuietCard people={view.due} pattern={view.pattern} top={menuBar} send={send} onHide={() => { setFcHidden(quietKey(view.due!)); if (view.pattern) send({ type: 'forecast:dismiss' }); }} />
+            <QuietCard people={view.due} pattern={view.pattern} pet={pet} menuBar={menuBar} send={send} onHide={() => { setFcHidden(quietKey(view.due!)); if (view.pattern) send({ type: 'forecast:dismiss' }); }} />
           )}
 
           {card === 'save' && result && (() => {

@@ -201,8 +201,9 @@ class LiveForecast:
         shoot: Callable[[str], str | None] | None = None,
     ) -> None:
         # shoot(bundle id) -> a small screenshot of that app's window (data URL); live only.
-        # The offer shows one per step, as the recruiter last did it by hand.
+        # The offer and the forecast show one per step, as the recruiter last did it by hand.
         self.shoot, self.shots = shoot, {}
+        self.snapping: dict[str, list[str]] = {}  # bundle id -> the steps its next shot is for
         # PET_CONNECT_LANE=cua: ConnectRun (executor/cua_connect.py), else None = the fixed way
         self.connect_run, self.screen = connect_run, screen
         self.excel_idle_s, self.active = excel_idle_s, 0.0  # when the recruiter last did something
@@ -289,8 +290,13 @@ class LiveForecast:
             return
         seen = read_step(obs)
         if seen:
-            if seen[0] == "did" and self.trail[-1:] != [seen[1]]:
-                self.trail = [*self.trail, seen[1]][-12:]
+            if seen[0] == "did":
+                if self.trail[-1:] != [seen[1]]:
+                    self.trail = [*self.trail, seen[1]][-12:]
+                # the forecast's step cards: how this step looked when they last did it
+                tracker = seen[1] == "tracker"  # add or update: the same page
+                for action in ("add_to_tracker", "update_tracker") if tracker else (seen[1],):
+                    self.snap(action, obs.app.bundle_id)
             self.spawn(self.handle(*seen))
             if self.poller is None or self.poller.done():
                 self.poller = asyncio.ensure_future(self._poll())
@@ -364,15 +370,22 @@ class LiveForecast:
         if not self.shoot:
             return
         shoot = self.shoot
+        waiting = self.snapping.setdefault(bundle, [])
+        waiting.append(step)
+        if len(waiting) > 1:
+            return  # the shot on its way is for this step too (a routine step and a forecast one)
 
         async def grab() -> None:
-            await asyncio.sleep(0.6)  # the page has drawn
+            try:
+                await asyncio.sleep(0.6)  # the page has drawn
+            finally:
+                steps = self.snapping.pop(bundle)  # also when cancelled: the next step shoots again
             try:
                 url = await asyncio.to_thread(shoot, bundle)
             except Exception as err:
                 return self.log(f"step shot: {err!r}")
             if url:
-                self.shots[step] = url
+                self.shots.update(dict.fromkeys(steps, url))
 
         self.spawn(grab())
 
@@ -991,6 +1004,7 @@ class LiveForecast:
             offer = f"{offer.rstrip('?')}, like you did for {f.like.split()[0]}?"
         status = ("ask" if self.ask else "acting" if self.running else
                   "thinking" if self.thinking else "ready" if self.steps else "finished")
+        frames = [self.shots.get(s.action, "") for s in self.steps]
         return {
             "type": "forecast:state", "caseId": case.id, "name": case.applicant, "status": status,
             "situation": f.situation if f else "",
@@ -1006,6 +1020,7 @@ class LiveForecast:
             "checks": self.shown_checks(),
             "ask": self.ask,
             "target": self.point and {"fx": self.point[0], "fy": self.point[1]},
+            **({"frames": frames} if any(frames) else {}),  # a shot per step, "" = none
         }
 
     async def push(self) -> None:

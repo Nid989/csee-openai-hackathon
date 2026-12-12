@@ -17,10 +17,15 @@ const HERO_H = 116;   // mascot + app orbit, from the top edge
 const CARD_H = 122;   // screenshot 88 + label
 const FOOT_H = 40;
 
+// T0030: the HR cards (ForecastCard.tsx) wear the same shell, so its measures and pieces are exported
+export const STRIP_H = CARD_H + 22; // + scrollbar and gap
+export const FOOT = FOOT_H + 16;
+/** Where the strip starts, from the top edge: under the hero and the head. */
+export const stripTop = (menuBar: number) => Math.max(HERO_H + 8, menuBar + 80);
+
 /** Island height below the menu bar for the offer. */
 export function offerH(menuBar: number, hasSteps: boolean): number {
-  const strip = hasSteps ? CARD_H + 22 : 0; // + scrollbar and gap
-  return Math.max(HERO_H + 8, menuBar + 80) + strip + FOOT_H + 16 - menuBar;
+  return stripTop(menuBar) + (hasSteps ? STRIP_H : 0) + FOOT - menuBar;
 }
 
 type Suggestion = NonNullable<View['suggestion']>;
@@ -41,29 +46,14 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
   useEffect(() => () => host.setFocus(false), []);
   const sendSteer = () => { const t = text.trim(); if (!t || !onSteer) return; setSteering(true); host.setFocus(false); onSteer(t); };
   const steps = s.steps ?? [];
-  const apps = appsOf(steps, s.workflowName);
   // T0034: the steps say where the work starts and ends (sheet, PDF or website); the name is only the fallback
   const ends = steps.length ? { from: steps[0].app, to: steps[steps.length - 1].app } : workflowEnds(s.workflowName ?? '');
-  const strip = useRef<HTMLDivElement>(null);
-  const [petRef, boop] = useBoop();
-  // A mouse wheel scrolls the strip sideways too (trackpads already do).
-  const onWheel = (e: WheelEvent) => {
-    if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current.scrollLeft += e.deltaY;
-  };
   const headTop = menuBar + 4;
-  const stripTop = Math.max(HERO_H + 8, menuBar + 80);
   const fills = /crm|erp|form/i.test(s.workflowName ?? ''); // fills records rather than sending messages
 
   return (
     <div className="offer" style={{ animationDelay: '0.05s' }}>
-      <div className="offer-hero" style={{ height: HERO_H }} aria-hidden="true">
-        <svg className="offer-orbit" width="120" height="104" viewBox="0 0 120 104"><ellipse cx="60" cy="54" rx="50" ry="40" /></svg>
-        {/* T0036: the pet itself waits outside the card; its marble sits in the middle of the apps */}
-        <div className="offer-pet" onClick={boop}><span className="offer-pet-in"><span className="boop" ref={petRef}><Marble size={30} theme={pet} spinning={!!preparing} /></span></span></div>
-        {apps.map((a, i) => (
-          <span key={a} className={`app-tile app-${a}`} style={{ ...ORBIT[i % ORBIT.length], animationDelay: `${i * 0.35}s` }}><AppGlyph app={a} /></span>
-        ))}
-      </div>
+      <OfferHero apps={appsOf(steps, s.workflowName)} pet={pet} spinning={preparing} />
 
       <div className="offer-head" style={{ top: headTop }}>
         {s.workflowName && (
@@ -79,23 +69,8 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
       </div>
 
       {steps.length > 0 && (
-        <div className="offer-strip" style={{ top: stripTop }}>
-          <div className="offer-strip-head">
-            <span>{s.learnOnly ? 'The steps, as stored' : 'Steps I’ll take'}</span>
-            <span className="count">{steps.length} steps{s.learnOnly ? '' : ' · from your recording'}</span>
-          </div>
-          <div className="offer-cards" ref={strip} onWheel={onWheel} role="list">
-            {steps.map((c, i) => (
-              <div key={`${i}-${c.label}`} className="offer-step" role="listitem">
-                <div className="offer-shot">
-                  <Shot src={s.frames?.[i]} app={c.app} i={i} />
-                  <span className="offer-n">{i + 1}</span>
-                </div>
-                <span className="offer-step-label"><AppGlyph app={c.app} />{c.label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <OfferStrip steps={steps} frames={s.frames} top={stripTop(menuBar)} title={s.learnOnly ? 'The steps, as stored' : 'Steps I’ll take'}
+          note={`${steps.length} steps${s.learnOnly ? '' : ' · from your recording'}`} />
       )}
 
       <div className="offer-foot">
@@ -118,6 +93,56 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
               : <TextButton primary label={text.trim() ? 'Adjust' : 'Do for me'} onClick={text.trim() ? sendSteer : onAccept} />}
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The marble with the apps the work touches around it, top left of the island. */
+export function OfferHero({ apps, pet, spinning }: { apps: End[]; pet: PetKind; spinning?: boolean }) {
+  const [petRef, boop] = useBoop();
+  return (
+    <div className="offer-hero" style={{ height: HERO_H }} aria-hidden="true">
+      <svg className="offer-orbit" width="120" height="104" viewBox="0 0 120 104"><ellipse cx="60" cy="54" rx="50" ry="40" /></svg>
+      {/* T0036: the pet itself waits outside the card; its marble sits in the middle of the apps */}
+      <div className="offer-pet" onClick={boop}><span className="offer-pet-in"><span className="boop" ref={petRef}><Marble size={30} theme={pet} spinning={!!spinning} /></span></span></div>
+      {apps.map((a, i) => (
+        <span key={a} className={`app-tile app-${a}`} style={{ ...ORBIT[i % ORBIT.length], animationDelay: `${i * 0.35}s` }}><AppGlyph app={a} /></span>
+      ))}
+    </div>
+  );
+}
+
+/** T0030: a forecast step also says what it is waiting for (`badge`, on the screenshot) and what exactly it does (`hint`). */
+export type StepCard = { label: string; app: End; badge?: ReactNode; hint?: string };
+
+/** The steps as numbered cards with a screenshot each, scrollable sideways. */
+export function OfferStrip({ steps, frames, top, title, note, from = 0, now }: {
+  steps: StepCard[]; frames?: string[]; top?: number; title: string; note?: string;
+  /** T0030: the forecast counts on after the steps already done, and marks the one being done */ from?: number; now?: number;
+}) {
+  const strip = useRef<HTMLDivElement>(null);
+  // A mouse wheel scrolls the strip sideways too (trackpads already do).
+  const onWheel = (e: WheelEvent) => {
+    if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current.scrollLeft += e.deltaY;
+  };
+  return (
+    <div className="offer-strip" style={{ top }}>
+      <div className="offer-strip-head">
+        <span>{title}</span>
+        <span className="count">{note}</span>
+      </div>
+      <div className="offer-cards" ref={strip} onWheel={onWheel} role="list">
+        {steps.map((c, i) => (
+          <div key={`${from + i}-${c.label}`} className={`offer-step ${i === now ? 'is-now' : ''}`} role="listitem" title={c.hint}>
+            <div className="offer-shot">
+              <Shot src={frames?.[i]} app={c.app} i={from + i} />
+              <span className="offer-n">{from + i + 1}</span>
+              {c.badge}
+            </div>
+            <span className="offer-step-label"><AppGlyph app={c.app} />{c.label}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

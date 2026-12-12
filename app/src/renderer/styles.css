@@ -208,30 +208,21 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .ask-reply input { flex: 1; min-width: 0; height: 32px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: #fff; padding: 0 10px; font-size: 13px; outline: none; }
 .ask-reply input:focus { border-color: rgba(48, 209, 88, 0.8); }
 
-/* T0030: the forecast card */
-.fc { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 12px 18px; }
-.fc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; }
-.fc-head .line { min-width: 0; flex: 1; }
+/* T0030: the HR cards (ForecastCard.tsx) in the offer's shell (.offer*, below). Under the head: the steps as the
+   offer's strip, then what the CV shows and every text that would go out, word for word. */
+.fc-shell .offer-sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fc-shell .offer-flow ~ .offer-sub { -webkit-line-clamp: 1; } /* a name above the title: the head has room for one line */
+.fc-body { position: absolute; left: 0; right: 0; }
+.fc-body.is-text { padding-top: 6px; }
+.fc-body .offer-strip { position: static; height: 144px; transition: opacity .2s; }
+.fc-body.is-old .offer-strip { opacity: .45; }
+.fc-body > :not(.offer-strip, .offer-strip-head) { margin-left: 20px; margin-right: 20px; }
 .fc-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-.fc-steps { list-style: none; margin: 6px 0 0; padding: 0; transition: opacity .2s; }
-.fc-steps.is-old { opacity: .45; }
-.fc-steps li { color: rgba(255, 255, 255, .66); }
-.fc-row { display: flex; align-items: center; gap: 11px; height: 40px; }
-.fc-steps .fc-ask { margin: 0 0 8px 31px; }
-.fc-what { display: block; height: 22px; line-height: 26px; font-size: 12px; color: rgba(255, 255, 255, .7); }
-.fc-what + .fc-ask { margin-top: 0; margin-bottom: 8px; }
+.fc-what { display: block; height: 22px; line-height: 26px; font-size: 12px; color: rgba(255, 255, 255, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-ask { margin: 0 0 8px; padding: 10px 13px; border-radius: 12px; background: rgba(255, 255, 255, .09); color: #fff; font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow: auto; user-select: text; }
 .fc-ask.is-going { box-shadow: inset 0 0 0 1px rgba(127, 224, 163, .55); }
-.fc-steps li.is-next { color: #fff; }
-.fc-n { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: rgba(255, 255, 255, .12); }
-.is-next .fc-n { background: #fff; color: #111; }
-.fc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; font-size: 13px; }
-.fc-text span { font-size: 11.5px; opacity: .72; }
-.fc-seen { flex: none; font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; }
-.fc-ok { flex: none; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 99px; color: #ffd479; background: rgba(255, 212, 121, .15); }
-.fc-more { height: 26px; line-height: 26px; padding-left: 31px; font-size: 12px; color: rgba(255, 255, 255, .7); }
-.fc-ask { margin: 10px 0 0; padding: 10px 13px; border-radius: 12px; background: rgba(255, 255, 255, .09); color: #fff; font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow: auto; max-height: 166px; user-select: text; }
-.fc-checks, .fc-quiet { list-style: none; margin: 8px 0 0; padding: 0 0 9px; }
-.fc-checks { border-bottom: 1px solid rgba(255, 255, 255, .12); }
+.fc-more { height: 26px; line-height: 26px; font-size: 12px; color: rgba(255, 255, 255, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-checks { list-style: none; margin: 0; padding: 0 0 6px; }
 .fc-checks li { display: flex; align-items: center; gap: 8px; height: 24px; font-size: 12px; color: #fff; }
 .fc-checks b { flex: none; }
 .fc-checks .fc-cut { min-width: 0; opacity: .7; }
@@ -240,11 +231,12 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .is-met .fc-mark, .is-met .fc-status { color: #7fe0a3; }
 .is-missing .fc-mark, .is-missing .fc-status { color: #ff9d93; }
 .is-unclear .fc-mark, .is-unclear .fc-status { color: #ffd479; }
-.fc-quiet li { display: flex; align-items: center; justify-content: space-between; height: 32px; font-size: 13px; color: #fff; }
-.fc-quiet.is-tight li { height: 24px; }
-.fc-way { margin-top: 10px; font-size: 12px; line-height: 16px; max-height: 32px; overflow: hidden; color: #fff; opacity: .72; }
-.fc-quiet span { font-size: 12px; opacity: .72; font-variant-numeric: tabular-nums; }
-.fc-foot { margin-top: auto; justify-content: flex-end; }
+/* who has gone quiet: a row of small cards where the steps would be */
+.fc-people { list-style: none; margin: 0; padding: 0; display: flex; gap: 10px; }
+.fc-people li { flex: 1; min-width: 0; max-width: 200px; height: 52px; padding: 0 12px; border-radius: 10px; background: #1c1c1e; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16); display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.fc-people li.is-next { box-shadow: inset 0 0 0 1.5px var(--live); }
+.fc-people b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-people span { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* T0027: the workflow on the offer card, the field table in the preflight */
 .workflow { display: flex; align-items: center; gap: 8px; height: 22px; min-width: 0; }
@@ -315,6 +307,10 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .offer-n { position: absolute; left: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #000; font-size: 11px; font-weight: 700; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
 .offer-step-label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #e5e5ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .offer-step-label svg { flex: none; color: var(--muted); }
+/* T0030: a forecast step: what it waits for, top right on the screenshot; the step being done has a ring */
+.offer-badge { position: absolute; right: 6px; top: 6px; height: 18px; padding: 0 7px; border-radius: 9px; display: grid; place-items: center; background: rgba(0, 0, 0, 0.66); color: #e5e5ea; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.offer-badge.is-ok { color: #ffd479; }
+.offer-step.is-now .offer-shot { outline: 2px solid var(--live); outline-offset: -2px; }
 
 .offer-foot { position: absolute; left: 0; right: 0; bottom: 14px; height: 40px; display: flex; align-items: center; justify-content: center; gap: 12px; }
 .offer-foot .text-btn-primary { height: 36px; padding: 0 22px; font-size: 14px; }

@@ -32,6 +32,24 @@ const forecast: Forecast = {
     { action: 'add_to_tracker', label: 'Add to the applicant sheet', detail: 'New, CV shows no production work', app: 'sheet', needsOk: false, seen: 3, of: 3 },
   ],
 };
+// A reply that waits for the one OK: CV checks, a step that sends, the text word for word, screenshots of two steps
+const answer: Forecast = {
+  caseId: 'A07', name: 'Robert Lang', status: 'ready', situation: 'Applies for Data Engineer; the CV fits', opening: 'Robert’s CV lists Airflow, dbt, Python and SQL.', offer: 'Shall I suggest some times?', did: ['Open the CV'], more: 'After that I’m not sure yet', note: '', ask: null, target: null, planId: 'preview',
+  checks: [
+    { need: 'Python', status: 'met', evidence: 'Python (5 years), Airflow, dbt' },
+    { need: 'SQL', status: 'met', evidence: 'SQL, BigQuery, Postgres' },
+    { need: 'pipelines in production', status: 'unclear', evidence: 'Built data pipelines for the reporting team' },
+  ],
+  steps: [
+    { action: 'open_role', label: 'Check the role facts', detail: 'Compare Robert’s CV with the must-haves', app: 'sheet', needsOk: false, seen: 4, of: 5 },
+    { action: 'check_calendar', label: 'Check the calendar', detail: 'Find two free slots next week', app: 'calendar', needsOk: false, seen: 4, of: 5 },
+    { action: 'reply_email', label: 'Reply by email', detail: 'Suggest Tuesday 10:00 or Wednesday 14:00', app: 'mail', needsOk: true, seen: 4, of: 5 },
+    { action: 'update_tracker', label: 'Update the applicant sheet', detail: 'Interview suggested', app: 'sheet', needsOk: false, seen: 5, of: 5 },
+  ],
+  sends: [{ action: 'reply_email', label: 'Reply by email', text: 'Hi Robert,\n\nthank you for your application as Data Engineer. Your work with Airflow and dbt fits what we are looking for. Would Tuesday at 10:00 or Wednesday at 14:00 suit you for a first call of 30 minutes?\n\nBest regards\nLea' }],
+  frames: [frame(2), '', frame(4), ''],
+};
+const applicants = ['Nina Vogel', 'Omar Haddad', 'Ben Krüger', 'Carla Sommer', 'David Petrov', 'Elif Aydin', 'Farid Nasser', 'Greta Lindqvist'].map((name, i) => ({ caseId: `E0${i + 1}`, name, days: 0, role: 'Data Engineer' }));
 
 // T0031: the recorded CRM workflow (use cases/crm/workflow/steps, cut from the cua-driver video), loaded from disk next to dist/
 const recorded = { steps: [{ label: "Copy company name", app: 'browser' as const }, { label: "Copy the city", app: 'browser' as const }, { label: "Copy the industry", app: 'browser' as const }, { label: "Copy the domain", app: 'browser' as const }, { label: "Copy the headcount", app: 'browser' as const }, { label: "Copy the phone", app: 'browser' as const }, { label: "Save the company", app: 'browser' as const }, { label: "Copy contact name", app: 'browser' as const }, { label: "Copy the e-mail", app: 'browser' as const }, { label: "Copy the job title", app: 'browser' as const }, { label: "Save the contacts", app: 'browser' as const }],
@@ -105,7 +123,17 @@ export const PREVIEWS: { label: string; view: View }[] = [
     ask: { id: 'a', text: '', items: [
       { action: 'reply_linkedin', label: 'Nina Vogel · LinkedIn', text: 'Hi Nina, I’m looking for a Data Engineer for our team in Munich, three days remote. Your pipeline work at Kranich caught my eye. Open to a short chat? Lea' },
       { action: 'reply_email', label: 'Omar Haddad · Email', text: 'Hi Omar, we’re hiring an Account Executive in Munich or Berlin. Would you be open to a short chat about it? Lea' }] } } } },
+  // a routine Marble knows but cannot do (no action): the steps and who is left; "for 0 people" must never show
+  { label: 'Pattern-like', view: { phase: 'watching', learning, due: applicants,
+    pattern: { count: 1, again: false, action: '', like: 'Jonas Weber', now: 'Nina Vogel', steps: ['Copy Name from Excel', 'Search on LinkedIn', 'Open the LinkedIn profile', 'Reply on LinkedIn', 'Reply by email'], frames: [frame(1), frame(2), '', frame(4), ''] } } },
+  { label: 'Pattern-count', view: { phase: 'watching', learning, due: applicants.slice(0, 2),
+    pattern: { count: 0, again: false, action: '', steps: ['Search on LinkedIn', 'Open the LinkedIn profile', 'Reply on LinkedIn', 'Reply by email'] } } },
+  { label: 'Forecast-send', view: { phase: 'watching', learning, forecast: answer } },
+  { label: 'Forecast-thinking', view: { phase: 'watching', learning, forecast: { ...answer, status: 'thinking', sends: [] } } },
+  { label: 'Forecast-preview', view: { phase: 'watching', learning, forecast: { ...answer, status: 'acting', did: ['Open the CV', 'Check the role facts', 'Check the calendar'], steps: answer.steps.slice(2), preview: answer.sends![0], target: { fx: 0.6, fy: 0.55 } } } },
+  { label: 'Forecast-done', view: { phase: 'watching', learning, forecast: { ...answer, status: 'finished', did: answer.steps.map((s) => s.label), steps: [], sends: [], more: '' } } },
+  { label: 'Forecast-chat', view: { phase: 'watching', learning, forecast: { ...answer, status: 'finished', scope: 'conversation', did: answer.steps.map((s) => s.label), steps: [], sends: [], more: '', checks: [], note: 'Robert has not picked a time yet.' } } },
   { label: 'Quiet', view: { phase: 'watching', learning, due: [{ caseId: 'A15', name: 'Malik Osei', days: 8 }, { caseId: 'A14', name: 'Hannah Reuter', days: 6 }] } },
   { label: 'Forecast-acting', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'acting', target: { fx: 0.68, fy: 0.6 } } } },
-  { label: 'Forecast-ask', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'ask', steps: [forecast.steps[2]], ask: { id: 'a', text: 'Simon Falk applied for Data Engineer, but his CV shows no production work with Python, SQL or pipelines, only a weekend bootcamp. Should we still invite him?' } } } },
+  { label: 'Forecast-ask', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'ask', steps: [answer.steps[2]], ask: { id: 'a', text: 'Simon Falk applied for Data Engineer, but his CV shows no production work with Python, SQL or pipelines, only a weekend bootcamp. Should we still invite him?' } } } },
 ];
