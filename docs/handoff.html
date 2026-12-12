@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pet: learnings and hypotheses</title>
-<meta name="claude:search" content="A handoff page for hackathon judges about a desktop pet that watches the user's apps (never password managers), recognises known work routines in a short live window and lets a computer-using agent finish them. It shows the fast and slow lane architecture, hypotheses with tests, what is real versus mocked, and how Langfuse traces changed the design. Map-like colours, a lane diagram up top, tables below.">
+<meta name="claude:search" content="A handoff page for hackathon judges about a desktop pet that watches the user's apps (never password managers), recognises known work routines in a short live window and lets a computer-using agent finish them. It shows the flow as two animated GIFs, a diagram of the agent and tool workflow, quoted Langfuse trace excerpts that show how traces changed the design, hypotheses with tests and what is real versus mocked. Map-like colours, a lane diagram up top, tables below.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -24,7 +24,7 @@ h3{font-size:18px;margin:18px 0 6px}
 svg text{font-family:Overpass,sans-serif;fill:var(--ink)}
 nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
 nav .scroll{display:flex;gap:20px;white-space:nowrap;padding:12px 20px;max-width:1240px;margin:0 auto}
-nav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}nav a:hover{color:var(--mag)}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}nav a:hover{color:var(--mag)}
 @media(max-width:900px){nav{position:static}}
 section{padding:40px 0;border-bottom:1px solid var(--line)}
 p,li{max-width:72ch}
@@ -40,6 +40,12 @@ th{font-weight:800}
 .bar{display:grid;grid-template-columns:9em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:15px}
 .bar i{display:block;height:16px;background:var(--line);border-radius:3px}.bar i.m{background:var(--mag)}
 .rule{font-size:20px;font-weight:800;color:var(--mag)}
+figure{margin:18px 0 26px}figure img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
+figcaption{color:var(--soft);font-size:15px;margin-top:8px;max-width:80ch}
+.gifs{display:grid;gap:8px;max-width:960px}
+pre{background:light-dark(#13242e,#07131a);color:#e6efe9;border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.5;margin:10px 0 18px}
+pre .c{color:#a9bcc4}pre .m{color:#ff5fb0;font-weight:700}
+.ex{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:0 28px}
 footer{padding:28px 0;color:var(--soft);font-size:14px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -85,7 +91,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
 </div></header>
 
 <nav><div class="scroll">
- <a href="#arch">Architecture</a><a href="#flow">Workflow</a><a href="#dropped">Dropped: auto-run</a><a href="#hyp">Hypotheses</a><a href="#real">Real vs. mocked</a><a href="#privacy">Privacy</a><a href="#ux">UX</a><a href="#langfuse">Langfuse</a><a href="#next">Next</a>
+ <a href="#demo">Flow</a><a href="#how">Agent and tools</a><a href="#langfuse">Langfuse evidence</a><a href="#arch">Architecture</a><a href="#flow">Workflow decisions</a><a href="#dropped">Dropped: auto-run</a><a href="#hyp">Hypotheses</a><a href="#real">Real vs. mocked</a><a href="#privacy">Privacy</a><a href="#ux">UX</a><a href="#next">Next</a>
 </div></nav>
 
 <section><div class="w">
@@ -95,6 +101,106 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
   <div><b>UX first</b>Users must take part in building the routine data set, and get a suggestion fast, without being interrupted.</div>
   <div><b>1 of 62</b>steps of our first "agent" used a model. Our coding agent had called it heavily agentic; Langfuse showed the truth. Every big change after that came from a trace.</div>
  </div>
+</div></section>
+
+<section id="demo"><div class="w">
+ <h2>The flow: the pet offers, the agent works, or the user shows it once</h2>
+ <div class="gifs">
+  <figure><img src="handoff-assets/flow-offer-to-agent.gif" alt="Animated: the pet watches, says maybe with two workflows and a search, makes one offer at 95 percent with a steer field, shows the entries to review, the agent works, asks about two people with the same name, and reports done." loading="lazy">
+   <figcaption><b>Recognise, offer, hand over.</b> Below 95 % the pet says "maybe": at most 2 workflows plus a search. At 95 % one offer with its steps and a steer field. The agent works in the user's own windows and asks instead of guessing.</figcaption></figure>
+  <figure><img src="handoff-assets/flow-show-me-once.gif" alt="Animated: a search with no match, an offer that says it cannot do this workflow yet, Learning Mode recording, the review with step screenshots, and saving it as a User Routine." loading="lazy">
+   <figcaption><b>No agent or no match yet: Show me once.</b> The pet says so honestly. The user does the task once by hand; the review card turns the recording into a User Routine that can be offered next time.</figcaption></figure>
+ </div>
+ <p style="color:var(--soft);font-size:14px">Frames: the pet's own UI states (preview mode, demo data), not a screen recording of a live run.</p>
+</div></section>
+
+<section id="how"><div class="w">
+ <h2>Model calls sit at the edges. Recognition in the middle is code.</h2>
+ <figure><img src="handoff-assets/agent-workflow.svg" alt="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain computes P(workflow) from the User Routine database in code and calls a model only for free-text search, steering and new screens. The pet shows at most two options or one offer. On Do for me the CUA agent loops: gpt-6.2-sol reads a screenshot and calls a tool, cua-driver acts in the user's windows, questions wait for the end. Show me once adds a User Routine. Every part is traced in Langfuse.">
+  <figcaption>Magenta marks a model call. Everything else is code, so recognition is fast, cheap and testable; the model works where the user's words come in and where the agent's hands act.</figcaption></figure>
+ <ol>
+  <li><b>Sensors</b> turn Chrome DOM events, Excel cells, the clipboard, Apple Accessibility events and one screenshot per key action into events. The deny list drops password managers first.</li>
+  <li><b>The brain</b> updates P(workflow) after every event, from workflows stored as JSON (our stand-in for Marble's User Routine database). A model is called only for a new screen (<code>gpt-6-luna</code>), for a typed search, and for steering an offer in words.</li>
+  <li><b>The pet</b> shows the maybe list or one offer. Do for me starts the agent; Show me once starts Learning Mode.</li>
+  <li><b>The CUA agent</b> is a LangGraph loop: <code>gpt-6.2-sol</code> gets a screenshot and calls one tool (screenshot, click, type_text, press_key, scroll, report_unsure, finish); cua-driver performs it in the background. Questions wait for the end of the run.</li>
+  <li><b>Langfuse</b> traces every part: the sensor stream, each generation, the user's choice on the pet, and each agent turn with its tool spans.</li>
+ </ol>
+</div></section>
+
+<section id="langfuse"><div class="w">
+ <h2>Langfuse was for us SO DOPE: it showed our agent was not an agent</h2>
+ <p>After the night session we asked our coding agent how the workflow runs. Its answer: heavily agentic, the model adapts to each lead. Saturday morning we opened the first fully traced run and asked which lane each step used. The demo ran fine; only the trace showed that it was a well-built script with a model as last-resort fallback.</p>
+ <p class="rule">Don't ask your agent what it built. Read its traces.</p>
+ <p>Run <a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/188eff94a472c834e88f79fb6a513aad"><code>run-d5d3770c</code></a>, Sat 09:40, 62 executed steps, by lane (evidence E1):</p>
+ <div class="bars" id="lanes"></div>
+
+ <h3>Straight from the traces</h3>
+ <p style="color:var(--soft);font-size:15px">Copied from Langfuse with the Langfuse MCP, 2026-12-12 22:30. "…" marks what we cut. Times local (UTC+1).</p>
+ <div class="ex">
+  <div>
+   <p><b>Before</b>, <a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/7ed7e81c9919b58849592056dbaf2fb0">classic run, Sat 12:20</a>. The routine had learned the click on the demo profile as a constant. For lead L010 it searched the right name, then looked for Jan Weber:</p>
+<pre>run-skill                                       SPAN   79.8 s
+├─ step:Click in Search people                  TOOL
+├─ step:Paste in Search people                  TOOL
+├─ step:Submit Search                           TOOL
+├─ <span class="m">decide   gpt-6-luna  0.81 s  $0.00012</span>       GENERATION
+├─ step:Click JW Jan Weber Head of Partnerships …   TOOL
+└─ question:unexpected_screen                   EVENT  WARNING</pre>
+   <p>The only model call saw the right person, but it could only pick an element for the fixed label:</p>
+<pre><span class="c">// decide: input (cut)</span>
+"Step: Click JW Jan Weber Head of Partnerships Brightwave GmbH Munich. …
+ Answer none if no element fits."
+"elements": [ … {"id": "e6", "role": "link",
+  "name": "NL Noah Lindqvist Platform Lead Polar Cloud Stockholm"} ]
+<span class="c">// decide: output</span>
+<span class="m">{"choice": "none", "confidence": 0.98}</span></pre>
+<pre><span class="c">// run-skill output (cut): which lane did the work?</span>
+"results": [
+  {"record_id": "L005", "node_id": "n1", "ok": true,  "via": "selector"},
+  {"record_id": "L005", "node_id": "n2", "ok": true,  "via": "selector"},
+  {"record_id": "L005", "node_id": "n3", "ok": true,  "via": "selector"},
+  {"record_id": "L005", "node_id": "n4", "ok": false, "via": "executor",
+   "note": "parked: unexpected_screen"},
+  … the same for L006 to L010 … ],
+"summary": <span class="m">"0 of 6 messages verified and marked Sent; 6 handed back to you."</span></pre>
+  </div>
+  <div>
+   <p><b>After</b>, <a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/02b3e0484360f8eaf61f0b87c60284fb">CUA run, Sat 14:15</a>. Same leads, same brain flow; the model works from screenshots:</p>
+<pre><span class="c">// run-skill output (cut)</span>
+"verified_ids": ["L003", "L004", "L005", "L006",
+                 "L007", "L008", "L009", "L010"],
+"handed_back_ids": [], "questions_asked": 0,
+"results": [
+  {"record_id": "L003", "ok": true, <span class="m">"via": "cua"</span>, "note": "Jan Weber"},
+  {"record_id": "L005", "ok": true, <span class="m">"via": "cua"</span>, "note": "Tom Becker"},
+  … ],
+"seconds_saved_estimate": 1320</pre>
+   <p>One agent turn: a screenshot in, one tool call out. Almost all tokens are input, which is where the cost goes:</p>
+<pre><span class="c">// cua-step-110   gpt-6.2-sol   4.3 s   $0.064</span>
+"usageDetails": {"input": 1282,
+  "input_cache_write_30m_tokens": 24424,
+  "output": 34, "total": 25740}
+"output": {"type": "function_call", <span class="m">"name": "click"</span>,
+  "arguments": {"app": "sheet", "x": 850, "y": 462,
+                "row": "L010", "step": "mark"}}</pre>
+  </div>
+ </div>
+
+ <h3>The numbers</h3>
+ <table class="stack"><thead><tr><th>Run</th><th>Before: classic executor</th><th>After: CUA lane</th></tr></thead><tbody>
+  <tr><td>Morning (evidence E1)</td><td><a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/188eff94a472c834e88f79fb6a513aad">Sat 09:40</a>: 62 steps, 1 model call ($0.0001). Send was a call to our mock site's API. 6 of 8 sent, success rate 0.75.</td><td><a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/888b0efe69becaa40e128d9dca838e7a">Sat 12:14</a>: 122 model calls, $5.50 ($0.69 per lead), a click on screen like a person. 8 of 8 sent, 0 handed back, 1.00.</td></tr>
+  <tr><td>Afternoon (excerpts above)</td><td>30 scripted tool steps, 6 small gpt-6-luna calls, under $0.001. 0 of 6 sent, 6 handed back, 0.00.</td><td>118 model calls, 11 min, $5.22. 8 of 8 sent, 0 questions, about $0.65 per lead, 1.00.</td></tr>
+ </tbody></table>
+ <h3>What the traces told us, and what we changed</h3>
+ <table class="stack"><thead><tr><th>We believed</th><th>The trace showed</th><th>We changed</th></tr></thead><tbody id="finds"></tbody></table>
+ <h3>What makes our use unusual</h3>
+ <ul>
+  <li><b>A flight recorder for a desktop agent:</b> we trace the sensor stream too (observations, Accessibility events, a screenshot per click, the mouse trail), so input and decision sit in one session view.</li>
+  <li><b>The sensor stream becomes a dataset</b> (<code>capture-sessions</code>), so the routine detector can be tested on recorded work.</li>
+  <li><b>The user's reaction is the score:</b> the pet always asks, so every accept, edit or "not now" is a free label on the trace it reacts to.</li>
+  <li><b>Security as scores:</b> draft policy violations, filtered or rejected routines, secrets in prompts, and a code evaluator for instructions hidden in documents.</li>
+ </ul>
+ <p>Total spend to learn all this: about <b>$8.40</b> over ~160 traces. More, with the invoice-fraud showcase: <code>docs/langfuse-handoff.md</code>; all trace ids: <code>evals/evidence/E1–E3</code>.</p>
 </div></section>
 
 <section id="arch"><div class="w">
@@ -108,7 +214,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
 </div></section>
 
 <section id="flow"><div class="w">
- <h2>The workflow we confirmed: at most two options, the user picks</h2>
+ <h2>Workflow decisions: at most two options, one offer at 95 %</h2>
  <p>We dropped most of the "agent decides everything" idea. The model works only where it adds value: mapping a free-text request, and doing the work after the user picks.</p>
  <ol>
   <li><b>Trigger:</b> an app or a file opens. A query to the process database runs (code, probably not agentic). The database is mocked: Marble has it as a product, we have no access.</li>
@@ -116,7 +222,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
   <li><b>At most 2 options plus "Other:".</b> In "Other:" the user describes the task in their own words, and a model maps it to a known routine.</li>
   <li><b>Picked:</b> the computer-using agent runs it, with a Review on irreversible steps.</li>
  </ol>
- <p><b>Built so far</b> (T0034, T0035): workflows are JSON data. Every window switch, filled field and click updates the probability of each workflow. Below 95 % the pet shows a "maybe" list (at most 2) with a natural-language search; at 95 % one offer. X on the offer goes back to the list; a text field on the offer adjusts its steps before the agent runs. Invoice → ERP runs end to end with the agent; the HR outreach agent is wired but has not run yet. A workflow with no agent, or a search with no match, leads to <b>Show me once</b>: do it by hand while the pet watches, then save it under Routines.</p>
+ <p><b>Built so far</b> (T0034, T0035): workflows are JSON data. Every window switch, filled field and click updates the probability of each workflow. Below 95 % the pet shows a "maybe" list (at most 2) with a natural-language search; at 95 % one offer. X on the offer goes back to the list; a text field on the offer adjusts its steps before the agent runs. Invoice → ERP runs end to end with the agent; the HR outreach agent is wired but has not run yet. <b>Decision: keep 95 %</b>, although in the HR check only 1 of 4 workflows reaches it (the others peak at 94–95 %); they stay pickable from the list. A workflow with no agent, or a search with no match, leads to <b>Show me once</b>: do it by hand while the pet watches, then save it under Routines.</p>
  <h3>Design points we agreed to watch</h3>
  <ul>
   <li><b>Opening a file says little.</b> The same sheet starts outreach and CRM work. Rank by context (file type, window title, URL, time, weekday) and re-rank after the first actions.</li>
@@ -176,47 +282,22 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
  </ol>
 </div></section>
 
-<section id="langfuse"><div class="w">
- <h2>Langfuse was for us SO DOPE: it showed our agent was not an agent</h2>
- <p>After the night session we asked our coding agent how the workflow runs. Its answer: heavily agentic, the model adapts to each lead. Saturday morning we opened the first fully traced run and asked which lane each step used. The demo ran fine; only the trace showed that it was a well-built script with a model as last-resort fallback. That was our "oh no" moment.</p>
- <p class="rule">Don't ask your agent what it built. Read its traces.</p>
- <p>Run <a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/188eff94a472c834e88f79fb6a513aad"><code>run-d5d3770c</code></a>, Sat 09:40, 62 executed steps, by lane (evidence E1):</p>
- <div class="bars" id="lanes"></div>
- <table class="stack"><thead><tr><th>We believed</th><th>The trace showed</th><th>We changed</th></tr></thead><tbody id="finds"></tbody></table>
- <h3>Proof: open the traces</h3>
- <table class="stack"><thead><tr><th>What it proves</th><th>Trace</th><th>Numbers from Langfuse</th></tr></thead><tbody>
-  <tr><td><b>Before:</b> the first traced run was a script</td><td><a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/188eff94a472c834e88f79fb6a513aad">classic run, Sat 09:40</a></td><td>62 steps, 1 model call ($0.0001). Send was a call to our mock site's API. 6 of 8 sent, success rate 0.75.</td></tr>
-  <tr><td><b>After:</b> same 8 leads, real agent</td><td><a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/888b0efe69becaa40e128d9dca838e7a">agent run, Sat 12:14</a></td><td>122 model calls, $5.50 ($0.69 per lead). 8 of 8 sent, 0 handed back, success rate 1.00.</td></tr>
-  <tr><td><b>Before:</b> code clicks, the model only picks</td><td><a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/7ed7e81c9919b58849592056dbaf2fb0">classic run, Sat 12:20</a></td><td>30 scripted tool steps, 6 small gpt-6-luna calls, under $0.001. Success rate 0.00: 0 of 6 sent, 6 handed back.</td></tr>
-  <tr><td><b>Before:</b> the routine could not adapt</td><td>same trace</td><td>It had learned "click Jan Weber" as a constant. For every other lead it searched the right name, then looked for Jan Weber. The model saw the right person and answered "none", because it could only pick, not rethink.</td></tr>
-  <tr><td><b>After:</b> the model does the work</td><td><a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/02b3e0484360f8eaf61f0b87c60284fb">agent run, Sat 14:15</a></td><td>118 model calls, 11 min, $5.22. Success rate 1.00: 8 of 8 leads sent, 0 questions, about $0.65 per lead.</td></tr>
- </tbody></table>
- <h3>What makes our use unusual</h3>
- <ul>
-  <li><b>A flight recorder for a desktop agent:</b> we trace the sensor stream too (observations, Accessibility events, a screenshot per click, the mouse trail), so input and decision sit in one session view.</li>
-  <li><b>The sensor stream becomes a dataset</b> (<code>capture-sessions</code>), so the routine detector can be tested on recorded work.</li>
-  <li><b>The user's reaction is the score:</b> the pet always asks, so "Do all / Next one / Edit / Not now" is a free label on the trace it reacts to.</li>
-  <li><b>Security as scores:</b> draft policy violations, filtered or rejected routines, secrets in prompts, and the Langfuse prompt-injection and PII templates.</li>
- </ul>
- <p>Total spend to learn all this: about <b>$8.40</b> over ~160 traces. Details: <code>docs/langfuse-handoff.md</code>, <code>docs/langfuse-review-notes.md</code>, and the evidence files <code>evals/evidence/E1–E3</code> (claim, trace links, numbers, scores).</p>
-</div></section>
-
 <section id="next"><div class="w">
  <h2>What we would do next</h2>
  <ol>
   <li>Replay Marble's sensor data through the fast lane: when does it name the right routine, how many model calls per hour (H1, H2).</li>
-  <li>Add context features and the non-overridable deny list (H4, H5).</li>
+  <li>Add context features (H4); tune the 95 % threshold on real data.</li>
   <li>Connect to Marble's process database instead of our mock, if they open an API.</li>
   <li>Scores on the agent lane and a Langfuse alert for a lane that never calls the model.</li>
  </ol>
 </div></section>
 
-<footer><div class="w">Source of truth: <code>docs/handoff.md</code> and <code>docs/langfuse-handoff.md</code> in the team repo; where this page differs, the Markdown wins. All people and companies in the demo data are fictional.</div></footer>
+<footer><div class="w">Source of truth: <code>docs/handoff.md</code> in the team repo; where this page differs, the Markdown wins. All people and companies in the demo data are fictional.</div></footer>
 
 <script>{
 const hyps=[
  ["H1","A 5–10 min live window is enough to recognise a known routine.","People do not plan further ahead without explicit intent; a known routine shows in its first 2–3 steps.","Replay Marble's sensor data: at which step is the right routine named, how often wrongly?"],
- ["H2","Detection is code; the LLM decides only when code is unsure.","Per-event LLM matching costs ~$0.3–0.8 per user-hour and lags 0.3–3 s. Local matcher plus one gpt-6-luna call: 8/8 right on a simulated morning, median ~0.8 s.","Same replay: LLM calls per hour, latency to the first offer."],
+ ["H2","Detection is code; the LLM decides only when code is unsure.","Per-event LLM matching costs ~$0.3–0.8 per user-hour and lags 0.3–3 s. In simulation, points scoring gave 24 % false offers; the probability model with sequence check and decision model 0.2 %.","Same replay: LLM calls per hour, latency to the first offer, false offers."],
  ["H3","Fast and quiet beats smart and loud.","A pop-up costs attention; a wrong one costs trust.","Accept and \"not now\" rate per offer type (user_choice score)."],
  ["H4","Context improves forecasts: division, time, weekday, habits.","Routines follow calendars: invoices on Friday afternoon.","Not built. Forecast hit rate with and without these features."],
  ["H5","Opt-in per app is the right privacy default for a product.","Opting in declares intent and removes noise; a password manager must never be watched.","Built, then removed for the demo: \"Paused\" read as broken. See Privacy."],
@@ -228,11 +309,11 @@ const parts=[
  ["Sensor: screenshot per action","real","Front window only, never a password manager, last 10 min, in memory"],
  ["Sensor: Notes, PDF invoices","real","Apple Notes and PDFs in Preview as record sources"],
  ["Sensor: key logs","no","Planned: the cheapest signal, only while the pet shows that it records"],
+ ["Workflow recognition, P(workflow)","real","Code over workflows stored as JSON; gpt-6-luna once per new screen"],
  ["Routine mining (PrefixSpan)","real","Zero LLM calls; found the posting routine with no code change"],
- ["Fast-lane matcher and forecast","real","Local matcher; gpt-6-luna only when unsure"],
  ["Computer-using agent","real","gpt-6.2-sol on screenshots, acts in the background, asks at the end"],
  ["Safety gates","real","Untrusted text wrapped, drafts and routines filtered, irreversible actions need a Review"],
- ["Slow lane / User Routine DB","mock","Filled by our in-session miner instead of Marble's server"],
+ ["Slow lane / User Routine DB","mock","Workflows as JSON and our in-session miner instead of Marble's server"],
  ["Apps: network site, CRM, ERP, recruiting","mock","Local web apps with resettable state, for a repeatable demo"],
  ["Data: leads, applicants, invoices","mock","Synthetic, no real people"]];
 const lanes=[["Selector",41],["API",12],["Code pick",6],["Asked human",2],["Model (vision)",1]];
