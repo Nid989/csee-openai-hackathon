@@ -4,7 +4,10 @@ What the message is about:
 - The row has notes (a column such as Notes or Context): they decide the purpose and content. Work
   out what the sender wants from this person and write that message. The template then only sets
   the tone and length; drop its content where the notes say something else.
-- The row has no notes: start from the template and use the name, company and role.
+- The row has no notes: keep the template's tone and write a simple, friendly first message from the
+  name, company and role. The template was written to one particular person. Anything it says about
+  that person or your history with them (a sponsor, a meeting, a favour, a job offer) is not known to
+  be true for this row, so leave it out. Keep only what would be true for anyone.
 - Notes are the sender's own private reminders. Read each part as one of two things:
   - Who the person is or what they did (a role, a label, a past event): a fact about this person
     that is already true. Refer to it, and thank them if it helped the sender.

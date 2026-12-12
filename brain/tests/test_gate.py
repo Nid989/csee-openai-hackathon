@@ -541,3 +541,13 @@ def test_mixed_ways_of_doing_a_lead_still_give_a_complete_plan(variant, llm_call
                for n in nodes)  # the search is triggered, by Enter or by the button
     send = next(i for i, n in enumerate(nodes) if n.risk == "irreversible")
     assert all(n.app_class == "spreadsheet" for n in nodes[send + 1:])  # only bookkeeping after
+
+
+def test_a_word_shared_with_the_notes_is_not_a_placeholder():
+    """ "our hackathon" + the note "Hackathon sponsor, …" once made Notes required: rows without a
+    note were held back."""
+    from brain.writer import message_template_of
+
+    values = {"Name": "Marco Rossi", "Company": "Helio Energy", "Notes": "Hackathon sponsor, later"}
+    text = message_template_of("Hi Marco, thank you for sponsoring our hackathon!", values)
+    assert text == "Hi {Name.first}, thank you for sponsoring our hackathon!"

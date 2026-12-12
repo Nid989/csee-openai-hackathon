@@ -157,4 +157,5 @@ class Progress(Model):
     # global screen points of the target, for the marble
     screen_point: tuple[float, float] | None = None
     note: str | None = None  # e.g. "used your rule"
+    message: str | None = None  # the text typed for this record, shown in the pet
     verified: bool = False  # True on the step that verified this record's outcome

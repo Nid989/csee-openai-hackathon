@@ -1106,7 +1106,7 @@ class Brain:
         }
         if not run.get("steps_sent"):  # the planned steps once per run, for the pet's step list
             run["steps_sent"] = True
-            msg["steps"] = plan_steps(run["plan"].sop)
+            msg["steps"] = getattr(run.get("runner"), "steps", None) or plan_steps(run["plan"].sop)
         if p.screen_point:
             w, h = self.screen
             msg["target"] = {
@@ -1115,6 +1115,11 @@ class Brain:
             }
         if p.note:
             msg["note"] = p.note
+        if p.message:
+            msg["message"] = p.message
+        order = [r.id for r in run["plan"].records]
+        if p.record_id in order:  # which lead it is on; `done` counts only verified ones
+            msg["lead"] = order.index(p.record_id) + 1
         trace_step(p)
         await self.send(msg)
 

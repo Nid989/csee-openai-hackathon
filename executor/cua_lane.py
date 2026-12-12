@@ -38,7 +38,7 @@ from langgraph.types import Command
 from ai import tracing
 from brain.schema import Progress, Question, RunPlan, RunReport
 from executor.api import RunHooks
-from executor.cua_agent import Screen, Stopped, build_graph, image_items
+from executor.cua_agent import STEPS, Screen, Stopped, build_graph, image_items
 from executor.excel import ExcelBook
 
 HERE = Path(__file__).resolve().parent
@@ -109,11 +109,15 @@ class _Bridge:
         self._run = run
 
     def progress(self, step: int, total: int, action: str, unsure: int, row: str | None = None,
-                 point: tuple[float, float] | None = None) -> None:
+                 point: tuple[float, float] | None = None, call: tuple[str, dict] | None = None) -> None:
+        if call:
+            self._run._follow(*call)
         self._run._progress(action, row, point=point)
 
 
 class CuaRun:
+    steps = STEPS  # the brain sends these to the pet instead of the mined SOP steps
+
     def __init__(self, plan: RunPlan, hooks: RunHooks, *, screen: Screen | None = None, db: Path | None = None,
                  book: ExcelBook | None = None, max_steps: int | None = None) -> None:
         self.plan, self.hooks = plan, hooks
@@ -130,6 +134,8 @@ class CuaRun:
         self._answers: dict[str, str] = {}
         self._options: dict[str, dict[str, str]] = {}  # question id -> option id -> title
         self._row: str | None = None
+        self._step: str | None = None  # id in STEPS
+        self._text: str | None = None  # the message typed for the current row
         self._loop: asyncio.AbstractEventLoop | None = None
         self.questions_asked = 0
 
@@ -177,10 +183,22 @@ class CuaRun:
         rec = self.by_id.get(rid or "")
         return str(rec.fields.get("Name") or rid) if rec else "CUA agent"
 
+    def _follow(self, name: str, a: dict) -> None:
+        """Keep the step and the typed message of the action that comes next, for the pet."""
+        rid = self._row_id(a.get("row"))
+        if rid and rid != self._row:
+            self._row, self._step, self._text = rid, None, None
+        if a.get("step") in {s["id"] for s in STEPS}:
+            self._step = a["step"]
+        if name == "type_text" and a.get("app") == "browser" and self._step == "write":
+            self._text = str(a.get("text") or "").strip() or self._text
+
     def _progress(self, label: str, row: str | None, verified: bool = False, point: tuple[float, float] | None = None) -> None:
         self._row = self._row_id(row) or self._row
+        step = next((s for s in STEPS if s["id"] == self._step), None)
         self._call(self.hooks.on_progress(Progress(run_id=self.plan.run_id, record_id=self._row or "", name=self._name(self._row),
-                                                   node_id="cua", label=label, verified=verified, screen_point=point)))
+                                                   node_id=step["id"] if step else "cua", label=step["label"] if step else label,
+                                                   message=self._text, verified=verified, screen_point=point)))
 
     def _ask(self, q: dict) -> str:
         """One interrupt from the graph -> a Question for the brain -> the human's answer (blocks the worker)."""
@@ -294,7 +312,7 @@ class CuaRun:
         for rid in verified:
             with contextlib.suppress(Exception):
                 await self.hooks.on_progress(Progress(run_id=self.plan.run_id, record_id=rid, name=self._name(rid),
-                                                      node_id="cua", label="Sent", note="sent", verified=True))
+                                                      node_id="mark", label="Sent", note="sent", message=self.plan.drafts.get(rid), verified=True))
         return RunReport(run_id=self.plan.run_id, origin=self.plan.origin, skill_id=self.plan.sop.id, started=started,
                          finished=int(time.time() * 1000), verified_ids=verified, unknown_ids=unknown,
                          skipped_ids=skipped, handed_back_ids=handed, questions_asked=self.questions_asked,

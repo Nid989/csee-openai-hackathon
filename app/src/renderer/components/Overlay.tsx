@@ -28,6 +28,8 @@ const PANEL = 460;
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const ACT_H = 48;          // the live activity row under the menu bar
 const STEP_H = 30;         // one row of the unfolded step list
+/** Height of the message box in the activity: up to 4 lines of what is being sent. */
+const messageH = (text?: string) => !text ? 0 : 42 + 17 * Math.min(4, text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 60)), 0));
 const POS_KEY = 'pet-position';
 const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet sits on
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
@@ -94,7 +96,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     return () => clearTimeout(t);
   }, [overIsland, activity, !!run]);
   const unfolded = activity && !!run && plan.steps.length > 0 && (activityHover || stepsPinned);
-  const activityH = !activity ? 0 : ACT_H + (unfolded ? plan.steps.length * STEP_H + 12 : 0);
+  const activityH = !activity ? 0 : ACT_H + messageH(run?.message) + (unfolded ? plan.steps.length * STEP_H + 12 : 0);
 
   const wide = !!card || settingsOpen || activity;
   const panelH = card ? cardH : settingsOpen ? NOTCH_PANEL_H : activityH;
@@ -529,8 +531,14 @@ function Activity({ run, plan, paused, pet, top, unfolded }: {
             ? <span className="act-sub act-sub-ok"><Check />{note}</span>
             : plan.name && <span className="act-sub">{paused && current ? `${current} · ` : ''}{plan.name}</span>)}
         </span>
-        {run && <span className="act-lead">{Math.min(run.done + 1, run.total)}<span className="act-of"> of {run.total}</span></span>}
+        {run && <span className="act-lead">{run.lead ?? Math.min(run.done + 1, run.total)}<span className="act-of"> of {run.total}</span></span>}
       </div>
+      {run?.message && (
+        <div className="act-message">
+          <span className="act-message-head">{run.stepId === 'mark' ? 'Sent' : run.stepId === 'send' ? 'Sending' : 'Writing'}</span>
+          <p>{run.message}</p>
+        </div>
+      )}
       {unfolded && (
         <ol className="steps-list act-steps">
           {plan.steps.map((s, i) => {

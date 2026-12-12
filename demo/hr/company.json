@@ -1,0 +1,22 @@
+{
+  "company": "Alpenblick Software GmbH (fictional)",
+  "recruiter": "Lea Brandt",
+  "employees": [
+    {"name": "Lea Brandt", "role": "Recruiter"},
+    {"name": "Henrik Sommer", "role": "Head of HR"},
+    {"name": "Aylin Demir", "role": "HR Business Partner"},
+    {"name": "Paul Ostermann", "role": "Payroll"},
+    {"name": "Greta Lindner", "role": "Onboarding"},
+    {"name": "Samir Haddad", "role": "Engineering Manager, hiring manager R1"},
+    {"name": "Ines Carvalho", "role": "Head of Design, hiring manager R2"},
+    {"name": "Viktor Nowak", "role": "Head of Sales, hiring manager R3"},
+    {"name": "Maren Holt", "role": "Working student HR"},
+    {"name": "Felix Auer", "role": "IT and tools"}
+  ],
+  "roles": {
+    "R1": {"title": "Data Engineer", "salary": "70-85k EUR", "location": "Munich, 3 days remote", "start": "March", "must_have": "Python, SQL, pipelines in production"},
+    "R2": {"title": "Product Designer", "salary": "60-72k EUR", "location": "Munich, 2 days remote", "start": "February", "must_have": "shipped B2B product work, Figma"},
+    "R3": {"title": "Account Executive", "salary": "65k EUR base + bonus", "location": "Munich or Berlin", "start": "as soon as possible", "must_have": "3 years B2B sales, fluent German"}
+  },
+  "free_slots": ["Tue 15 Dec 10:00", "Wed 16 Dec 14:00", "Thu 17 Dec 16:30"]
+}

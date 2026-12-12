@@ -136,6 +136,10 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .act-sub-ok { display: inline-flex; align-items: center; gap: 5px; color: var(--go); }
 .act-lead { flex: none; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .act-of { font-size: 12px; font-weight: 500; color: var(--muted); }
+/* The message typed for this lead, so the human sees what goes out. */
+.act-message { flex: none; padding: 7px 11px 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); text-align: left; }
+.act-message-head { display: block; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--muted); }
+.act-message p { margin: 1px 0 0; font-size: 12px; line-height: 17px; color: #fff; white-space: pre-wrap; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 .act-steps { animation: rise 0.3s var(--spring) both; }
 .step-live { width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: breathe 1.2s ease-in-out infinite; }
 /* Left ear while acting: a question put aside, or rows the guard held back. */

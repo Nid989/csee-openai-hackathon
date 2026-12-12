@@ -37,10 +37,29 @@ MODEL = os.getenv("OPENAI_CUA_MODEL") or "gpt-6.2-sol"
 MAX_WIDTH = 1400  # pictures are scaled down to this width for the model; clicks are scaled back up
 
 
+MARBLE_S = 0.7  # the marble's travel time in the pet (styles.css .marble-cursor)
 KEEP_IMAGES = 3  # only the newest screenshots stay in the model's context
 
 
 APPS = {"sheet": "Microsoft Excel", "browser": "Google Chrome"}
+
+# What the human follows in the pet's step list, per row. The agent names the step with every action.
+STEPS = [
+    {"id": "search", "label": "Search for the person", "app": "browser"},
+    {"id": "open", "label": "Open the profile", "app": "browser"},
+    {"id": "write", "label": "Write the message", "app": "browser"},
+    {"id": "send", "label": "Send and check it", "app": "browser"},
+    {"id": "mark", "label": "Write Sent in the sheet", "app": "sheet"},
+]
+
+
+def demo_chrome_pid() -> int | None:
+    """The Chrome behind the CDP port (demo/chrome.sh), so a demo tab in the human's own Chrome is never picked."""
+    port = os.getenv("PET_CDP_URL", "http://127.0.0.1:9222").rstrip("/").rsplit(":", 1)[-1]
+    with contextlib.suppress(Exception):
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True, timeout=5)
+        return int(out.stdout.split()[0])
+    return None
 
 
 def driver_bin() -> str:
@@ -61,6 +80,25 @@ def cua(tool: str, args: dict) -> dict:
     if proc.returncode != 0:
         res = {"error": proc.stderr.strip() or out, **(res if isinstance(res, dict) else {})}
     return res if isinstance(res, dict) else {"result": res}
+
+
+def driver_running() -> bool:
+    out = subprocess.run([driver_bin(), "status"], capture_output=True, text=True, timeout=10)
+    return "daemon is running" in out.stdout
+
+
+def ensure_driver(wait_s: float = 15.0) -> None:
+    """Start the cua-driver daemon if it is gone: macOS quits it when it was idle for a while. Started as the app
+    (`open`), so the Accessibility and Screen Recording grants of CuaDriver apply."""
+    if driver_running():
+        return
+    subprocess.run(["open", "-g", "-a", "CuaDriver", "--args", "serve"], capture_output=True, timeout=10)
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        if driver_running():
+            return
+        time.sleep(0.5)
+    sys.exit("cua-driver is not running and could not be started. Run: cua-driver permissions grant")
 
 
 def png_width(png: Path) -> int:
@@ -101,6 +139,7 @@ class Screen:
     def find_windows(self) -> None:
         if self.desktop:
             return
+        ensure_driver()
         # The pet's marble is the agent's cursor: cua-driver's own cursor overlay stays off.
         cua("set_agent_cursor_enabled", {"session": self.session, "enabled": False})
         # Only the exact windows named by title: the user's own Chrome windows are never touched.
@@ -108,6 +147,9 @@ class Screen:
             rows = cua("list_windows", {"app": app, "session": self.session}).get("windows") or []
             want = self.titles[name].lower()
             main = [w for w in rows if w.get("layer") == 0]
+            pid = demo_chrome_pid() if name == "browser" else None
+            if pid is not None:
+                main = [w for w in main if w.get("pid") == pid]
             hits = ([w for w in main if str(w.get("title", "")).lower() in (want, want + ".xlsx")]
                     or [w for w in main if want in str(w.get("title", "")).lower()])  # exact title first: "leads" vs "leads-fresh-…"
             if len(hits) != 1:
@@ -190,7 +232,12 @@ def tools(desktop: bool) -> list[dict]:
             props = {"app": app, **props}
             req = ["app", *req]
         if name in ("click", "type_text", "press_key", "scroll"):
-            props = {**props, "row": {"type": "string", "description": "Row ID you are working on, if any (e.g. L003)."}}
+            props = {**props, "row": {"type": "string", "description": "Row ID you are working on, if any (e.g. L003)."},
+                     "step": {"type": "string", "enum": [s["id"] for s in STEPS],
+                              "description": "Where this action belongs, shown to the human: search (find the person), open (open the "
+                                             "profile and its message box), write (the message text), send (send it and check it was delivered), "
+                                             "mark (write Sent in the sheet, only after you saw it delivered)."}}
+            req = [*req, "row", "step"]
         return {"type": "function", "name": name, "description": desc, "strict": False,
                 "parameters": {"type": "object", "properties": props, "required": req, "additionalProperties": False}}
 
@@ -327,6 +374,10 @@ def hitl_tools() -> list[dict]:
     return out
 
 
+MAX_NUDGES = 3  # in a row: how often a turn without a tool call is sent back to work before the run ends
+NUDGE = ("You stopped without a tool call, so the run is not finished. Take a fresh screenshot, check which rows are still "
+         "open, and continue with the next one. Never send again to a row you already sent: check that person's page first. "
+         "End only through finish, with one entry per row.")
 MAX_ROUNDS = 3  # how often finish may turn into another round of questions
 
 
@@ -340,10 +391,11 @@ class CuaState(TypedDict, total=False):
     summary: str | None
     step: int
     rounds: int
+    nudges: int  # turns in a row without a tool call
 
 
 def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
-    # island: anything with .stop (threading.Event) and .progress(step, total, label, unsure, row=None)
+    # island: anything with .stop (threading.Event) and .progress(step, total, label, unsure, row=None, point=None, call=(tool, args))
     """Nodes close over the live screen, island and model client; only plain data goes into the checkpoint."""
     client = openai_client()
 
@@ -363,9 +415,12 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
         )
         history += [o.model_dump(exclude_none=True) for o in resp.output]
         calls = [{"call_id": o.call_id, "name": o.name, "arguments": o.arguments} for o in resp.output if o.type == "function_call"]
+        nudges = 0 if calls else state.get("nudges", 0) + 1
         if not calls:
-            print(f"[{step}] model stopped without finish: {resp.output_text[:300]}")
-        return {"history": history, "pending": calls, "step": step}
+            print(f"[{step}] model stopped without finish ({nudges}/{MAX_NUDGES}): {resp.output_text[:300]}")
+            if nudges < MAX_NUDGES:
+                history.append({"role": "user", "content": [{"type": "input_text", "text": NUDGE}]})
+        return {"history": history, "pending": calls, "step": step, "nudges": nudges}
 
     def act(state: CuaState) -> dict:
         history, queue = list(state["history"]), list(state.get("queue") or [])
@@ -387,7 +442,10 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
                 saved = f" · {len(queue)} question{'s' * (len(queue) != 1)} for the end" if queue else ""
                 point = getattr(screen, "point_for", lambda *_: None)(c["name"], a)
                 island.progress(state["step"], args.max_steps, c["name"].replace("_", " ") + (f" {a['app']}" if a.get("app") else "") + saved, len(queue), row=a.get("row"),
-                                **({"point": point} if point else {}))
+                                call=(c["name"], a), **({"point": point} if point else {}))
+                if point:
+                    island.stop.wait(MARBLE_S)  # the marble glides there first, so the human sees what comes next
+                    check_stop()
                 res = {} if c["name"] == "screenshot" else screen.act(c["name"], a)
                 time.sleep(0.6)
                 which = a.get("app", "browser") if c["name"] != "screenshot" or a.get("app") else "all"
@@ -412,7 +470,9 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
         return update
 
     def after_agent(state: CuaState) -> str:
-        return "act" if state.get("pending") else END
+        if state.get("pending"):
+            return "act"
+        return "agent" if state.get("nudges", 0) < MAX_NUDGES else END
 
     def after_act(state: CuaState) -> str:
         if state.get("finish_call"):
@@ -427,7 +487,7 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
     g.add_node("act", act)
     g.add_node("ask", ask)
     g.add_edge(START, "agent")
-    g.add_conditional_edges("agent", after_agent, ["act", END])
+    g.add_conditional_edges("agent", after_agent, ["act", "agent", END])
     g.add_conditional_edges("act", after_act, ["agent", "ask", END])
     g.add_conditional_edges("ask", after_ask, ["ask", "agent"])
     return g.compile(checkpointer=checkpointer)

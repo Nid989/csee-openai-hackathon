@@ -9,7 +9,7 @@ export interface View {
   /** Distinct actions of the current run, in order, for the detailed save card ("What I did"). */
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
-  run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; steps?: PlanStep[]; stepId?: string };
+  run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; message?: string; lead?: number; steps?: PlanStep[]; stepId?: string };
   /** Names whose Send step ran, for the stage's mock sheet. */
   sent?: string[];
   question?: Question;
@@ -60,7 +60,7 @@ function step(view: View, msg: BrainMsg): View {
         // A frame already in flight must not un-pause the pet; resume is set locally when the user presses ▶.
         phase: view.phase === 'paused' ? 'paused' : 'working',
         run: {
-          id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note,
+          id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note, message: msg.message, lead: msg.lead,
           steps: msg.steps ?? (view.run?.id === msg.runId ? view.run.steps : undefined), stepId: msg.stepId,
         },
         sent: msg.label.startsWith('Send') && name && !sent.includes(name) ? [...sent, name] : sent,

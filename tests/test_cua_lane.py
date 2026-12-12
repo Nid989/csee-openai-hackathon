@@ -253,3 +253,70 @@ def test_a_click_maps_to_screen_points_for_the_marble(tmp_path):
     assert s.point_for("click", {"app": "sheet", "x": 1, "y": 1}) is None  # bounds unknown: no point, no guess
     assert graph_mod.window_bounds({"bounds": {"x": 1, "y": 2, "width": 3, "height": 4}}) == (1, 2, 3, 4)
     assert graph_mod.window_bounds({"title": "leads"}) is None
+
+
+def test_progress_names_the_step_and_shows_the_typed_message(tmp_path, monkeypatch):
+    script = [("type_text", {"app": "browser", "text": "Anna Keller", "row": "L001", "step": "search"}),
+              ("type_text", {"app": "browser", "text": "Hi Anna", "row": "L001", "step": "write"}),
+              ("click", {"app": "browser", "x": 1, "y": 1, "row": "L001", "step": "send"}),
+              ("type_text", {"app": "sheet", "text": "Sent", "row": "L001", "step": "mark"}),
+              ("type_text", {"app": "browser", "text": "Jan Weber", "row": "L002", "step": "search"}),
+              ("finish", {"summary": "done", "rows": [{"row_id": "L001", "outcome": "sent"}]})]
+    run, _, seen = make(tmp_path, monkeypatch, script, {"L001": "Sent"})
+    asyncio.run(run.execute())
+    got = [(p.record_id, p.node_id, p.message) for p in seen["progress"] if not p.verified]
+    assert got == [("L001", "search", None), ("L001", "write", "Hi Anna"), ("L001", "send", "Hi Anna"),
+                   ("L001", "mark", "Hi Anna"), ("L002", "search", None)]
+
+
+def test_only_the_demo_chrome_is_used(tmp_path, monkeypatch):
+    """A demo tab open in the human's own Chrome must not stop the run or be picked."""
+    rows = {"Google Chrome": [{"pid": 250, "window_id": 1, "layer": 0, "title": "Search · network.demo"},
+                              {"pid": 99, "window_id": 2, "layer": 0, "title": "Search · network.demo"}],
+            "Microsoft Excel": [{"pid": 7, "window_id": 3, "layer": 0, "title": "leads"}]}
+    monkeypatch.setattr(graph_mod, "cua", lambda tool, a: {"windows": rows.get(a.get("app"), [])})
+    monkeypatch.setattr(graph_mod, "demo_chrome_pid", lambda: 99)
+    monkeypatch.setattr(graph_mod, "ensure_driver", lambda: None)
+    s = graph_mod.Screen(tmp_path, "r", False, {"sheet": "leads", "browser": "network.demo"})
+    s.find_windows()
+    assert s.windows["browser"] == {"pid": 99, "window_id": 2}
+
+
+class QuitsThenWorks(Model):
+    """Answers with plain text (no tool call) for script entries that are strings."""
+
+    def create(self, **kw):
+        if isinstance(self.script[self.i], str):
+            self.inputs.append({**kw, "input": list(kw["input"])})
+            text = self.script[self.i]
+            self.i += 1
+            item = {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]}
+            return types.SimpleNamespace(output=[types.SimpleNamespace(type="message", model_dump=lambda **_: item)], output_text=text)
+        return super().create(**kw)
+
+
+def test_an_early_stop_is_sent_back_to_work(tmp_path, monkeypatch):
+    run, _, _ = make(tmp_path, monkeypatch, [], {"L001": "Sent", "L002": "Sent"})
+    model = QuitsThenWorks(["I did not complete the outreach.", ("click", {"app": "browser", "x": 1, "y": 1, "row": "L002", "step": "search"}),
+                            ("finish", {"summary": "done", "rows": [{"row_id": "L001", "outcome": "sent"}, {"row_id": "L002", "outcome": "sent"}]})])
+    monkeypatch.setattr(graph_mod, "openai_client", lambda: model)
+    report = asyncio.run(run.execute())
+    assert report.verified_ids == ["L001", "L002"] and model.i == 3
+    assert any(h.get("role") == "user" and graph_mod.NUDGE in str(h["content"]) for h in model.inputs[1]["input"])
+
+
+def test_a_model_that_keeps_stopping_ends_the_run(tmp_path, monkeypatch):
+    run, _, _ = make(tmp_path, monkeypatch, [], {})
+    model = QuitsThenWorks(["no"] * 10)
+    monkeypatch.setattr(graph_mod, "openai_client", lambda: model)
+    report = asyncio.run(run.execute())
+    assert model.i == graph_mod.MAX_NUDGES and report.verified_ids == []
+
+
+def test_a_stopped_driver_is_started_before_the_run(monkeypatch):
+    up, started = [False, False, True], []
+    monkeypatch.setattr(graph_mod, "driver_running", lambda: up.pop(0))
+    monkeypatch.setattr(graph_mod.subprocess, "run", lambda cmd, **_: started.append(cmd))
+    monkeypatch.setattr(graph_mod.time, "sleep", lambda s: None)
+    graph_mod.ensure_driver()
+    assert len(started) == 1 and started[0][:4] == ["open", "-g", "-a", "CuaDriver"] and up == []

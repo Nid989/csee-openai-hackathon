@@ -82,6 +82,15 @@ def templatize(text: str | None, values: dict[str, str], target: bool = False) -
     return out
 
 
+def message_template_of(text: str | None, values: dict[str, str]) -> str:
+    """The message as a template. Free text (Notes) is never a placeholder here: a word it shares
+    with the message ("hackathon") is chance, and it would make Notes a required column and hold
+    back every row without a note."""
+    return templatize(
+        text, {h: v for h, v in values.items() if h.strip().lower() not in guard.FREE_TEXT}
+    )
+
+
 def _get(fields: dict[str, str], header: str) -> str:
     for k, v in fields.items():
         if k.strip().lower() == header.strip().lower():
@@ -299,7 +308,7 @@ def template_sop(
                 slot=ValueRef(kind="binding", source=f"{sheet}!header={fld}"),
             ))
         elif o.kind == "text_commit":
-            message_template = templatize(o.text, values) or message_template
+            message_template = message_template_of(o.text, values) or message_template
             nodes.append(SopNode(
                 **base_kw, type="GENERATE", verb="input", goal=f"Write the message in {label}",
                 slot=ValueRef(kind="generated"), hint="message_template", max_len=MAX_LEN,
