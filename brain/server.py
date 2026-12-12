@@ -29,7 +29,13 @@ from websockets.asyncio.server import ServerConnection, serve
 import ai.llm as llm
 from ai import guard
 from brain import writer
-from brain.capture_trace import CaptureStream
+from brain.capture_trace import (
+    CaptureStream,
+    MouseRecorder,
+    TracedFrameBuffer,
+    cursor_position,
+    to_jpeg,
+)
 from brain.capture_trace import log as capture_log
 from brain.gate import Decision, Watcher
 from brain.mining import RoutineCandidate, Session
@@ -40,7 +46,7 @@ from review.digest import digest_session
 from review.mine import mine_routine_candidates
 from review.refine import key_frames, refine_candidate
 from review.sop import draft_review_sop, save_review_candidate
-from sensor.frames import FrameBuffer, FrameRecorder, learning_paused, thumbnail_url
+from sensor.frames import FrameRecorder, learning_paused, thumbnail_url
 from sensor.notes import NOTES_BUNDLE_ID, NotesSource, is_notes_source
 from sensor.notes import PREFIX as NOTES_PREFIX
 from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
@@ -422,11 +428,24 @@ class Brain:
             front_workbook if sensor_factory is default_sensor else None
         )
         self.workbooks = allowed_workbooks()
-        self.capture = CaptureStream(USER_ID)  # the sensor stream as capture-stream traces
+        # sensor stream as capture-stream traces (T0020: + screenshots, mouse, dataset; live only)
+        live = sensor_factory is default_sensor
+        self.capture = CaptureStream(USER_ID, cursor_fn=cursor_position if live else None,
+                                     screen=self.screen)
+        self.mouse = MouseRecorder(self.capture) if live else None
+        self._loop: asyncio.AbstractEventLoop | None = None
         # Learning Mode (T0016): window frames per human action, live sensor only
-        self.frames = FrameRecorder(FrameBuffer()) if sensor_factory is default_sensor else None
+        self.frames = FrameRecorder(TracedFrameBuffer(self._frame_ready)) if live else None
         self._learn_since = 0
         self._learn_sent: tuple[int, bool] | None = None
+
+    def _frame_ready(self, frame_id: str, png: bytes) -> None:
+        """A window frame was grabbed (grab thread): its JPEG goes to Langfuse on the event loop."""
+        loop = self._loop
+        if loop is None or not self.capture.wants_frames:
+            return
+        image, content_type = to_jpeg(png)
+        loop.call_soon_threadsafe(self.capture.frame, frame_id, image, content_type)
 
     def _sensor_emit(self, emit: Callable[[Observation], None]) -> Callable[[Observation], None]:
         return self.frames.wrap(emit) if self.frames else emit
@@ -534,7 +553,7 @@ class Brain:
         self._learn_since, self._learn_sent = self.clock(), None
         if self.frames:
             self.frames.buffer.clear()
-        loop = asyncio.get_running_loop()
+        loop = self._loop = asyncio.get_running_loop()
 
         def emit(obs: Observation) -> None:  # may be called from a sensor thread
             loop.call_soon_threadsafe(self.ingest, obs)
@@ -550,6 +569,8 @@ class Brain:
                     log(f"sensor failed to start ({err!r})")
                     self.sensor = None
         self.tasks.append(asyncio.create_task(self._tick_loop()))
+        if self.mouse and not self.replay:
+            self.tasks.append(asyncio.create_task(self.mouse.run()))
         log(f"watching, session {self.session_id}, scope {self.scope.model_dump()}")
 
     async def stop_watching(self) -> None:
@@ -561,6 +582,8 @@ class Brain:
             with contextlib.suppress(Exception):
                 await self.sensor.stop()
             self.sensor = None
+        if self.mouse:
+            self.mouse.flush()
         self.capture.close("watch off")
         log("watching off")
 

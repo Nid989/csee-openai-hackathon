@@ -20,7 +20,13 @@ Everything the pet records while Learning Mode is on is visible in Langfuse and 
 - [ ] T0016 @Duysburg: FYI, screenshots from `sensor/frames.py` now also go to Langfuse (via a `FrameBuffer` subclass in `brain/`, your file stays unchanged). Tell me if D1 / the "frames stay local" rule should win.
 
 ## For others
-- Env: `CAPTURE_SCREENSHOTS` (default on), `CAPTURE_MOUSE` (default on), `CAPTURE_DATASET` (dataset name, default `capture-sessions`, `off` disables).
+- Env (all default on, `off` disables): `CAPTURE_SCREENSHOTS`, `CAPTURE_MOUSE`, `CAPTURE_DATASET` (dataset name, default `capture-sessions`). Also `CAPTURE_MOUSE_HZ` (5), `CAPTURE_MOUSE_FLUSH_S` (2).
+- **What one `capture-stream` trace holds:** `obs:<kind>` events (input = the observation, camelCase, + `cursor {x,y}` for human actions; metadata.frame_id), `screenshot` (input.image = Langfuse media JPEG ≤1280 px, metadata.frame_id joins it to its obs), `mouse:trail` (input.points = `[ts_ms, x, y]`, metadata.bbox), `recording:paused` / `recording:resumed` (an out-of-scope app is in front; the app is not named), `source:snapshot`. Root output: counts incl. `screenshots`, `mouse_points`, `pauses`.
+- **Coordinates:** global macOS screen points, origin top-left of the main display; with several displays they can be negative.
+- **Dataset `capture-sessions`:** one item per closed batch with observations. `id` = `source_trace_id` = the batch's trace id (a retry overwrites). `input = {session, scope, screen, observations: [...]}` (masked), `metadata = {session_id, trace_id, closed, observations, screenshots, mouse_points, by_kind, by_app, origins}`, no `expected_output` yet (add labels in Langfuse or from the mined routines). The screenshots stay on the trace; the item links to it.
+- Hooks in `brain/server.py`: `TracedFrameBuffer` replaces `FrameBuffer` (same API, calls `_frame_ready` from the grab thread), `MouseRecorder.run()` is a task while watching (live sensor only; never in replays or tests), `mouse.flush()` before `capture.close()` on stop.
+- Check: `uv run pytest brain/tests/test_capture_trace.py`; live: a synthetic batch arrived in Langfuse (media reference, mouse trail, dataset item with `source_trace_id`), then was deleted again.
 
 ## Log
 - 2026-12-12 claimed, see Goal
+- 2026-12-12 built: screenshots as Langfuse media, cursor on every human obs + mouse trail, pause marks, dataset item per batch; 16 offline tests, suite 267 passed (+1 known red in executor/tests/test_lanes.py); live check against Langfuse ok. Not run: a real grab with Screen Recording permission on the demo laptop. status stays doing until the team OKs the privacy change (Needs)
