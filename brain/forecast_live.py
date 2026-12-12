@@ -46,6 +46,7 @@ CLICKS = {
 }
 PREFETCH = 4  # forecasts computed at once
 POLL_S = 1.0
+TYPE_STEPS = 24  # a text appears in this many pieces, in about two marble glides
 
 
 def fetch_cases() -> dict:
@@ -431,9 +432,10 @@ class LiveForecast:
 
 class WorkspaceDriver:
     """Clicks through the recruiting workspace in the demo Chrome (CDP), one visible step at a
-    time, and returns only once the page itself shows the result."""
+    time, and returns only once the page itself shows the result. The pet's marble goes to every
+    element first (0.75 s glide, styles.css .marble-cursor), so the human sees what comes next."""
 
-    def __init__(self, cdp_url: str = "http://127.0.0.1:9222", pace_s: float = 0.7) -> None:
+    def __init__(self, cdp_url: str = "http://127.0.0.1:9222", pace_s: float = 0.8) -> None:
         self.cdp_url, self.pace_s = cdp_url, pace_s
 
     async def do(self, action: str, case: Case, text: str, at) -> None:
@@ -447,23 +449,35 @@ class WorkspaceDriver:
                 raise RuntimeError("the recruiting workspace is not open in the demo Chrome")
             page = pages[0]
             page.set_default_timeout(5000)
+            if await page.evaluate("document.visibilityState") != "visible":
+                await page.bring_to_front()  # another tab is open: the human should see the work
             await self._do(page, action, case, text, at)
             # leaving the context manager only disconnects: Chrome stays open
 
     async def _do(self, page, action: str, case: Case, text: str, at) -> None:
-        async def click(testid: str) -> None:
+        async def reach(testid: str):
+            """The marble goes to the element first; act only once it is there."""
             el = page.get_by_test_id(testid).first
             await el.scroll_into_view_if_needed()
             await at(await el.evaluate(_POINT))
             await asyncio.sleep(self.pace_s)
-            await el.click()
+            return el
+
+        async def click(testid: str) -> None:
+            await (await reach(testid)).click()
             await page.wait_for_load_state()
 
         async def fill(testid: str, value: str) -> None:
-            el = page.get_by_test_id(testid).first
-            await at(await el.evaluate(_POINT))
+            el = await reach(testid)
+            for k in range(1, TYPE_STEPS):  # grows like typing
+                await el.fill(value[: len(value) * k // TYPE_STEPS])
+                await asyncio.sleep(self.pace_s * 2 / TYPE_STEPS)
             await el.fill(value)
-            await asyncio.sleep(self.pace_s)
+            await asyncio.sleep(self.pace_s / 2)
+
+        async def choose(testid: str, value: str) -> None:
+            await (await reach(testid)).select_option(value)
+            await asyncio.sleep(self.pace_s / 2)
 
         async def section(name: str) -> None:
             await click(f"nav-{name}")
@@ -512,11 +526,11 @@ class WorkspaceDriver:
         elif action in ("create_invite", "set_reminder"):
             await section("calendar")
             if action == "create_invite":
-                await page.get_by_test_id("invite-applicant").select_option(i)
-                await page.get_by_test_id("invite-slot").select_option(text)
+                await choose("invite-applicant", i)
+                await choose("invite-slot", text)
                 button = "invite-send"
             else:
-                await page.get_by_test_id("reminder-applicant").select_option(i)
+                await choose("reminder-applicant", i)
                 await fill("reminder-note", text)
                 button = "reminder-save"
         elif action in ("add_to_tracker", "update_tracker"):

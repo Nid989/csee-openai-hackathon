@@ -9,7 +9,7 @@ paths: [brain/forecast.py, brain/cv_check.py, ai/prompts/cv_check.md, tests/test
 
 ## Goal
 HR story: a recruiter handles applicants on LinkedIn, by email and in the team chat. What comes next depends on what the applicant wrote, so a fixed routine is not enough. Marble reads the message and forecasts the next steps.
-Done when: the notch shows the forecast live for an applicant on the mock site, and "Finish this one" runs it, with an OK before anything others can see.
+Done when: the notch shows the forecast live for an applicant on the mock site, and "Yes, take over" runs it, with an OK before anything others can see.
 
 ## Context
 - Decided 2026-12-12 by @nikibecky: forecast = the AI predicts multiple steps ahead; workflows should be less predictable; recruiting story with mock emails and chats.
@@ -31,7 +31,7 @@ Done when: the notch shows the forecast live for an applicant on the mock site, 
 - **Live data:** the brain polls `GET /api/cases` once a second while watching; `open_cases.jsonl` is only the start state and the eval set.
 - **Wire:** `forecast:state` / `forecast:clear` to the pet, `forecast:finish`, `forecast:ok {askId}`, `forecast:stop` back.
 - **Safety in the brain:** a step others can see needs the OK for exactly that open question, sends the text held by the brain, and is refused if the page already shows it as sent.
-- "Finish this one" clicks through Chrome with Playwright selectors, not the CUA agent.
+- The card asks "Shall I do the next N steps for you?"; only "Yes, take over" starts it. It clicks through Chrome with Playwright selectors, not the CUA agent. The marble reaches every element before it is clicked, filled or chosen (`reach()` in `WorkspaceDriver`).
 - **Check before recording:** `demo/hr/e2e.py` (usage in its header), own ports, does not disturb a running demo.
 
 ## Log

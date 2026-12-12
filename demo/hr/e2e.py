@@ -126,8 +126,8 @@ async def main(dist: Path, shots: Path) -> int:
                 lambda: [c["status"] != "met" for c in live.shown_checks()] == [True] * 3))
             await shot("3-simon-after-cv")
 
-            # 3. Finish this one, from the notch
-            await ui.get_by_text("Finish this one").click()
+            # 3. "Yes, take over", from the notch
+            await ui.get_by_text("Yes, take over").click()
             check("Simon: waits for an OK", await until(lambda: live.ask is not None))
             check("Simon: nothing sent before the OK",
                   not site.done("A13", "ask_hiring_manager"))
@@ -145,7 +145,7 @@ async def main(dist: Path, shots: Path) -> int:
             await human("open-A06")
             await human("cv-A06")
             check("Robert: CV leads to a reply", await until(lambda: "reply_email" in steps()))
-            await ui.get_by_text("Finish this one").click()
+            await ui.get_by_text("Yes, take over").click()
             await until(lambda: live.ask is not None)
             await shot("6-robert-ok")
             await ui.get_by_text("do it myself").click()
@@ -204,7 +204,7 @@ async def main(dist: Path, shots: Path) -> int:
             print("      steps:", steps())
 
             async def finish() -> None:
-                await ui.get_by_text("Finish this one").click()
+                await ui.get_by_text("Yes, take over").click()
                 while await until(lambda: live.ask or not live.running, 60) and live.ask:
                     print(f"      OK for {live.ask['action']}: {live.ask['text']}")
                     old = live.ask

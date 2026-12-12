@@ -204,6 +204,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const roam = useRoam(roaming, pos, { width, height, petW, petH, top: islandH + ROAM_MARGIN });
   const petShown = seated || !!roam; // out roaming (or walking home): stays visible until it is back
   const at = roam ?? pos; // where the cat is drawn (and where the marble flies out of)
+  // The marble cursor comes out of the pet and rolls back into it: from the ear while the pet sits there.
+  const marbleHome = petShown ? { x: at.x + petW * 0.3, y: at.y + petH * 0.8 } : { x: left + 28, y: menuBar * 0.6 };
+  const handTarget = acting ? run?.target : view.forecast?.target;
   const idleH = Math.round(menuBar * 1.15);
   const idleW = Math.round(idleH * box.ratio);
   const idle = useNotchIdle(idleNotch, { width, notch: NOTCH, menuBar, petW: idleW, petH: idleH });
@@ -545,8 +548,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         {parked && <span className="badge" aria-hidden="true">{run?.parked || 1}</span>}
       </div>
 
-      {forecasting && view.forecast?.target && <MarbleCursor pet={pet} start={{ x: at.x + petW * 0.3, y: at.y + petH * 0.8 }} target={{ x: view.forecast.target.fx * width, y: view.forecast.target.fy * height }} paused={view.forecast.status === 'ask'} />}
-      {acting && <MarbleCursor pet={pet} start={{ x: at.x + petW * 0.3, y: at.y + petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
+      <MarbleCursor pet={pet} active={acting || (forecasting && !!view.forecast?.target)} start={marbleHome}
+        target={handTarget && { x: handTarget.fx * width, y: handTarget.fy * height }} paused={acting ? phase === 'paused' : view.forecast?.status === 'ask'} />
     </div>
   );
 }
@@ -866,19 +869,31 @@ function Check() {
 
 const MARBLE_CURSOR = 26;
 
-function MarbleCursor(props: { pet: PetKind; start: { x: number; y: number }; target?: { x: number; y: number }; paused: boolean }) {
-  const [pos, setPos] = useState(props.start);
+function MarbleCursor({ pet, active, start, target, paused }: {
+  pet: PetKind; active: boolean; start: { x: number; y: number }; target?: { x: number; y: number } | null; paused: boolean;
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null); // null = the marble is in the pet
+  const home = useRef(start);
+  home.current = start; // the pet walks around: roll back to where it is now
   useEffect(() => {
-    if (!props.target) return;
-    const id = requestAnimationFrame(() => setPos(props.target!));
+    if (active) return setPos((p) => p ?? home.current);
+    setPos((p) => p && home.current);
+    const t = setTimeout(() => setPos(null), 800); // after the 0.75 s glide
+    return () => clearTimeout(t);
+  }, [active]);
+  useEffect(() => {
+    if (!active || !target) return;
+    // Two frames: the marble must be painted at the pet once, or it would jump instead of glide.
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setPos(target)); });
     return () => cancelAnimationFrame(id);
-  }, [props.target?.x, props.target?.y]);
+  }, [active, target?.x, target?.y]);
+  if (!pos) return null;
   // The marble is the cursor: centred on the point it acts on, a ripple each time it lands.
   const r = MARBLE_CURSOR / 2;
   return (
-    <div className={`marble-cursor ${props.paused ? 'is-paused' : ''}`} style={{ transform: `translate(${pos.x - r}px, ${pos.y - r}px)` }} aria-hidden="true">
-      {props.target && <span key={`${props.target.x},${props.target.y}`} className="marble-ripple" />}
-      <Marble size={MARBLE_CURSOR} theme={props.pet} spinning={!props.paused} />
+    <div className={`marble-cursor ${active ? '' : 'is-leaving'} ${active && paused ? 'is-paused' : ''}`} style={{ transform: `translate(${pos.x - r}px, ${pos.y - r}px)` }} aria-hidden="true">
+      {active && target && <span key={`${target.x},${target.y}`} className="marble-ripple" />}
+      <span className="marble-morph"><Marble size={MARBLE_CURSOR} theme={pet} spinning={!paused} /></span>
     </div>
   );
 }

@@ -131,6 +131,11 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .marble-ripple { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--live); opacity: 0; animation: ripple 0.6s ease-out 0.7s; }
 @keyframes ripple { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
 .marble-cursor.is-paused { animation: hover-bob 1.8s ease-in-out infinite; }
+/* Grows out of the pet when it takes over, shrinks back into it when it is done. */
+.marble-morph { display: block; animation: marble-out 0.45s var(--spring) both; }
+.marble-cursor.is-leaving .marble-morph { animation: marble-in 0.3s ease-in 0.45s both; }
+@keyframes marble-out { from { opacity: 0; transform: scale(0.2); } to { opacity: 1; transform: none; } }
+@keyframes marble-in { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.2); } }
 
 /* The island while the pet acts: one live row (step, lead, count); hover unfolds the plan below it. */
 .panel.activity { bottom: auto; justify-content: flex-start; gap: 6px; padding: 4px 14px 10px; }
@@ -169,7 +174,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 @keyframes rise { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @keyframes hover-bob { 0%, 100% { margin-top: 0; } 50% { margin-top: -4px; } }
 @media (prefers-reduced-motion: reduce) {
-  .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel, .act-steps, .step-live, .marble-ripple { animation: none; }
+  .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel, .act-steps, .step-live, .marble-ripple, .marble-morph { animation: none; }
   .island, .island-wrap, .pet-seat, .marble-cursor { transition-duration: 0.01s; }
   .pet-seat.is-walking .pet-body { animation: none; }
   .island-wrap { --island-t: 0.01s; }

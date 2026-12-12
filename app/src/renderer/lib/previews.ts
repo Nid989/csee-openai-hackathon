@@ -82,5 +82,6 @@ export const PREVIEWS: { label: string; view: View }[] = [
     { need: 'pipelines in production', status: 'missing', evidence: 'No production work listed.' },
   ] } } },
   { label: 'Quiet', view: { phase: 'watching', learning, due: [{ caseId: 'A15', name: 'Malik Osei', days: 8 }, { caseId: 'A14', name: 'Hannah Reuter', days: 6 }] } },
+  { label: 'Forecast-acting', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'acting', target: { fx: 0.68, fy: 0.6 } } } },
   { label: 'Forecast-ask', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'ask', steps: [forecast.steps[2]], ask: { id: 'a', text: 'Simon Falk applied for Data Engineer, but his CV shows no production work with Python, SQL or pipelines, only a weekend bootcamp. Should we still invite him?' } } } },
 ];

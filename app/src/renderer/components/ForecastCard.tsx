@@ -1,5 +1,6 @@
 // T0030: the forecast in the notch: what the recruiter does next, several steps ahead.
-// The list moves on as they work. "Finish this one" does the steps; each step others can see
+// The list moves on as they work. Marble asks whether to take over; only after "Yes, take over" does
+// its marble cursor do the steps. Each step others can see
 // shows its exact text first and waits for an OK.
 import { useState } from 'react';
 import type { Forecast, PetKind, PetMsg, Quiet } from '../../shared/protocol';
@@ -21,8 +22,8 @@ export function ForecastCard({ f, pet, top, send, onHide }: { f: Forecast; pet: 
     : f.status === 'finished' ? f.note ? `${f.name}: over to you` : `${f.name}: nothing left to do`
     : f.ask ? `Send this for ${f.name}?`
     : f.status === 'acting' ? `Finishing ${f.name}`
-    : `${f.name}: next ${n === 1 ? 'step' : `${n} steps`}`;
-  const sub = f.ask ? f.steps[0]?.label : f.status === 'finished' ? f.did.join(' · ') : f.situation;
+    : `Shall I do the next ${n === 1 ? 'step' : `${n} steps`} for you?`;
+  const sub = f.ask ? f.steps[0]?.label : f.status === 'finished' ? f.did.join(' · ') : f.status === 'ready' ? [f.name, f.situation].filter(Boolean).join(' · ') : f.situation;
   return (
     <div className="panel fc" style={{ top }} role="status" aria-live="polite">
       <div className="fc-head">
@@ -65,8 +66,8 @@ export function ForecastCard({ f, pet, top, send, onHide }: { f: Forecast; pet: 
             <TextButton label="Stop" onClick={() => send({ type: 'forecast:stop' })} />
           ) : (
             <>
-              <TextButton label="Hide" onClick={onHide} />
-              {f.status === 'ready' && <TextButton primary label={n === 1 ? 'Do it' : 'Finish this one'} onClick={() => send({ type: 'forecast:finish' })} />}
+              <TextButton label={f.status === 'ready' ? 'Not now' : 'Hide'} onClick={onHide} />
+              {f.status === 'ready' && <TextButton primary label="Yes, take over" onClick={() => send({ type: 'forecast:finish' })} />}
             </>
           )}
         </div>
