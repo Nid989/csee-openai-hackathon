@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { PET_BOX, Pet } from '../pets/Pet';
+import type { PetAction } from '../pets/Sprite';
 import { useBoop } from '../pets/boop';
 import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
@@ -42,6 +43,7 @@ const ROAM_SPEED = 140; // px per second
 const ROAM_REACH = 420; // px: the next spot is near the last one, so it wanders instead of jumping
 const ROAM_MARGIN = 24;
 const ROAM_EASE = 'cubic-bezier(0.37, 0, 0.63, 1)'; // ease-in-out: sets off and arrives softly
+const NOTCH_WALK_SPEED = 72; // px per second: unhurried idle stroll around the physical notch
 const REDUCED_MOTION = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered, settings }: Props) {
@@ -111,13 +113,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 90 : 300);
     return () => clearTimeout(t);
   }, [overIsland, panelOK, hoverBlocked]);
-  // T0031: Assist me shows its watching look (mascot + X) at once, before the brain's watch:state confirms.
+  // T0031: Assist me shows its watching look (mascot + stop) at once and never auto-stops on its own.
   const [starting, setStarting] = useState(false);
   useEffect(() => {
-    if (!starting) return;
-    if (phase !== 'off') return setStarting(false);
-    const t = setTimeout(() => setStarting(false), 4000); // the brain never answered: back to off
-    return () => clearTimeout(t);
+    if (starting && phase !== 'off') setStarting(false);
   }, [starting, phase]);
   const assist = () => { setPanelOpen(false); setHoverBlocked(true); setStarting(true); onWatch(true); };
   const stopAssist = () => { setStarting(false); onWatch(false); };
@@ -152,8 +151,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const learning = phase === 'watching' && !card ? view.learning : undefined;
   // T0031: watching = the mascot sits in the island's left ear, a stop button in the right one.
   const watchEars = (phase === 'watching' || phase === 'muted' || !hidden && phase === 'off') && card !== 'offer';
-  // T0032: idle (Assist me off) shows the pet alone in the left ear: no red dot, no stop button.
-  const earPet = watchEars || (hidden && !card);
+  // Idle (Assist me off, not hovered, no card): no black ears — the pet peeks from the physical notch
+  // and walks around it. Hovering the notch expands the island with the pet inside the left ear.
+  const idleNotch = hidden && !expanded && !card;
+  const earPet = watchEars || (hidden && expanded && !card);
   const ears = acting || phase === 'done' || !!learning || earPet;
   const expandedW = Math.max(PANEL, NOTCH + EAR_OPEN * 2);
   const islandW = card === 'offer' ? OFFER_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
@@ -203,16 +204,22 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const roam = useRoam(roaming, pos, { width, height, petW, petH, top: islandH + ROAM_MARGIN });
   const petShown = seated || !!roam; // out roaming (or walking home): stays visible until it is back
   const at = roam ?? pos; // where the cat is drawn (and where the marble flies out of)
+  const idleH = Math.round(menuBar * 1.15);
+  const idleW = Math.round(idleH * box.ratio);
+  const idle = useNotchIdle(idleNotch, { width, notch: NOTCH, menuBar, petW: idleW, petH: idleH });
   useEffect(() => {
+    const petRect = idleNotch
+      ? (idle.walking ? NO_RECT : [idle.x, idle.y, idleW, idleH])
+      : (!petShown || roam ? NO_RECT : [pos.x, pos.y, petW, petH]);
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
     host.setRects(dragging ? [[0, 0, width, height]] : [
       // T0031: the shut island catches the pointer a little around it too (hover near the notch opens it)
-      wide ? [left, 0, islandW, islandH] : [left - NEAR, 0, islandW + NEAR * 2, islandH + NEAR], !petShown || roam ? NO_RECT : [pos.x, pos.y, petW, petH], // roaming: click-through, the run's real clicks never land on it
+      wide ? [left, 0, islandW, islandH] : [left - NEAR, 0, islandW + NEAR * 2, islandH + NEAR], petRect, // roaming/walking: click-through, real clicks never land on it
     ]);
-  }, [petShown, !!roam, dragging, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
+  }, [idleNotch, idle.walking, idle.x, idle.y, idleW, idleH, petShown, !!roam, dragging, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
   const [seatBoop, boopSeat] = useBoop();
-  const [earBoop, boopEar] = useBoop();
+  const [idleBoop, boopIdle] = useBoop();
   useEffect(() => { // Done: the pet celebrates the result with a hop and a heart
     if (card !== 'save') return;
     const t = setTimeout(boopSeat, 450);
@@ -507,6 +514,25 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         </div>
       </div>
 
+      <div className={`notch-idle-pet ${idleNotch ? '' : 'is-hidden'} ${idle.peeking ? 'is-peeking' : ''} ${idle.walking ? 'is-walking' : ''} ${idle.side === 'right' ? 'is-right' : 'is-left'}`}
+        aria-hidden={!idleNotch}
+        style={{
+          left: idle.x, top: idle.y, width: idleW, height: idleH,
+          transition: `left ${idle.ms}ms ${ROAM_EASE}, top ${idle.ms}ms ${ROAM_EASE}, opacity 0.3s ease`,
+        }}
+        role="button" aria-label="Pet the mascot"
+        onClick={() => boopIdle()}
+        onPointerEnter={() => { if (idleNotch && !idle.walking) host.setHit(true); }}
+        onPointerLeave={() => host.setHit(false)}>
+        <span className="notch-idle-tilt" style={{ transform: `rotate(${idle.tilt}deg)` }}>
+          <span className="notch-idle-bob">
+            <span className="boop" ref={idleBoop}>
+              <Pet kind={pet} mood="idle" action={idle.action} height={idleH} />
+            </span>
+          </span>
+        </span>
+      </div>
+
       <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dragging ? 'is-dragging' : ''} ${roam ? 'is-roaming' : ''} ${roam?.walking ? 'is-walking' : ''} ${roam?.faceLeft ? 'face-left' : ''}`} aria-hidden={!petShown}
         style={{
           left: at.x, top: at.y, width: petW, height: petH,
@@ -628,6 +654,136 @@ function useGrowing(v: number) {
   const last = useRef({ v, grow: true });
   if (v !== last.current.v) last.current = { v, grow: v > last.current.v };
   return last.current.grow;
+}
+
+type NotchIdle = {
+  x: number;
+  y: number;
+  ms: number;
+  tilt: number;
+  peeking: boolean;
+  side: 'left' | 'right';
+  walking: boolean;
+  action?: PetAction;
+};
+
+type NotchArea = { width: number; notch: number; menuBar: number; petW: number; petH: number };
+
+function notchGeom({ width, notch, menuBar, petW, petH }: NotchArea) {
+  const notchLeft = (width - notch) / 2;
+  const notchRight = (width + notch) / 2;
+  const peekOut = Math.max(petW * 0.52, Math.min(petW * 0.8, 22));
+  const peekY = Math.max(1, menuBar - petH + 6);
+  const walkY = menuBar - 2;
+  return {
+    notchLeft,
+    notchRight,
+    walkY,
+    peek: (s: 'left' | 'right') => ({
+      x: s === 'left' ? notchLeft - peekOut : notchRight - (petW - peekOut),
+      y: peekY,
+      tilt: s === 'left' ? -22 : 22,
+    }),
+    corner: (s: 'left' | 'right') => ({
+      x: s === 'left' ? notchLeft - petW * 0.42 : notchRight - petW * 0.58,
+      y: walkY,
+    }),
+  };
+}
+
+/** Idle around the physical notch: peeks from one side, then steps out to walk along the underside
+ * of the notch to the opposite side, occasionally pausing under it to look around. */
+function useNotchIdle(on: boolean, area: NotchArea): NotchIdle {
+  const live = useRef(area);
+  live.current = area;
+  const sideRef = useRef<'left' | 'right'>('left');
+  const [state, setState] = useState<NotchIdle>(() => {
+    const p = notchGeom(area).peek('left');
+    return { x: p.x, y: p.y, ms: 0, tilt: p.tilt, peeking: true, side: 'left', walking: false };
+  });
+
+  // Keep the peeking pet aligned if the pet kind or viewport size changes.
+  useEffect(() => {
+    setState((cur) => {
+      if (!cur.peeking) return cur;
+      const p = notchGeom(area).peek(cur.side);
+      return { ...cur, x: p.x, y: p.y, ms: 0 };
+    });
+  }, [area.width, area.notch, area.menuBar, area.petW, area.petH]);
+
+  useEffect(() => {
+    if (!on) {
+      const p = notchGeom(live.current).peek(sideRef.current);
+      setState({ x: p.x, y: p.y, ms: 260, tilt: p.tilt, peeking: true, side: sideRef.current, walking: false });
+      return;
+    }
+    const startPeek = notchGeom(live.current).peek(sideRef.current);
+    setState({ x: startPeek.x, y: startPeek.y, ms: 380, tilt: startPeek.tilt, peeking: true, side: sideRef.current, walking: false });
+    if (REDUCED_MOTION) return;
+
+    let timer: ReturnType<typeof setTimeout>;
+    let cancelled = false;
+
+    const schedulePeek = () => {
+      if (cancelled) return;
+      const wait = 4200 + Math.random() * 3200;
+      timer = setTimeout(startWalk, wait);
+    };
+
+    const walkTo = (fromX: number, toX: number, y: number, side: 'left' | 'right', then: () => void) => {
+      if (cancelled) return;
+      const dir: PetAction = toX >= fromX ? 'walk-right' : 'walk-left';
+      const ms = clamp((Math.abs(toX - fromX) / NOTCH_WALK_SPEED) * 1000, 450, 4500);
+      setState({ x: toX, y, ms, tilt: 0, peeking: false, side, walking: true, action: dir });
+      timer = setTimeout(then, ms);
+    };
+
+    const startWalk = () => {
+      if (cancelled) return;
+      const g = notchGeom(live.current);
+      const fromSide = sideRef.current;
+      const toSide: 'left' | 'right' = fromSide === 'left' ? 'right' : 'left';
+      const cFrom = g.corner(fromSide);
+      const cTo = g.corner(toSide);
+      const dir: PetAction = toSide === 'right' ? 'walk-right' : 'walk-left';
+
+      // Step out from behind the notch edge to the corner just below the physical notch.
+      setState({ x: cFrom.x, y: cFrom.y, ms: 480, tilt: 0, peeking: false, side: fromSide, walking: true, action: dir });
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        const finishAtOpposite = () => {
+          if (cancelled) return;
+          // Brief pause at the opposite corner, then tuck up to peek from that side.
+          setState({ x: cTo.x, y: cTo.y, ms: 0, tilt: 0, peeking: false, side: toSide, walking: false });
+          timer = setTimeout(() => {
+            if (cancelled) return;
+            sideRef.current = toSide;
+            const p = notchGeom(live.current).peek(toSide);
+            setState({ x: p.x, y: p.y, ms: 520, tilt: p.tilt, peeking: true, side: toSide, walking: false });
+            schedulePeek();
+          }, 260);
+        };
+
+        // Usually pause once partway under the notch to look around, then keep walking.
+        if (Math.random() < 0.65) {
+          const frac = 0.28 + Math.random() * 0.44;
+          const midX = g.notchLeft + live.current.notch * frac - live.current.petW / 2;
+          walkTo(cFrom.x, midX, g.walkY, fromSide, () => {
+            if (cancelled) return;
+            setState({ x: midX, y: g.walkY, ms: 0, tilt: 0, peeking: false, side: fromSide, walking: false, action: 'look' });
+            timer = setTimeout(() => walkTo(midX, cTo.x, g.walkY, toSide, finishAtOpposite), 1400 + Math.random() * 1400);
+          });
+        } else {
+          walkTo(cFrom.x, cTo.x, g.walkY, toSide, finishAtOpposite);
+        }
+      }, 480);
+    };
+
+    schedulePeek();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [on]);
+
+  return state;
 }
 
 type Roam = { x: number; y: number; ms: number; walking: boolean; faceLeft: boolean };

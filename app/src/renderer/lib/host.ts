@@ -15,6 +15,8 @@ export interface PetHost {
   onEscape(fn: () => void): Off;
   /** Index into the last setRects list the cursor is over (-1: none), from main's cursor poll. */
   onHover(fn: (index: number) => void): Off;
+  /** Fires after dwelling on the ERP site for 3s while Assist me is active. */
+  onErpSuggest(fn: () => void): Off;
   // T0020: the notch settings panel
   quit(): void;
 }
@@ -22,7 +24,7 @@ export interface PetHost {
 const noop = () => () => {};
 export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
   setHit() {}, setRects() {}, setRunActive() {}, setFocus() {}, setPet() {}, watchChanged() {},
-  onPet: noop, onWatch: noop, onEscape: noop, onHover: noop,
+  onPet: noop, onWatch: noop, onEscape: noop, onHover: noop, onErpSuggest: noop,
   quit() {},
 };
 

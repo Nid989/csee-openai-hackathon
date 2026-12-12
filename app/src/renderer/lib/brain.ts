@@ -4,7 +4,7 @@ import type { BrainMsg, PetMsg } from '../../shared/protocol';
 import { createEngine } from '../../shared/engine.js';
 
 export type Source = 'brain' | 'demo';
-export interface Brain { send(msg: PetMsg): void; restart(): void; close(): void }
+export interface Brain { send(msg: PetMsg): void; restart(): void; close(): void; isConnected(): boolean }
 
 const token = new URLSearchParams(location.search).get('token');
 const URL = `ws://127.0.0.1:8787/pet${token ? `?token=${encodeURIComponent(token)}` : ''}`;
@@ -31,6 +31,7 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
   let ws: WebSocket | null = null;
   let engine: { receive(m: PetMsg): void; start(): void; stop(): void } | null = null;
   let closed = false;
+  let desiredWatch = true;
 
   const startDemo = () => {
     if (closed || engine) return;
@@ -40,11 +41,14 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
   };
 
   // Overlay with a brain: never fall back to the scripted demo (the jury would see fake sends).
-  // Reconnect every second instead, and start watching as soon as the brain answers.
+  // Reconnect every second instead, and sync Assist me state as soon as the brain answers.
   const open = () => {
     if (closed) return;
     ws = new WebSocket(URL);
-    ws.onopen = () => { onSource('brain'); ws!.send(JSON.stringify({ type: 'watch:toggle', watching: true })); };
+    ws.onopen = () => {
+      onSource('brain');
+      if (desiredWatch) ws!.send(JSON.stringify({ type: 'watch:toggle', watching: true }));
+    };
     ws.onmessage = (e) => { try { onMsg(normalize(JSON.parse(String(e.data)))); } catch { /* ignore malformed frames */ } };
     ws.onclose = () => { if (!closed) setTimeout(open, 1000); };
   };
@@ -53,6 +57,7 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
 
   return {
     send(msg) {
+      if (msg.type === 'watch:toggle') desiredWatch = msg.watching;
       if (engine) engine.receive(msg);
       else if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
     },
@@ -62,5 +67,6 @@ export function connectBrain(onMsg: (m: BrainMsg) => void, onSource: (s: Source)
       engine.start();
     },
     close() { closed = true; engine?.stop(); ws?.close(); },
+    isConnected() { return !!engine || ws?.readyState === WebSocket.OPEN; },
   };
 }
