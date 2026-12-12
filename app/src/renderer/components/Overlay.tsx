@@ -102,8 +102,14 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
   const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
   const seatX = (s: 'left' | 'right') => s === 'left' ? width - petRight - petW : left + islandW - petH * overlap;
-  const dockX = seatX(side);
-  const pos = free ? { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) } : { x: dockX, y: 2 };
+  // The pet never sits on the island: a pet over it docks on the side its centre is on. This also
+  // moves a pet parked near the notch aside while the island grows into a card or the settings panel.
+  const freePos = free && { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) };
+  const onIsland = (p: { x: number; y: number }) => p.x < left + islandW && p.x + petW > left && p.y < islandH;
+  const sideOf = (p: { x: number; y: number }): 'left' | 'right' => (p.x + petW / 2 < width / 2 ? 'left' : 'right');
+  const bumped = !dragging && freePos && onIsland(freePos) ? sideOf(freePos) : null;
+  const dockX = seatX(bumped ?? side);
+  const pos = freePos && !bumped ? freePos : { x: dockX, y: 2 };
 
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
@@ -152,8 +158,10 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     if (!g.moved) return onPetClick();
     setDragging(false);
     const nearest = (['left', 'right'] as const).reduce((a, b) => Math.hypot(pos.x - seatX(a), pos.y - 2) <= Math.hypot(pos.x - seatX(b), pos.y - 2) ? a : b);
-    const near = Math.hypot(pos.x - seatX(nearest), pos.y - 2) < DOCK_SNAP;
-    if (near) { setSide(nearest); try { localStorage.setItem(SIDE_KEY, nearest); } catch { /* lasts until restart */ } }
+    const over = onIsland(pos);
+    const near = over || Math.hypot(pos.x - seatX(nearest), pos.y - 2) < DOCK_SNAP;
+    const dockSide = over ? sideOf(pos) : nearest;
+    if (near) { setSide(dockSide); try { localStorage.setItem(SIDE_KEY, dockSide); } catch { /* lasts until restart */ } }
     setFree(near ? null : pos);
     savePos(near ? null : pos);
   };
