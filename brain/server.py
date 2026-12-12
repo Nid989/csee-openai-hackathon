@@ -24,10 +24,11 @@ from rapidfuzz import fuzz
 from websockets.asyncio.server import ServerConnection, serve
 
 import ai.llm as llm
+from ai import guard
 from brain import writer
 from brain.gate import Decision, Watcher
 from brain.mining import RoutineCandidate, Session
-from brain.plan import RoutinePlan, build_plan
+from brain.plan import RoutinePlan, build_plan, sop_to_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
 from brain.skills import SkillStore, add_rule_to_sop
 from review.digest import digest_session
@@ -636,6 +637,12 @@ class Brain:
             "source_id": snap.source_id if snap else "",
             "columns": snap.columns if snap else [],
             "values": _values(records + (snap.records if snap else [])),
+            # T0014 C4: what the user really showed, for the save gate
+            "evidence": guard.evidence_from(
+                [o for ses in offer.get("sessions") or [] for o in ses.observations],
+                origins=self.scope.origins,
+                columns=snap.columns if snap else [],
+            ),
         }
         self.offer = None
         await self.send(
@@ -664,6 +671,7 @@ class Brain:
         drafts = {
             d["rowId"]: d["text"] for d in msg.get("drafts") or [] if d.get("rowId") not in skipped
         }
+        held = self._guard_drafts(run, pf, drafts)  # T0014 C6: parked, never sent
         records = [r for r in run["records"] if r.id in drafts]
         self._score_edits(run, pf, drafts)
         plan = RunPlan(
@@ -685,6 +693,15 @@ class Brain:
             pending_rules={},
             total=len(records),
         )
+        if held:
+            await self.send(
+                {
+                    "type": "run:paused",
+                    "runId": run["run_id"],
+                    "reason": "guard",
+                    "guard": [{"rowId": rid, "reason": why} for rid, why in held.items()],
+                }
+            )
         if not records:
             await self._finish(
                 RunReport(
@@ -730,6 +747,46 @@ class Brain:
             await self._finish(report)
             return
         run["task"] = asyncio.create_task(self._drive(run))
+
+    def _guard_drafts(self, run: dict, pf: Preflight, drafts: dict[str, str]) -> dict[str, str]:
+        """T0014 C6: every draft the user did not edit must pass guard.check_draft; a failing row
+        leaves `drafts`, is handed back with the reason and never reaches the executor. (An
+        edited draft is the user's own text.)"""
+        by_id = {r.id: r for r in run["records"]}
+        held: dict[str, str] = {}
+        for rid, text in list(drafts.items()):
+            if rid not in by_id or text != pf.drafts.get(rid):
+                continue
+            ok, why = guard.check_draft(text, by_id[rid], run["sop"].message_template,
+                                        run["records"])
+            if not ok:
+                held[rid] = why
+                del drafts[rid]
+                log(f"guard: {rid} held back ({why})")
+        run["held"] = held
+        if held and run.get("trace_id"):
+            with contextlib.suppress(Exception):
+                llm.score("draft_policy_violation", True, run["trace_id"],
+                          comment="; ".join(f"{k}: {v}" for k, v in held.items()))
+        return held
+
+    def _guard_skill(self, run: dict) -> tuple[list[str], str | None]:
+        """T0014 C4: filter the SOP before the save prompt. Returns (removed, refusal reason)."""
+        clean, removed = guard.filter_skill(run["sop"], run.get("evidence") or guard.Evidence())
+        refused = guard.refusal_reason(removed)
+        if clean is not None and removed:
+            run["sop"], run["routine_plan"] = clean, sop_to_plan(clean)
+        run["refused"] = refused
+        if removed:
+            log(f"guard: SOP {'refused' if refused else 'filtered'}: {removed}")
+        if removed and run.get("trace_id"):  # scored only when the gate acted
+            with contextlib.suppress(Exception):
+                parts = [r for r in removed if not r.startswith(guard.REFUSED)]
+                if parts:
+                    llm.score("sop_filtered", len(parts), run["trace_id"], comment="; ".join(parts))
+                if refused:
+                    llm.score("sop_rejected_unsafe", True, run["trace_id"], comment=refused)
+        return [r for r in removed if not r.startswith(guard.REFUSED)], refused
 
     def _score_edits(self, run: dict, pf: Preflight, drafts: dict[str, str]) -> None:
         """The user's edit of the first drafts is the reaction to the `draft-messages` trace."""
@@ -913,17 +970,22 @@ class Brain:
         run["phase"] = "done"
         verified = len(report.verified_ids)
         can_save = run["origin"] == "discover" and verified >= 1
-        await self.send(
-            {
-                "type": "run:done",
-                "runId": report.run_id,
-                "verified": verified,
-                "failed": len(report.failed_ids) + len(report.unknown_ids),
-                "skipped": len(report.skipped_ids) + run.get("skipped", 0),
-                "handedBack": len(report.handed_back_ids),
-                "canSave": can_save,
-            }
-        )
+        removed, refused = self._guard_skill(run) if can_save else ([], None)
+        can_save = can_save and not refused
+        done_msg = {
+            "type": "run:done",
+            "runId": report.run_id,
+            "verified": verified,
+            "failed": len(report.failed_ids) + len(report.unknown_ids),
+            "skipped": len(report.skipped_ids) + run.get("skipped", 0),
+            "handedBack": len(report.handed_back_ids) + len(run.get("held") or {}),
+            "canSave": can_save,
+        }
+        if removed and can_save:
+            done_msg["removed"] = removed  # the pet shows "removed: …" before the user saves
+        if refused:
+            done_msg["saveRefused"] = refused
+        await self.send(done_msg)
         session, sop = self.session_id, run["sop"]
         explain_trace_id = llm.new_trace_id()
         planned = len(run["plan"].records) if run.get("plan") else 0
@@ -939,7 +1001,7 @@ class Brain:
 
         run["explain"] = asyncio.ensure_future(asyncio.to_thread(work))
         run["report"] = report
-        self.done = run if can_save else None
+        self.done = run if can_save or refused else None
         if not can_save:
             self._back_to_watching()
 
@@ -955,8 +1017,14 @@ class Brain:
         run = self.done
         if not run or msg.get("runId") != run["run_id"]:
             return
-        if msg.get("decision") == "save":
-            _summary, md = await run["explain"]
+        if msg.get("decision") == "save" and run.get("refused"):
+            log(f"skill not saved: {run['refused']}")
+            await self.send({"type": "skills:decision", "runId": run["run_id"],
+                             "decision": "refused", "reason": run["refused"]})
+        elif msg.get("decision") == "save":
+            summary, _md = await run["explain"]
+            summary, _dropped = guard.clean_text(summary, run.get("evidence"))
+            md = writer.skill_md(run["sop"], summary)  # rendered in code from the clean SOP
             saved = self.store.save(run["sop"], md, run["values"], plan=run.get("routine_plan"))
             log(f"skill saved: skills/{saved.id}/ (v{saved.version})")
         else:

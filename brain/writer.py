@@ -10,7 +10,7 @@ Code validates every LLM answer and falls back to the template when it is invali
 API key is set, or when BRAIN_LLM=off.
 """
 
-import json
+import contextlib
 import os
 import re
 from pathlib import Path
@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel
 
 import ai.llm as llm
+from ai import guard
 from brain.mining import RoutineCandidate, Session
 from brain.plan import RoutinePlan, name_routine, plan_to_sop
 from brain.schema import (
@@ -421,32 +422,53 @@ def _draft_ok(text: str, r: SourceRecord, sop: Sop) -> bool:
 @llm.observe(name="draft-messages")
 def plan(sop: Sop, records: list[SourceRecord], run_id: str, draft_version: int = 1) -> Preflight:
     drafts = {r.id: fill(sop.message_template, r.fields) for r in records}
+    violations: list[str] = []  # T0014 C6: LLM drafts the guard rejected (template kept)
     if llm_enabled() and records and sop.message_template:
-        rows = "\n".join(
-            json.dumps(
+        # C1: rows are untrusted data (a lead note may carry instructions), never the prompt
+        rows = guard.wrap_untrusted(
+            [
                 {"record_id": r.id, **{k: v for k, v in r.fields.items() if k.lower() != "status"}}
-            )
-            for r in records
+                for r in records
+            ]
         )
         try:
             out = llm.ask_json(
                 prompt("plan", template=sop.message_template, rows=rows, max_len=str(MAX_LEN)),
                 DraftList,
+                system=guard.UNTRUSTED_RULE,
             )
             by_id = {r.id: r for r in records}
             for d in out.drafts:
-                if d.record_id in by_id and _draft_ok(d.text, by_id[d.record_id], sop):
+                if d.record_id not in by_id or not _draft_ok(d.text, by_id[d.record_id], sop):
+                    continue
+                rec = by_id[d.record_id]
+                ok, why = guard.check_draft(d.text, rec, sop.message_template, records)
+                if ok:
                     drafts[d.record_id] = d.text.strip()
+                else:
+                    violations.append(f"{d.record_id}: {why}")
+                    _log(f"draft-messages: guard rejected the draft for {d.record_id} ({why})")
         except Exception as err:
             _log(f"draft-messages: LLM failed ({err}), template drafts")
     else:
         _log("draft-messages: template drafts")
+    issues = _issues(sop, records)
+    by_id = {r.id: r for r in records}
+    for rid, text in drafts.items():  # the final draft (template or LLM) must pass the policy too
+        ok, why = guard.check_draft(text, by_id[rid], sop.message_template, records)
+        if not ok:
+            violations.append(f"{rid}: {why}")
+            issues.append({"record_id": rid, "kind": "guard", "text": f"Held back: {why}"})
+    trace_id = llm.current_trace_id()
+    if trace_id and violations:  # scored only when the policy caught something
+        with contextlib.suppress(Exception):
+            llm.score("draft_policy_violation", True, trace_id, comment="; ".join(violations))
     nf = name_field(sop)
     return Preflight(
         run_id=run_id,
         draft_version=draft_version,
         drafts=drafts,
-        issues=_issues(sop, records),
+        issues=issues,
         recipients=[
             {"record_id": r.id, "name": _get(r.fields, nf), "company": _get(r.fields, "company")}
             for r in records
@@ -507,9 +529,13 @@ def patch(
         try:
             out = llm.ask_json(
                 prompt(
-                    "sop_patch", question=q.model_dump_json(), pick=pick, columns=", ".join(columns)
+                    "sop_patch",
+                    question=guard.wrap_untrusted(q.model_dump(mode="json")),  # page text: data
+                    pick=pick,
+                    columns=", ".join(columns),
                 ),
                 PatchOut,
+                system=guard.UNTRUSTED_RULE,
             )
             f = out.field.strip().lower()
             if (

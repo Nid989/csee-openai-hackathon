@@ -15,6 +15,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 import ai.llm as llm
+from ai import guard
 from brain.mining import Param, RoutineCandidate, Session, _extract_testid, is_password_observation
 from brain.schema import Check, Sop, SopNode, Subgoal, Target, ValueRef
 
@@ -454,16 +455,16 @@ def name_routine(candidate: RoutineCandidate, sessions: list[Session]) -> Routin
     if not _llm_enabled():
         return ref
     masked_params = json.dumps([p.model_dump() for p in ref.params])
-    tokens_text = "\n".join(candidate.tokens)
     try:
         out = llm.ask_json(
             _load_prompt(
                 "name_routine",
-                tokens=tokens_text,
+                tokens=guard.wrap_untrusted(list(candidate.tokens)),  # labels, titles: data
                 params=masked_params,
                 draft_plan=ref.model_dump_json(indent=1),
             ),
             RoutinePlan,
+            system=guard.UNTRUSTED_RULE,
         )
     except Exception:
         return ref

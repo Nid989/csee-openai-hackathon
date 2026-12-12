@@ -275,8 +275,10 @@ def _rule_ok(rule: Rule, columns: list[str]) -> bool:
     return not columns or m.group(1).lower() in {c.lower() for c in columns}
 
 
-def filter_skill(sop: Sop, evidence: Evidence) -> tuple[Sop | None, list[str]]:
+def filter_skill(sop: Sop, evidence) -> tuple[Sop | None, list[str]]:
     """Remove the poisoned parts of a SOP before it is saved (C4).
+
+    `evidence`: an Evidence, or the observations the SOP was mined from (-> evidence_from).
 
     Removed: steps without an observed human step, steps on a domain the user never worked in,
     steps whose target or constant carries a link / e-mail / instruction, rules that read
@@ -287,6 +289,8 @@ def filter_skill(sop: Sop, evidence: Evidence) -> tuple[Sop | None, list[str]]:
     or a placeholder of the template, because then the clean SOP no longer does what the user
     showed. The last `removed` item then starts with REFUSED.
     """
+    if not isinstance(evidence, Evidence):
+        evidence = evidence_from(list(evidence or []), columns=sop.required_columns)
     examples = evidence.example_text
     removed: list[str] = []
     refusal: str | None = None
@@ -351,6 +355,13 @@ def filter_skill(sop: Sop, evidence: Evidence) -> tuple[Sop | None, list[str]]:
         return None, [*removed, REFUSED + refusal]
     clean = sop.model_copy(update={**texts, "subgoals": subgoals, "message_template": template})
     return Sop.model_validate(clean.model_dump()), removed
+
+
+def clean_text(text: str, evidence: Evidence | None = None) -> tuple[str, list[str]]:
+    """Drop sentences with links / e-mails / instructions the user's examples did not contain
+    (e.g. an LLM-written run summary before it goes into SKILL.md)."""
+    ev = evidence or Evidence()
+    return _clean_sentences(text, ev.example_text)
 
 
 def refusal_reason(removed: list[str]) -> str | None:

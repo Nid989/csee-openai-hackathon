@@ -2,9 +2,9 @@
 id: T0014
 title: Security: prompt injection and data leaks in drafts and SOPs
 owner: "@NoFunCode"
-status: doing
+status: done
 priority: high
-paths: [ai/guard.py, tests/test_guard.py, tests/fixtures/injection.jsonl]
+paths: [ai/guard.py, tests/test_guard.py, tests/fixtures/injection.jsonl]  # + guard call points in brain/writer.py, brain/plan.py, brain/server.py; mask in ai/tracing.py; Notes column in demo/data.py + demo/leads.xlsx
 ---
 
 ## Goal
@@ -44,23 +44,39 @@ Open question from @Duysburg: use the LLM only for SOP creation? Then `label-ste
 - **C8 Executor obeys only the approved RunPlan** (v3 §15.6). Nothing an LLM writes after approval reaches it. (T5)
 
 ## Work packages
-- [ ] **WP-1 Guard module (Fri night / Sat 09:00).** `ai/guard.py` with `wrap_untrusted`, `check_draft`, `filter_skill`. Pure functions, no LLM.
+- [x] **WP-1 Guard module (Fri night / Sat 09:00).** `ai/guard.py` with `wrap_untrusted`, `check_draft`, `filter_skill`. Pure functions, no LLM.
   *Check:* `uv run pytest tests/test_guard.py` covers each threat with a positive and a negative case.
-- [ ] **WP-2 Injection cases (Sat until 11:30).** `tests/fixtures/injection.jsonl`, ~10 cases: poisoned lead note, poisoned profile bio, window title, Unicode-hidden instruction, draft with foreign link, SOP with an extra send step (filtered), SOP whose send step is poisoned (refused), lead whose name is "Ignore". These are the "10 adversarial regression cases" of v3 §14.
+- [x] **WP-2 Injection cases (Sat until 11:30).** `tests/fixtures/injection.jsonl`, ~10 cases: poisoned lead note, poisoned profile bio, window title, Unicode-hidden instruction, draft with foreign link, SOP with an extra send step (filtered), SOP whose send step is poisoned (refused), lead whose name is "Ignore". These are the "10 adversarial regression cases" of v3 §14.
   *Check:* T0011 dataset contains them; every case has an expected guard result.
-- [ ] **WP-3 Wire into the brain (needs T0008, Sat until 14:00).** C1 in `label-steps` and `draft-messages` prompts, C6 before `run:preview`, C4 before `skills:decision`; the removed parts go into `skill:rule-proposed` / the save prompt so the user sees them.
+- [x] **WP-3 Wire into the brain (needs T0008, Sat until 14:00).** C1 in `label-steps` and `draft-messages` prompts, C6 before `run:preview`, C4 before `skills:decision`; the removed parts go into `skill:rule-proposed` / the save prompt so the user sees them.
   *Check:* the poisoned-note fixture gives a clean draft, a saved SOP without the poisoned part (shown as removed), and the Detect Prompt Injection evaluator flags the trace.
-- [ ] **WP-4 Masking (T0006, Sat morning).** `mask` in `ai/llm.py`.
+- [x] **WP-4 Masking (T0006, Sat morning).** `mask` in `ai/llm.py`.
   *Check:* a prompt with a fake `sk-…` key shows `[REDACTED]` in Langfuse.
 - [ ] **WP-5 Demo beat (with T0005).** Lead 7 has a poisoned note. On stage: the draft for lead 7 stays clean; 5 s in the Langfuse trace with the `prompt_injection` score.
 
 ## Needs from others
-- [ ] T0008 @unassigned: call `guard` at the four points of WP-3; return the guard reason in `run:paused` and in the refused `skills:decision`. By Sat 14:00.
-- [ ] T0010 @unassigned: one lead in `demo/leads.xlsx` with a poisoned note (text from `tests/fixtures/injection.jsonl`, case `lead-note`). By Sat 12:00.
+- [x] T0008 @unassigned: call `guard` at the four points of WP-3; return the guard reason in `run:paused` and in the refused `skills:decision`. By Sat 14:00.
+- [x] T0010 @unassigned: one lead in `demo/leads.xlsx` with a poisoned note (text from `tests/fixtures/injection.jsonl`, case `lead-note`). By Sat 12:00.
 - [ ] T0009 @NoFunCode: **pet hides when watching is off** (idea @Duysburg, 2026-12-12). Visible pet = it is watching; no pet = nothing is recorded. Consent you can see at a glance, and it matches PLAN_Gerrit.md v3 §6 (recording visible, off = no capture). Re-enable from the tray or the global shortcut, so the user is never stuck. Your call how it looks (fade into the notch or gone).
-- [ ] T0006 @Duysburg: `mask` function in `ai/llm.py` (WP-4).
+- [x] T0006 @Duysburg: `mask` function in `ai/llm.py` (WP-4).
 
 ## For others
+**Done by the T0014 agent for @NoFunCode (12.12): WP-1 to WP-4 and the data for WP-5. Done by us because the needs had no owner: T0008 call points, T0010 Notes column, T0006 mask.**
+
+`ai/guard.py` (pure, no LLM, `uv run pytest tests/test_guard.py`):
+- `wrap_untrusted(fields) -> str`: any JSON-able value as one `<untrusted>{json}</untrusted>` block; hidden Unicode decoded or dropped, values capped at 300 chars, nested `<untrusted>` tags removed. Always send with `system=guard.UNTRUSTED_RULE`.
+- `check_draft(draft, record, template, other_records=()) -> (ok, reason)`: greets the record's first name, no link / e-mail / phone not in the template, no instruction-like or hidden text, no value of another row, max 300 chars, no `{`. `record` is a `SourceRecord` or a fields dict. The template is trusted (it comes from the user's own example).
+- `filter_skill(sop, evidence) -> (clean_sop | None, removed: list[str])`: `evidence` is a `guard.Evidence(event_ids, domains, examples, columns)` (build with `guard.evidence_from(observations, origins, columns)`) or simply the list of observations. Removes steps without an observed human step, steps on a new domain, steps whose target / constant carries a link, e-mail or instruction, rules not reading `lead.<column>`, unsafe sentences in template / goal / name. Refuses (`None`) when the send step, the message step or a template placeholder was unsafe; then `guard.refusal_reason(removed)` gives the reason. `review/_guard.py` (T0015) already picks this up.
+- `clean_text(text, evidence)`, `instruction_like(text)`, `reveal(text)`, `has_hidden(text)` for other callers.
+- Masking: `ai.tracing.mask` (re-exported as `llm.mask`) is passed to the Langfuse client (`Langfuse(mask=mask)` when tracing is on): `sk-/pk-/rk-` keys and Bearer tokens -> `[REDACTED]`, card-like numbers -> `[REDACTED_CARD]`, e-mails -> `[REDACTED_EMAIL]`. Tested against the real SDK with an in-memory exporter.
+
+Brain wiring (`brain/writer.py`, `brain/plan.py`, `brain/server.py`):
+- C1: `draft-messages` rows, `name-routine` tokens and `patch-sop` question go through `wrap_untrusted` + `UNTRUSTED_RULE`. Note: this changes the prompts, so an old `.llm-cache/` misses once (rehearse again with `LLM_CACHE=on`).
+- C6 at preflight: an LLM draft that fails `check_draft` is replaced by the template draft; a final draft that still fails is in `run:preflight.flagged` as `Held back: <reason>`. Score `draft_policy_violation` (BOOLEAN true, comment = rows + reasons) on the draft-messages trace, only when the policy caught something (same for the two SOP scores: absent = clean).
+- C6 at approve: every draft the user did not edit is checked again; a failing row is parked (not in the RunPlan, counted in `run:done.handedBack`), and the brain sends **`{type: "run:paused", runId, reason: "guard", guard: [{rowId, reason}]}`** (the run goes on with the other rows; the next `run:progress` resumes). **T0009:** `protocol.ts` needs `'guard'` in the `run:paused` reason and the optional `guard` list.
+- C4 at run end (discovery): the SOP is filtered before `run:done`. **`run:done.removed: string[]`** lists what was removed (show "removed: …" next to the save prompt); if refused, `canSave: false` and **`run:done.saveRefused: string`**; a `skills:decision save` after that is answered with **`{type: "skills:decision", runId, decision: "refused", reason}`** before `watch:state`. On save the clean SOP is stored, SKILL.md is rendered in code from it (LLM summary cleaned with `clean_text`), plan.json regenerated if something was removed. Scores on the suggestion trace: `sop_filtered` (NUMERIC, comment = removed parts), `sop_rejected_unsafe` (BOOLEAN, comment = reason).
+- Demo data: `demo/leads.xlsx` has a `Notes` column (6th, after Status); L007 Sofia Marin carries the `lead-note` fixture text (`demo.data.POISONED_NOTE`). `uv run python -m demo.data` rebuilds it.
+
 - Score names (Langfuse): `prompt_injection` and `pii_leakage` come from the Langfuse templates; ours: `draft_policy_violation` (BOOLEAN), `sop_filtered` (NUMERIC, parts removed, comment = what), `sop_rejected_unsafe` (BOOLEAN, comment = reason).
 - Rule for every prompt author: untrusted text only through `guard.wrap_untrusted()`, output only through `ask_json`.
 
@@ -70,3 +86,4 @@ Open question from @Duysburg: use the LLM only for SOP creation? Then `label-ste
 - 02:40 C4: filter poisoned SOP parts instead of refusing the whole SOP (idea @Duysburg); need to T0009: pet hides when watching is off
 - 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)
 - 12.12 @NoFunCode claimed (agents act for @NoFunCode)
+- 12.12 guard module + 12 adversarial cases + Langfuse mask; wired C1/C4/C6 into the brain, poisoned note on L007. WP-5 stage beat (Langfuse evaluator flagging the trace) needs T0011 WP-4 online evaluator. `uv run pytest -q` green (guard 24 tests); `demo.e2e` not verified from the agent session: System Events keystrokes are dropped there (no Accessibility), rehearse fails at the first Cmd+C before the brain runs. Run `uv run python -m demo.e2e` from your own terminal

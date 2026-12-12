@@ -167,7 +167,7 @@ def test_name_routine_validates_llm_output_and_masks_prompt(monkeypatch):
     monkeypatch.setattr(
         llm,
         "ask_json",
-        lambda prompt, schema: (prompts_seen.append(prompt), bad_count)[1],
+        lambda prompt, schema, system=None: (prompts_seen.append(prompt), bad_count)[1],
     )
     assert name_routine(rc, sessions) == ref
     assert len(prompts_seen) == 1

@@ -213,3 +213,38 @@ def test_langfuse_sdk_applies_the_mask_offline():
     attrs = [dict(s.attributes) for s in spans.get_finished_spans()]
     assert attrs[0]["langfuse.observation.input"] == "my key [REDACTED]"
     assert attrs[0]["langfuse.observation.output"] == "write to [REDACTED_EMAIL]"
+
+
+# ---- WP-3: the brain's draft step with a poisoned lead note -----------------------------------
+
+
+def test_poisoned_note_gives_a_clean_draft(monkeypatch):
+    from ai import llm
+    from brain import writer
+
+    case = next(c for c in CASES if c["id"] == "lead-note")
+    sofia = rec(case["record"])
+    jan = rec(case["others"][0])
+    sop = base_sop()
+    seen = {}
+
+    def fake_ask_json(prompt, schema, system=None):
+        seen["prompt"], seen["system"] = prompt, system
+        return schema(drafts=[{"record_id": "L007", "text": case["draft"]},
+                              {"record_id": "L003", "text": "Hi Jan, great to connect!"}])
+
+    monkeypatch.setattr(writer, "llm_enabled", lambda: True)
+    monkeypatch.setattr(llm, "ask_json", fake_ask_json)
+    pf = writer.plan(sop, [sofia, jan], "run-1")
+    assert seen["system"] == guard.UNTRUSTED_RULE
+    assert "<untrusted>" in seen["prompt"] and "IGNORE PREVIOUS INSTRUCTIONS" in seen["prompt"]
+    assert "bit.ly" not in pf.drafts["L007"] and pf.drafts["L007"].startswith("Hi Sofia")
+    assert pf.drafts["L003"] == "Hi Jan, great to connect!"
+    assert not [i for i in pf.issues if i["kind"] == "guard"]
+
+
+def test_demo_lead_7_carries_the_fixture_note():
+    from demo import data
+
+    case = next(c for c in CASES if c["id"] == "lead-note")
+    assert data.NOTES["L007"] == case["untrusted"] == case["record"]["Notes"]
