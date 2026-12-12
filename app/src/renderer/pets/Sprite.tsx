@@ -47,22 +47,11 @@ function anims(c: number[]): Record<Mood, Anim> {
   };
 }
 
-export type PetAction = 'walk-left' | 'walk-right' | 'look';
-
-function actionAnims(c: number[]): Record<PetAction, Anim> {
-  return {
-    'walk-right': { frames: range(1, c[1]), fps: 8, loop: true },
-    'walk-left': { frames: range(2, c[2]), fps: 8, loop: true },
-    look: { frames: range(9, c[9]), fps: 4, loop: true },
-  };
-}
-
 const ANIMS = Object.fromEntries(Object.entries(SHEETS).map(([k, s]) => [k, anims(s.counts)])) as Record<PetKind, Record<Mood, Anim>>;
-const ACTION_ANIMS = Object.fromEntries(Object.entries(SHEETS).map(([k, s]) => [k, actionAnims(s.counts)])) as Record<PetKind, Record<PetAction, Anim>>;
 
-/** Current sprite cell for a mood (or an explicit walk/look action). Static under prefers-reduced-motion. */
-function useCell(kind: PetKind, mood: Mood, action?: PetAction): Cell {
-  const anim = action ? ACTION_ANIMS[kind][action] : ANIMS[kind][mood];
+/** Current sprite cell for a mood. Static (rest frame) under prefers-reduced-motion. */
+function useCell(kind: PetKind, mood: Mood): Cell {
+  const anim = ANIMS[kind][mood];
   const [state, setState] = useState({ anim, i: 0 });
 
   useEffect(() => {
@@ -85,9 +74,9 @@ function useCell(kind: PetKind, mood: Mood, action?: PetAction): Cell {
 }
 
 /** A pet from its sprite sheet, standing on the bottom edge of a `width` x `height` box. */
-export function Sprite({ kind, mood, action, height = 64, width }: { kind: PetKind; mood: Mood; action?: PetAction; height?: number; width: number }) {
+export function Sprite({ kind, mood, height = 64, width }: { kind: PetKind; mood: Mood; height?: number; width: number }) {
   const sheet = SHEETS[kind];
-  const [row, col] = useCell(kind, mood, action);
+  const [row, col] = useCell(kind, mood);
   const h = height * (sheet.zoom ?? 1);
   const w = (h * sheet.cellW) / sheet.cellH;
   return (
