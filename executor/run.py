@@ -428,16 +428,21 @@ class RunImpl:
             return _Pending("skipped", f"already marked {rec.status.strip()} in the sheet")
 
         entry = self.ledger.get(run_id, rec.id)
-        if not entry and self.ledger.sent_elsewhere(self.plan.source_id, rec.id, run_id):
-            # an earlier run delivered it (maybe its Status write failed): never a second message
-            return _Pending("skipped", "already sent in an earlier run (ledger)")
+        if not entry and (earlier := self.ledger.earlier(self.plan.source_id, rec.id, run_id)):
+            if earlier["state"] == "verified":
+                # an earlier run delivered it (maybe its Status write failed): never a second message
+                return _Pending("skipped", "already sent in an earlier run (ledger)")
+            # that run crashed mid-send or could not confirm it: take it over and check the conversation
+            entry = self.ledger.mark(run_id, rec.id, "unknown", source=self.plan.source_id, record=rec.id,
+                                     **{k: earlier.get(k) for k in ("url", "text", "target")})
         if entry:
             if entry["state"] == "verified":
                 ctx.verified = True
             else:  # pending/unknown: never resend blindly, look at the conversation first
                 drv = next((d for d in self.drivers if hasattr(d, "reconcile")), None)
                 found = False
-                if drv is not None:
+                # an entry from the CUA lane names no conversation: nothing to look at, so never guess
+                if drv is not None and (entry.get("url") or entry.get("target")):
                     try:
                         found = await drv.reconcile(ctx, entry)
                     except DriverUnavailable as e:

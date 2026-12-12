@@ -10,7 +10,8 @@ import pytest
 import executor.cua_agent as graph_mod
 from brain.schema import RunPlan, Sop, SopNode, Subgoal
 from executor.api import RunHooks
-from executor.cua_lane import HAND_BACK_TEXT, CuaRun, run_plan_text, sheet_title
+from executor.cua_lane import ARRIVED, HAND_BACK_TEXT, SEND_IT, CuaRun, run_plan_text, sheet_title
+from executor.ledger import Ledger
 from sensor.schema import SourceRecord
 
 
@@ -74,7 +75,7 @@ def make(tmp_path, monkeypatch, script, status):
         seen["questions"].append(q)
 
     run = CuaRun(plan(), RunHooks(on_progress=on_progress, on_question=on_question), screen=Screen(),
-                 db=tmp_path / "cp.sqlite", book=Book(status), max_steps=40)
+                 db=tmp_path / "cp.sqlite", book=Book(status), max_steps=40, ledger=Ledger(tmp_path / "ledger.json"))
     return run, model, seen
 
 
@@ -191,7 +192,8 @@ def test_brain_routes_cua_questions_through_the_island(tmp_path, monkeypatch, en
     runs = []
 
     def factory(plan, hooks):
-        runs.append(CuaRun(plan, hooks, screen=Screen(), db=tmp_path / "cp.sqlite", book=Book({rid: "Sent"}), max_steps=20))
+        runs.append(CuaRun(plan, hooks, screen=Screen(), db=tmp_path / "cp.sqlite", book=Book({rid: "Sent"}), max_steps=20,
+                           ledger=Ledger(tmp_path / "ledger.json")))
         return runs[-1]
 
     b = Brain(store=SkillStore(tmp_path), scope=Scope(workbook="leads.xlsx"), sensor_factory=lambda *a: None,
@@ -320,3 +322,88 @@ def test_a_stopped_driver_is_started_before_the_run(monkeypatch):
     monkeypatch.setattr(graph_mod.time, "sleep", lambda s: None)
     graph_mod.ensure_driver()
     assert len(started) == 1 and started[0][:4] == ["open", "-g", "-a", "CuaDriver"] and up == []
+
+
+SOURCE = "excel:leads.xlsx!Leads"
+DONE = ("finish", {"summary": "done", "rows": [{"row_id": "L001", "outcome": "sent"}, {"row_id": "L002", "outcome": "sent"}]})
+
+
+@pytest.mark.parametrize("action", [
+    ("type_text", {"app": "browser", "text": "Hi Anna", "row": "L001", "step": "search"}),  # wrong step named
+    ("click", {"app": "browser", "x": 1, "y": 1, "row": "L001", "step": "send"}),
+])
+def test_a_crash_while_sending_leaves_the_row_pending(tmp_path, monkeypatch, action):
+    run, _, _ = make(tmp_path, monkeypatch, [action], {})
+
+    def crash(name, a):
+        raise RuntimeError("laptop died")
+
+    run._screen.act = crash
+    with pytest.raises(RuntimeError):
+        asyncio.run(run.execute())
+    led = Ledger(tmp_path / "ledger.json")  # from disk, as after a restart
+    assert led.earlier(SOURCE, "L001", "r-next")["state"] == "pending"
+    assert led.earlier(SOURCE, "L002", "r-next") is None
+
+
+def test_searching_a_person_is_not_a_send(tmp_path, monkeypatch):
+    script = [("type_text", {"app": "browser", "text": "Anna Keller", "row": "L001", "step": "search"}),
+              ("finish", {"summary": "x", "rows": [{"row_id": "L001", "outcome": "handed_back"}]})]
+    run, _, _ = make(tmp_path, monkeypatch, script, {})
+    asyncio.run(run.execute())
+    assert run.ledger.earlier(SOURCE, "L001") is None
+
+
+def test_a_row_sent_by_an_earlier_run_never_reaches_the_agent(tmp_path, monkeypatch):
+    run, model, seen = make(tmp_path, monkeypatch, [DONE], {"L002": "Sent"})
+    run.ledger.mark("r-old", "L001", "verified", source=SOURCE, record="L001")
+    report = asyncio.run(run.execute())
+    assert report.skipped_ids == ["L001"] and report.verified_ids == ["L002"] and seen["questions"] == []
+    assert "L001" not in model.inputs[0]["instructions"].split("RUN PLAN")[1]
+    assert run.ledger.get("r-test", "L002")["state"] == "verified"
+
+
+@pytest.mark.parametrize("state", ["pending", "unknown"])
+@pytest.mark.parametrize("pick", [ARRIVED, SEND_IT, "skip", "not sure", None])
+def test_an_unconfirmed_earlier_send_is_asked_before_anything_is_sent(tmp_path, monkeypatch, state, pick):
+    """SPEC A5: crash after Send, new run. Only a clear "send it" lets the agent have the row. None = the human stops."""
+    run, model, seen = make(tmp_path, monkeypatch, [DONE], {"L001": "Sent", "L002": "Sent"})
+    run.ledger.mark("r-old", "L001", state, source=SOURCE, record="L001")
+
+    async def go():
+        task = asyncio.create_task(run.execute())
+        while not seen["questions"]:
+            await asyncio.sleep(0.01)
+        q = seen["questions"][0]
+        assert model.i == 0 and q.record_id == "L001"
+        if pick is None:
+            run.cancel()
+        else:
+            run.answer(q.id, next((o["id"] for o in q.options if o["title"] == pick), pick))
+        return await task
+
+    report = asyncio.run(go())
+    if pick is None:
+        assert model.i == 0 and report.unknown_ids == ["L001"] and report.verified_ids == []
+        return
+    given = "L001" in model.inputs[0]["instructions"].split("RUN PLAN")[1]
+    assert given == (pick == SEND_IT)
+    where = {ARRIVED: report.skipped_ids, SEND_IT: report.verified_ids}.get(pick, report.unknown_ids)
+    assert "L001" in where and "L002" in report.verified_ids
+
+
+def test_when_every_row_was_sent_before_the_agent_does_not_start(tmp_path, monkeypatch):
+    run, model, _ = make(tmp_path, monkeypatch, [], {})
+    for rid in ("L001", "L002"):
+        run.ledger.mark("r-old", rid, "verified", source=SOURCE, record=rid)
+    report = asyncio.run(run.execute())
+    assert model.i == 0 and report.skipped_ids == ["L001", "L002"]
+
+
+def test_stopping_after_the_message_was_typed_reports_the_row_as_unconfirmed(tmp_path, monkeypatch):
+    script = [("type_text", {"app": "browser", "text": "Hi Anna", "row": "L001", "step": "write"}), DONE]
+    run, _, _ = make(tmp_path, monkeypatch, script, {})
+    real = run._screen.act
+    run._screen.act = lambda name, a: (real(name, a), run.cancel())[0]
+    report = asyncio.run(run.execute())
+    assert report.unknown_ids == ["L001"] and "L002" in report.handed_back_ids

@@ -1,8 +1,8 @@
 # ruff: noqa: E501
 """Action ledger: a JSON file keyed by run_id + record_id that prevents a second send.
 
-Entries carry `source` + `record_id`, so `sent_elsewhere` blocks a send that ANY earlier run
-verified (not only the same run_id).
+Entries carry `source` + `record`, so `earlier` finds what ANY other run did for the same person:
+verified = never again, pending/unknown = maybe delivered, so check before anything is sent.
 
 States: pending (about to click Send) -> verified | unknown. A record that is pending or unknown is
 never sent again blindly; the executor reconciles it against the page first. `status_written` marks
@@ -43,15 +43,17 @@ class Ledger:
         """True only when this record has no entry: pending/unknown/verified all block a send."""
         return self.get(run_id, record_id) is None
 
-    def sent_elsewhere(self, source_id: str, record_id: str, run_id: str | None = None) -> bool:
-        """True when another run already has a verified send for this record of this source: a
-        new run must skip it, even if that run's Status write failed."""
+    def earlier(self, source_id: str, record_id: str, run_id: str | None = None) -> dict | None:
+        """What another run left for this record of this source: a verified send if there is one,
+        else the newest pending/unknown one (it may have been delivered), else None."""
         with self._lock:
-            return any(
-                e.get("state") == "verified" and e.get("source") == source_id
-                and e.get("record") == record_id and k != self.key(run_id or "", record_id)
-                for k, e in self._data.items()
-            )
+            found = [
+                e for k, e in self._data.items()
+                if e.get("source") == source_id and e.get("record") == record_id
+                and k != self.key(run_id or "", record_id)
+            ]
+            best = max(found, key=lambda e: (e.get("state") == "verified", e.get("ts", 0)), default=None)
+            return dict(best) if best else None
 
     def mark(self, run_id: str, record_id: str, state: str, **extra: object) -> dict:
         with self._lock:

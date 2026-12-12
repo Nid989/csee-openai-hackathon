@@ -8,7 +8,8 @@
 /apply is the public careers page: anyone can apply there, and it lands in Lea's mail.
 A model plays the applicants: they answer what Lea sends after a few seconds (DEMO_HR_REPLIES=off
 turns that off). Each answer starts a new `turn` of the case.
-State is in memory only. GET /api/state -> {"log": [{"case", "action", "text", "turn"}], "tracker"}.
+The applicant sheet is a real Excel file, demo/applicants.xlsx, kept in step both ways
+(demo/hr/sheet.py, DEMO_HR_SHEET=off turns it off). Everything else is in memory only. GET /api/state -> {"log": [{"case", "action", "text", "turn"}], "tracker"}.
 GET /api/cases -> {"run", "cases"}: what is in the inboxes now; `run` changes with every reset.
 Every link and button has a stable data-testid; after an action the page shows
 [data-testid="done-<action>-<case id>"], so the brain can verify it.
@@ -53,6 +54,14 @@ esc = html.escape
 _lock = threading.Lock()
 _log: list[dict] = []
 _tracker: dict[str, str] = {}
+NOT_CONTACTED = "Not contacted"  # people Lea added in Excel, see lead()
+_contact: dict[str, str] = {}  # case id -> when Lea last wrote, for the Excel sheet
+_next: dict[str, str] = {}  # people from Excel: what comes next, for the Notes column (T0033)
+FOLLOW_UP_DAYS = 5  # as in brain/forecast.py, which the site does not import
+# Excel is written only after an OK: for everything (auto), or for these applicants (ok)
+_excel: dict = {"auto": False, "ok": set(), "pending": []}
+CONTACT = ("send_connection", "reply_linkedin", "reply_email")
+_sheet = {"note": ""}  # what the Applicants page says about the Excel file
 _last = {"case": START[0]["id"]}
 _run = {"id": ""}
 _typing: dict[str, str] = {}  # case id -> token of the answer being written; the latest one counts
@@ -71,13 +80,59 @@ answer_fn: Callable[[dict, list[str]], str] = ask_applicant
 def cases() -> list[dict]:
     """Every applicant, the latest message first."""
     with _lock:
-        return sorted((dict(c) for c in BY_ID.values()), key=lambda c: -c["at"])
+        how: dict[str, str] = {}
+        for e in _log:
+            if e["action"] in CONTACT:
+                how.setdefault(e["case"], e["action"])
+        return sorted(({**c, "new": is_new(c["id"]), "status": _tracker.get(c["id"]) or "", "contacted": how.get(c["id"], "") if "notes" in c else ""} for c in BY_ID.values()), key=lambda c: -c["at"])
+
+
+def is_new(case_id: str) -> bool:
+    """Added in Excel, and nobody has written to them yet."""
+    return _tracker.get(case_id) == NOT_CONTACTED and case_id not in _contact
+
+
+def forget(case_id: str) -> None:
+    """Lea took a new person off the Excel list again."""
+    with _lock:
+        if is_new(case_id):
+            del BY_ID[case_id], _tracker[case_id]
+            if _last["case"] == case_id:
+                _last["case"] = START[0]["id"]
+
+
+def allow_excel(d: dict) -> bool:
+    """Lea's OK to write to her Excel file: {"auto": bool} or {"cases": [ids]}."""
+    with _lock:
+        if isinstance(d.get("auto"), bool):
+            _excel["auto"] = d["auto"]
+        elif isinstance(d.get("cases"), list):
+            _excel["ok"] |= {str(i) for i in d["cases"]} & set(BY_ID)
+        else:
+            return False
+    return True
+
+
+def lead(case_id: str, d: dict, status: str) -> None:
+    """Someone Lea typed into the Excel sheet. Until she writes to them, Excel may change them."""
+    new = {k: str(d.get(k) or "").strip()[:n] for k, n in (("applicant", 60), ("current_company", 60), ("notes", 300))}
+    with _lock:
+        if case_id in BY_ID:
+            if is_new(case_id):
+                BY_ID[case_id].update(new, role=d["role"], channel=d["channel"])
+        elif len(BY_ID) < MAX_CASES:
+            BY_ID[case_id] = {"id": case_id, **new, "role": d["role"], "channel": d["channel"], "message": "", "cv": "",
+                              "thread": [], "turn": 0, "unread": False, "at": time.time()}
+            _tracker[case_id] = status
 
 
 def reset() -> None:
     with _lock:
         _log.clear()
         _tracker.clear()
+        _contact.clear()
+        _next.clear()
+        _excel.update(auto=False, ok=set(), pending=[])
         _typing.clear()
         BY_ID.clear()
         BY_ID.update({c["id"]: {**c, "thread": list(c["thread"]), "turn": 0, "unread": False,
@@ -98,6 +153,13 @@ def act(case_id: str, action: str, text: str) -> bool:
         _log.append({"case": case_id, "action": action, "text": text, "turn": case["turn"]})
         if action in ("reply_linkedin", "reply_email"):
             case["waiting_days"] = 0  # the waiting starts again today
+        if action in CONTACT:
+            _contact[case_id] = time.strftime("%a %d %b, %H:%M")
+            if "notes" in case:
+                day = time.localtime(time.time() + FOLLOW_UP_DAYS * 86400)
+                _next[case_id] = time.strftime("Follow up on %a %d %b if no reply", day)
+            if _tracker.get(case_id) == NOT_CONTACTED:
+                _tracker[case_id] = "Contacted"
         if action in ("add_to_tracker", "update_tracker"):
             _tracker[case_id] = text or "New"
         answers = REPLIES and action in ("reply_linkedin", "reply_email") and case["turn"] < MAX_TURNS
@@ -133,9 +195,12 @@ def receive(case_id: str, text: str, token: str) -> None:
         if not text:
             return
         c = BY_ID[case_id]
+        _next.pop(case_id, None)  # they answered
         sent = [f"Lea: {e['text']}" for e in _log if e["case"] == case_id and e["turn"] == c["turn"]
                 and e["action"] in ("reply_linkedin", "reply_email")]
         said = [f"{c['applicant'].split()[0]}: {c['message']}"] if c["message"] else []
+        if "notes" in c and _tracker.get(case_id) == "Contacted":  # from Excel: Lea sees it there too
+            _tracker[case_id] = "Replied"
         c.update(thread=[*c["thread"], *said, *sent], message=text, waiting_days=0, turn=c["turn"] + 1, unread=True, at=time.time())
 
 
@@ -151,6 +216,23 @@ def apply(d: dict) -> str:
         BY_ID[case_id] = {"id": case_id, **new, "role": d["role"], "channel": "email", "thread": [],
                           "turn": 0, "unread": True, "at": time.time()}
     return case_id
+
+
+def sheet_rows() -> tuple[str, dict[str, dict]]:
+    """For the Excel sheet: the run, and every applicant (`status` None = not in the sheet yet)."""
+    with _lock:
+        return _run["id"], {
+            i: {"name": c["applicant"], "role": role_of(c), "channel": c["channel"],
+                "company": c["current_company"], "status": _tracker.get(i), "contact": _contact.get(i, ""),
+                "next": _next.get(i, "")}
+            for i, c in BY_ID.items()}
+
+
+def set_status(run: str, case_id: str, old: str | None, new: str) -> None:
+    """Lea changed the status in Excel. Dropped if the site moved on meanwhile."""
+    with _lock:
+        if _run["id"] == run and _tracker.get(case_id) == old:
+            _tracker[case_id] = new
 
 
 def done(case_id: str, *actions: str) -> list[dict]:
@@ -232,10 +314,17 @@ def waiting(c: dict) -> str:
     return f'<span class="wait">No reply for {days} days</span>' if days else ""
 
 
+def last_line(c: dict) -> str:
+    if c["message"]:
+        return c["message"]
+    sent = [e["text"] for e in done(c["id"], "reply_linkedin", "reply_email")] or [t.removeprefix("Lea: ") for t in c["thread"]]
+    return f"You: {sent[-1]}" if sent else "Not contacted yet"
+
+
 def inbox(section: str) -> str:
     items = "".join(
         f'<a class="card" data-testid="open-{c["id"]}" href="/{section}/{c["id"]}"><div class="row">{'<span class="dot" title="New"></span>' if c["unread"] else ""}<b>{esc(c["applicant"])}</b>'
-        f'<span class="muted">{esc(c["current_company"])}</span><span class="tag">{esc(role_of(c))}</span>{waiting(c)}</div><div class="prev">{esc(c["message"] or "You: " + c["thread"][-1].removeprefix("Lea: "))}</div></a>'
+        f'<span class="muted">{esc(c["current_company"])}</span><span class="tag">{esc(role_of(c))}</span>{waiting(c)}</div><div class="prev">{esc(last_line(c))}</div></a>'
         for c in cases() if c["channel"] == CHANNEL[section]
     )
     title = dict(NAV)[section]
@@ -301,6 +390,20 @@ def calendar() -> str:
     return page("calendar", "Calendar", f'<h1>Calendar</h1>{ok}{slots}<div class="card"><h2>Invite</h2>{inv}</div><div class="card"><h2>Reminder</h2>{rem}</div>')
 
 
+def excel_ok() -> str:
+    """The OK for Excel on the page itself, for when the pet is not there to ask."""
+    def button(label: str, body: dict, testid: str) -> str:
+        post = f"fetch('/api/excel',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({json.dumps(body)})}})"
+        return f'<button data-testid="{testid}" onclick="{esc(post)}">{label}</button>'
+    if _excel["auto"]:
+        return f'<div class="row"><span class="muted grow">Excel is kept up to date automatically.</span>{button("Ask me first", {"auto": False}, "excel-ask")}</div>'
+    wait = _excel["pending"]
+    if not wait:
+        return ""
+    names = ", ".join(f'{p["name"]}: {p["to"]}' for p in wait)
+    return f'<div class="row"><span class="grow">Not in Excel yet: {esc(names)}</span>{button("Update Excel", {"cases": [p["case"] for p in wait]}, "excel-ok")}</div>'
+
+
 def applicants() -> str:
     with _lock:
         rows = "".join(f'<tr><td><b>{esc(BY_ID[i]["applicant"])}</b></td><td>{esc(role_of(BY_ID[i]))}</td><td>{esc(s)} {waiting(BY_ID[i])}</td></tr>' for i, s in _tracker.items())
@@ -310,7 +413,7 @@ def applicants() -> str:
     inner = f'<b>{esc(c["applicant"])}</b><input class="grow" style="width:auto" data-testid="tracker-note" name="text" aria-label="Status" placeholder="Status">'
     f = form(action, c["id"], button, "tracker-save", f'<div class="row">{inner}</div>')
     ok = ticks(c["id"], add_to_tracker="Added", update_tracker="Saved")
-    return page("applicants", "Applicants", f'<h1>Applicants</h1><div class="card">{ok}{f}</div><div class="card"><table><tr><th>Name</th><th>Role</th><th>Status</th></tr>{rows}</table></div>')
+    return page("applicants", "Applicants", f'<h1>Applicants</h1><div class="card">{ok}{f}</div><div class="card" data-live="sheet"><table><tr><th>Name</th><th>Role</th><th>Status</th></tr>{rows}</table><p class="muted">{esc(_sheet["note"])}</p>{excel_ok()}</div>')
 
 
 def roles() -> str:
@@ -406,7 +509,8 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 return self._send(200, json.dumps({"log": _log, "tracker": _tracker}), "application/json")
         if u.path == "/api/cases":
-            return self._send(200, json.dumps({"run": _run["id"], "cases": cases()}), "application/json")
+            return self._send(200, json.dumps({"run": _run["id"], "cases": cases(),
+                              "excel": {"auto": _excel["auto"], "pending": _excel["pending"]}}), "application/json")
         body = route(u.path, parse_qs(u.query), poll="X-Poll" in self.headers)
         self._send(200 if body else 404, body or "not found")
 
@@ -417,11 +521,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, '{"ok": true}', "application/json")
         ok = False
         # JSON only: a plain cross-site form post cannot act here
-        if self.path in ("/api/act", "/api/apply") and "application/json" in (self.headers.get("Content-Type") or ""):
+        if self.path in ("/api/act", "/api/apply", "/api/excel") and "application/json" in (self.headers.get("Content-Type") or ""):
             with contextlib.suppress(ValueError, AttributeError):
                 d = json.loads(raw)
                 if self.path == "/api/apply":
                     ok = bool(apply(d))
+                elif self.path == "/api/excel":
+                    ok = allow_excel(d)
                 else:
                     ok = act(str(d.get("case")), str(d.get("action")), str(d.get("text") or ""))
         self._send(200 if ok else 400, json.dumps({"ok": ok}), "application/json")
@@ -432,6 +538,10 @@ def make_server(port: int = PORT) -> ThreadingHTTPServer:
 
 
 def main() -> None:
+    if os.environ.get("DEMO_HR_SHEET", "on") != "off":
+        from demo.hr import sheet  # only the real site touches Excel, never the tests or e2e
+
+        sheet.start()
     print(f"recruit.demo on http://{HOST}:{PORT}")
     with contextlib.suppress(KeyboardInterrupt):
         make_server().serve_forever()

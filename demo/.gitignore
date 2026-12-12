@@ -3,3 +3,5 @@
 .site-state.tmp
 __pycache__/
 ~$*
+# written by the recruiting site (demo/hr/sheet.py)
+applicants.xlsx

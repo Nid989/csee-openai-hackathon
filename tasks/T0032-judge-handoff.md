@@ -32,3 +32,4 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - 17:45 created and done by @Duysburg's agent: handoff.md, handoff.html, langfuse-handoff.md; learnings section in `docs/demo-video-storyline.md` (T0017)
 - 18:10 proof traces from Langfuse (MCP) in the Langfuse handoff and page; Marble sensor format mapped in `docs/marble-sensor-format.md`
 - 18:20 showcase 3 built: two poisoned invoices, vendor-master check, Langfuse code evaluator + rule; results in `docs/langfuse-handoff.md`. Key logging + always-visible capture pet written into the handoffs as planned (decision @Duysburg)
+- 19:05 eval evidence E1–E3 (`evals/evidence/`, @Nid989) linked into the Langfuse handoff, judge page and handoff.md

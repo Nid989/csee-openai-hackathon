@@ -36,7 +36,29 @@ Pulled with the Langfuse MCP on 2026-12-12 17:55. Times are local (UTC+1).
 | **After: the model does the work.** | [CUA `run-skill`, Sat 14:15](https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/02b3e0484360f8eaf61f0b87c60284fb) | 11 min, **$5.22**, ~2M tokens. **118 model calls** (one `cua-step-N` per agent turn, ~$0.01–0.04 each), 124 tool calls. Scores: `run_success_rate` 1.00, `executor_step_failed` false. 8 of 8 leads verified (L003–L010; L001–L002 were already sent), 0 questions, estimated 22 min saved. About **$0.65 per lead**. |
 | Failures we found by filtering on level | project, Sat | 14 × `question:unexpected_screen`, 4 × `question:several_matches` (WARNING); 2 × `cua-lane` ERROR |
 
-**Not in this project:** the first traced run from the morning (`run-d5d3770c`, session `s-8e36c846`, the 1-of-62 lane table) and the `name-routine` trace `07b2aa5c`. They are in the project the review notes were written from. Before submission: add their links here and set the shown traces to public (Langfuse trace view → Share), so judges can open them without an account.
+These two runs show the flaw a second time, in the afternoon. The original evidence from the morning is below.
+
+## Evidence from the evals (`evals/evidence/`, Langfuse project `app`)
+Pulled from Langfuse on 2026-12-12 17:20 UTC by @Nid989's agent (SDK + MCP). Each JSON holds the claim, the trace ids and links, the numbers and the scores. Link pattern: `https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/<id>`.
+
+**E1: the agent that was a script** ([`E1_agent_before_after.json`](../evals/evidence/E1_agent_before_after.json)). Same 8 leads, same brain flow:
+
+| | Before: classic executor | After: CUA lane |
+|---|---|---|
+| Run | [`run-d5d3770c`](https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/188eff94a472c834e88f79fb6a513aad), Sat 09:40 | [`run-d27b79a3`](https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/888b0efe69becaa40e128d9dca838e7a), Sat 12:14 |
+| Steps by lane | 62: selector 41, API 12, code pick 6, parked 2, **model 1** | 122, all `cua` (screenshot in, click or type out) |
+| Model calls | **1** (`gpt-6-luna`, $0.0001) | 122 (`gpt-6.2-sol`, $5.50, $0.69 per row) |
+| How "Send" ran | `POST /api/send` to our own mock site | a click on screen, like a person |
+| Outcome | 6 of 8 sent, 2 handed back (the namesakes) | **8 of 8 sent, 0 handed back, 0 questions** |
+| Score `run_success_rate` | 0.75 | 1.00 |
+
+Also in E1: the [`name-routine` call](https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/07b2aa5c8688f24913d5b3bb8e556dfd) took 14.3 s and 1,094 output tokens (~80 % of the run's LLM cost); code kept only its name and description.
+
+**How Langfuse showed it:** one look at `run-skill.output.results[].via` answered "which lane did the work?". No code reading was needed.
+
+**E2: failures caught in traces** ([`E2_failures_caught.json`](../evals/evidence/E2_failures_caught.json)): blank background screenshots (ERROR "No content produced"), 83 `cua-lane` traces with 0 model calls, one run split into 5 traces, 12 timed-out namesake questions (`question:several_matches` WARNING), and a safe human stop. Each has a trace before and a fix commit after. Open: `secret_in_prompt` = true (`card_number`) on 3 `explain-run` traces, probably a false positive from a run of digits.
+
+**E3: cost and human in the loop** ([`E3_cost_and_hitl.json`](../evals/evidence/E3_cost_and_hitl.json)): 99.9 % of the CUA cost is input. Screenshot pruning holds (5 images per prompt), but the text history grows, so step 122 costs 4.7× step 1. The ambiguity test: the agent asked about both namesakes instead of guessing; 2 of its 4 questions were false (stale page), fixed in the next run.
 
 ## What makes our use unusual
 1. **A flight recorder for a desktop agent.** We trace not only LLM calls but the sensor stream: `capture-stream` traces with every observation, Apple Accessibility events, a screenshot per click (LangfuseMedia) and the mouse trail. Input and decision sit in one session view.

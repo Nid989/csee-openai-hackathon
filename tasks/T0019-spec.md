@@ -14,7 +14,7 @@ paths: [SPEC.md]
 Was T0016 for a short time; that number belongs to Learning Mode (@Duysburg). Field names stay in code, the spec covers behaviour only. Checked against `main` at `a75dca5` by reading the code.
 
 ## Needs from others
-- [ ] T0010 @NoFunCode: G1, a `pending` or `unknown` send from an earlier run must block a new send (`executor/ledger.py: sent_elsewhere`)
+- [x] T0010 @NoFunCode: G1 (fixed by @nikibecky 2026-12-12, please review), a `pending` or `unknown` send from an earlier run must block a new send (`executor/ledger.py: sent_elsewhere`)
 - [ ] T0009 @NoFunCode: G3, show name and text of every message in the preflight card
 - [ ] T0008 @NoFunCode: G4, keep the result visible after a recall run (wait before `watch:state`)
 - [ ] T0016 @Duysburg: one live check that Mail gives no events and no images (A11)

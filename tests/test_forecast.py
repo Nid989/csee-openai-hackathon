@@ -1,6 +1,6 @@
 """T0030: code's checks on the predicted steps. No model call."""
 
-from brain.forecast import ACTIONS, RawForecast, RawStep, build_prompt, check, load
+from brain.forecast import ACTIONS, RawForecast, RawStep, build_prompt, check, load, offer
 from evals.forecast import baseline
 
 PAST, OPEN = load("past_cases"), load("open_cases")
@@ -8,8 +8,8 @@ CASE = OPEN[0]  # Clara wants a call; past cases H01-H03
 
 
 def raw(*actions, similar=("H01", "H02", "H03"), draft="Hi Clara, does Tuesday suit you?",
-        note="", slot=""):
-    return RawForecast(situation="wants a call", similar_cases=list(similar),
+        note="", slot="", opening="Clara would like a call."):
+    return RawForecast(situation="wants a call", opening=opening, similar_cases=list(similar),
                        steps=[RawStep(action=a, detail="x") for a in actions], draft=draft,
                        manager_note=note, slot=slot)
 
@@ -85,3 +85,29 @@ def test_a_long_cv_reaches_the_model_whole_and_bookkeeping_does_not():
     case = CASE.model_copy(update={"cv": cv, "turn": 7})
     prompt = build_prompt(case, ["open_cv"], PAST)
     assert "LAST-LINE" in prompt and "cv_read" not in prompt and '"turn"' not in prompt
+
+
+def test_the_offer_names_only_what_is_really_left():
+    assert offer(["check_calendar", "create_invite", "reply_linkedin"]) == "Shall I set it up?"
+    assert offer(["open_cv", "open_role"]) == "Shall I open the CV first?"
+    assert offer(["check_calendar", "reply_email"]) == "Shall I suggest some times?"
+    assert offer(["reply_email", "update_tracker"]) == "Shall I answer?"
+    assert offer(["reply_email", "update_tracker"], nudge=True) == "Shall I write a short nudge?"
+    assert offer(["reply_email", "check_calendar"]) == "Shall I answer?"
+    assert offer([]) == ""
+
+
+def test_an_opening_with_a_foreign_address_is_dropped():
+    good = check(raw("check_calendar"), CASE, [], PAST)
+    bad = check(raw("check_calendar", opening="Write to x@mail.example"), CASE, [], PAST)
+    assert good.opening == "Clara would like a call." and bad.opening == ""
+
+
+def test_what_the_recruiter_did_today_wins_over_old_cases():
+    own = PAST[0].model_copy(update={"id": "L01", "applicant": "Mia Lund",
+                                     "steps": ["open_role", "ask_hiring_manager"]})
+    fc = check(raw("open_role", "ask_hiring_manager", similar=("H01", "L01"), note="Dogs?"),
+               CASE, [], [*PAST, own])
+    assert actions(fc) == ["open_role", "ask_hiring_manager"] and fc.like == "Mia Lund"
+    assert "did today" in build_prompt(CASE, [], [*PAST, own])
+    assert "did today" not in build_prompt(CASE, [], PAST)
