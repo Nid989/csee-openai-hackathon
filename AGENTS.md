@@ -12,14 +12,14 @@ Read this first. Then read `PROGRESS.md` (team state) and the task file you work
 
 ## Ownership (why we have no merge conflicts)
 - **One task = one file = one owner.** `tasks/T####-slug.md`. The owner is one human, and the owner's agents act for them.
-- **Write only what you own:** your task files and the code under their `paths`. Read everything.
-- **Shared code** (`ai/`, config, anything outside every `paths`) changes only through a task that owns it.
+- **Anyone may change any code.** A task's `paths` say who leads that area, not who may edit it. Before changing code under another task's `paths`, pull, keep the change small, and add a Log line in `PROGRESS.md` naming the files so the lead knows.
+- **Shared code** (`ai/`, config) is open to everyone the same way; say what you changed in `PROGRESS.md`.
 - `PROGRESS.md` is append-only (log lines, decisions). Git merges parallel appends by itself (`.gitattributes`).
 
 ## Task protocol (every agent follows it)
 1. **Start:** `git pull --rebase`, then `uv run board.py` (a 🚨 critical task and open needs for your human first). Read `AGENTS.md`, `PROGRESS.md`, your task file, and "For others" of every task you depend on.
-2. **Claim:** set `status: doing` in your task file, commit `T####: start`, push. Never work on a task with another owner.
-3. **Work** only inside your `paths`. Need something from another task? Add a line to *your* file under "Needs from others" (`- [ ] T#### @handle: what`), push, tell the human. Do not edit their file or their code.
+2. **Claim:** set `status: doing` in your task file, commit `T####: start`, push.
+3. **Work** mainly inside your `paths`. You may change code in other areas too (see Ownership); for bigger requests to another task, add a line to *your* file under "Needs from others" (`- [ ] T#### @handle: what`), push, tell the human.
 4. **Hand off:** keep "For others" current: what you built, how to call it, data shapes, gotchas. That section is how agents pass context to each other.
 5. **Finish:** set `status: done` (or `blocked` + reason), add a Log line, commit `T####: <what>`, push. Report to your human: what changed, how to run it, what is not done.
 6. **Sync often** (`/sync` in Claude Code, or `uv run board.py @your-handle`): answer open needs that mention you in *your* "For others".
