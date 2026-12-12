@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import type { Allowlist, Home, PetKind } from '../../shared/protocol';
 import { SETTINGS, type ActionId, type Tab, type ToggleId, type SettingsState } from '../../shared/settings';
 import { Pet } from '../pets/Pet';
+import { useBoop } from '../pets/boop';
 import { host } from '../lib/host';
 import '../notch.css';
 
@@ -46,14 +47,21 @@ function SettingRows({ settings }: { settings: Settings; status?: string }) {
       {SETTINGS.map((s) => s.kind === 'choice' ? (
         <div key={s.id} className="setting-choice" role="radiogroup" aria-label={s.label}>
           {s.options.map((o) => (
-            <button key={o.id} type="button" role="radio" aria-checked={state[s.id] === o.id}
-              className={`pet-tile ${state[s.id] === o.id ? 'is-on' : ''}`} onClick={() => settings.choose(s.id, o.id)}>
-              <span className="pet-tile-art"><Pet kind={o.id} mood={state[s.id] === o.id ? 'attentive' : 'idle'} height={34} /></span>
-              <span>{o.label}</span>
-            </button>
+            <PetTile key={o.id} kind={o.id as PetKind} label={o.label} on={state[s.id] === o.id} onPick={() => settings.choose(s.id, o.id)} />
           ))}
         </div>
       ) : null)}
     </>
+  );
+}
+
+/** One pet in the picker: picks it, and boops it on every click (also when it is already picked). */
+function PetTile({ kind, label, on, onPick }: { kind: PetKind; label: string; on: boolean; onPick: () => void }) {
+  const [ref, boop] = useBoop();
+  return (
+    <button type="button" role="radio" aria-checked={on} className={`pet-tile ${on ? 'is-on' : ''}`} onClick={() => { boop(); onPick(); }}>
+      <span className="pet-tile-art" ref={ref}><Pet kind={kind} mood={on ? 'attentive' : 'idle'} height={34} /></span>
+      <span>{label}</span>
+    </button>
   );
 }
