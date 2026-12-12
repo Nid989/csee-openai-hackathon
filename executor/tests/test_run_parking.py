@@ -94,7 +94,8 @@ def test_learned_rule_resolves_the_second_namesake(tmp_path):
 
 def test_skip_and_self_hand_the_record_back(tmp_path):
     for choice in ("skip", "self"):
-        run, rec, browser, _xlsx = build(tmp_path / choice if False else tmp_path, "L003", "L004", run_id=f"r-{choice}")
+        (tmp_path / choice).mkdir()
+        run, rec, browser, _xlsx = build(tmp_path / choice, "L003", "L004", run_id=f"r-{choice}")
         rec.on_q = lambda q, run=run, choice=choice: run.answer(q.id, choice)
         report = asyncio.run(run.execute())
         assert report.handed_back_ids == ["L003"] and report.verified_ids == ["L004"]
@@ -216,9 +217,16 @@ def test_a_rule_added_after_parking_resolves_the_parked_record(tmp_path):
     def on_q(q):  # no answer; the user only approves a rule a moment later
         asyncio.get_running_loop().call_later(0.05, run.add_rule, q.node_id, COMPANY_RULE)
 
+    cleared = []
+
+    async def on_cleared(qid, rid):
+        cleared.append((qid, rid))
+
     rec.on_q = on_q
+    rec.on_question_cleared = on_cleared
     report = asyncio.run(run.execute())
     assert sorted(report.verified_ids) == ["L004", "L005", "L006"] and report.questions_asked == 1
+    assert cleared == [(rec.questions[0].id, "L006")]  # the pet drops the card: nobody answered it
     assert ("p-lena-fischer-lumen", "Hi Lena, quick hello.") in browser.sent
 
 
@@ -339,3 +347,60 @@ def test_profile_suggestion_ignores_doubt_none_and_failures():
                 ans(choice="zzz", confidence=0.9), ans(type="refusal"), boom, None):
         assert asyncio.run(suggest_profile(bad, rec, opts)) is None
     assert asyncio.run(suggest_profile(ans(choice="a", confidence=0.9), rec, opts[:1])) is None  # one option: no call
+
+
+def test_options_less_park_accepts_skip_and_self(tmp_path):
+    """missing_input / unexpected_screen questions have no options: "skip" and "self" still hand the
+    row back (no timeout needed) and nothing is sent."""
+    from executor.lanes import SelectorLane
+
+    for choice in ("skip", "self"):
+        d = tmp_path / choice
+        d.mkdir()
+        browser = FakeBrowser()
+
+        class Blocked(SelectorLane):
+            async def verify(self, check, node, ctx, pre):
+                return node.id != "n6"
+
+            async def detect_popup(self, node, ctx):
+                return "an unexpected dialog"
+
+        excel = excel_driver(workbook_copy(d))
+        run, rec, _b, xlsx = build(d, "L004", browser=browser, park_timeout=None,
+                                   lanes=[Blocked(browser, excel)])
+        rec.on_q = lambda q, run=run, choice=choice: run.answer(q.id, choice)
+        report = asyncio.run(asyncio.wait_for(run.execute(), 5))
+        assert rec.questions[0].options == [] and report.handed_back_ids == ["L004"]
+        assert browser.sent == [] and status_by_id(xlsx)["L004"] in (None, "")
+
+
+def test_park_timeout_comes_from_env(tmp_path, monkeypatch):
+    from executor.run import park_timeout_from_env
+
+    monkeypatch.delenv("PET_PARK_TIMEOUT_S", raising=False)
+    assert park_timeout_from_env() == 30.0
+    monkeypatch.setenv("PET_PARK_TIMEOUT_S", "0.1")
+    run, _rec, _b, _x = build(tmp_path, "L004")
+    assert run.park_timeout == 0.1
+    monkeypatch.setenv("PET_PARK_TIMEOUT_S", "0")
+    assert park_timeout_from_env() is None
+
+
+def test_a_record_sent_by_an_earlier_run_is_never_sent_again(tmp_path):
+    """Run 1 delivered L004 but its Status write failed; run 2 (new run_id, same sheet) skips it."""
+    led = Ledger(tmp_path / "ledger.json")
+    run1, _, b1, xlsx = build(tmp_path, "L004", ledger=led, run_id="run-a")
+    asyncio.run(run1.execute())
+    assert len(b1.sent) == 1
+    from openpyxl import load_workbook
+    wb = load_workbook(xlsx)
+    for row in wb["Leads"].iter_rows(min_row=2):
+        if row[0].value == "L004":
+            row[4].value = None  # as if the Status write never landed
+    wb.save(xlsx)
+    run2 = RunImpl(make_plan("L004", run_id="run-b"), Recorder(), drivers=[b2 := FakeBrowser(), excel_driver(xlsx)],
+                   ledger=Ledger(tmp_path / "ledger.json"), pace=0)
+    report = asyncio.run(run2.execute())
+    assert b2.sent == [] and report.skipped_ids == ["L004"]
+    assert any("earlier run" in (r.get("note") or "") for r in report.results)

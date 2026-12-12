@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import re
 import time
 from collections import deque
@@ -48,6 +49,17 @@ from sensor.schema import SourceRecord
 
 HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
 SECONDS_SAVED_PER_RECORD = 165
+_ENV = object()
+
+
+def park_timeout_from_env() -> float | None:
+    """PET_PARK_TIMEOUT_S: how long the run waits for answers once only parked rows are left
+    (default 30 s for the demo; 0 or less = wait forever)."""
+    try:
+        t = float(os.getenv("PET_PARK_TIMEOUT_S", "30"))
+    except ValueError:
+        t = 30.0
+    return t if t > 0 else None
 
 VERB_LABEL = {"navigate": "Open", "click": "Click", "input": "Type in", "paste": "Paste in",
               "submit": "Submit", "wait": "Wait for", "read_field": "Read", "focus_app": "Focus",
@@ -122,7 +134,7 @@ class RunImpl:
         ledger: Ledger | None = None,
         workbook_path: str | None = None,
         pace: float = 0.25,
-        park_timeout: float | None = 300.0,
+        park_timeout: float | None = _ENV,  # type: ignore[assignment]
         lanes: list[Lane] | None = None,
         decide=UNSET,
     ) -> None:
@@ -144,7 +156,7 @@ class RunImpl:
             e = next((d for d in drivers if d is not b), None)
             self.lanes = lanes or [SelectorLane(b, e)]
         self.pace = pace
-        self.park_timeout = park_timeout
+        self.park_timeout = park_timeout_from_env() if park_timeout is _ENV else park_timeout
         self._stop = _Stop(self)
 
         self._suggestions: dict[tuple, str | None] = {}
@@ -280,8 +292,16 @@ class RunImpl:
                 self.outcomes.setdefault(rec.id, "skipped")
             raise
         if res.outcome != "parked":
-            self.parked.pop(rec.id, None)
+            was = self.parked.pop(rec.id, None)
             self._done(rec, res.outcome, res.note)
+            if was is not None:  # resolved without the user (a learned rule, a re-check)
+                await self._cleared(was.question_id, rec.id)
+
+    async def _cleared(self, question_id: str, record_id: str) -> None:
+        hook = getattr(self.hooks, "on_question_cleared", None)
+        if hook:
+            with contextlib.suppress(Exception):
+                await hook(question_id, record_id)
 
     def _driver_for(self, node: SopNode) -> Driver:
         app_class = infer_app_class(node)
@@ -331,6 +351,8 @@ class RunImpl:
         sig = "|".join(o["id"] for o in options) + reason
         prev = self.parked.get(rec.id)
         self.parked[rec.id] = Parked(rec, node.id, qid, sig, self._rules_version)
+        if prev is not None and prev.question_id != qid:  # the row now waits on another step
+            await self._cleared(prev.question_id, rec.id)
         if prev is None or prev.question_id != qid or prev.sig != sig:
             q = Question(id=qid, run_id=self.plan.run_id, record_id=rec.id, node_id=node.id,
                          reason=reason, text=text, options=options, suggested_option_id=suggested,
@@ -376,6 +398,9 @@ class RunImpl:
             return _Pending("skipped", "already marked Sent in the sheet")
 
         entry = self.ledger.get(run_id, rec.id)
+        if not entry and self.ledger.sent_elsewhere(self.plan.source_id, rec.id, run_id):
+            # an earlier run delivered it (maybe its Status write failed): never a second message
+            return _Pending("skipped", "already sent in an earlier run (ledger)")
         if entry:
             if entry["state"] == "verified":
                 ctx.verified = True
@@ -476,7 +501,8 @@ class RunImpl:
         drv = self._driver_for(node)  # the browser: delivery is checked in the conversation DOM
         before = await drv.sent_count() if hasattr(drv, "sent_count") else 0
         url = await drv.current_url() if hasattr(drv, "current_url") else None
-        self.ledger.mark(run_id, rec.id, "pending", url=url, text=ctx.message_text, target=ctx.selected)
+        self.ledger.mark(run_id, rec.id, "pending", url=url, text=ctx.message_text, target=ctx.selected,
+                         source=self.plan.source_id, record=rec.id)
         try:
             res = await run_step(node, ctx, self.lanes, self._confirm, self._stop)
         except DriverUnavailable:

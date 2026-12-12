@@ -21,6 +21,8 @@ from brain.schema import Progress, Question, Rule, RunPlan, RunReport
 class RunHooks:
     on_progress: Callable[[Progress], Awaitable[None]]
     on_question: Callable[[Question], Awaitable[None]]
+    # (question_id, record_id): a parked question was resolved without the user (rule, re-check)
+    on_question_cleared: Callable[[str, str], Awaitable[None]] | None = None
 
 
 class Run:  # implemented by T0010 in executor/run.py; this stub keeps imports stable

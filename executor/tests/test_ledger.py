@@ -32,3 +32,15 @@ def test_corrupt_file_starts_empty(tmp_path):
     path = tmp_path / "l.json"
     path.write_text("{not json")
     assert Ledger(path).can_send("r1", "x")
+
+
+def test_sent_elsewhere_sees_a_verified_send_from_any_run(tmp_path):
+    from executor.ledger import Ledger
+
+    led = Ledger(tmp_path / "l.json")
+    led.mark("run-a", "L1", "pending", source="excel:x!S", record="L1")
+    assert not led.sent_elsewhere("excel:x!S", "L1", "run-b")  # pending is not a verified send
+    led.mark("run-a", "L1", "verified")
+    assert led.sent_elsewhere("excel:x!S", "L1", "run-b")
+    assert not led.sent_elsewhere("excel:x!S", "L1", "run-a")  # same run: the resume path handles it
+    assert not led.sent_elsewhere("excel:other!S", "L1", "run-b")
