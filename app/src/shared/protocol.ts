@@ -8,7 +8,8 @@ export type PetKind = 'felix' | 'pip' | 'clippy';
 export type Phase = 'off' | 'watching' | 'offer' | 'preflight' | 'working' | 'paused' | 'done' | 'muted';
 export interface Target { fx: number; fy: number }
 
-export interface Draft { rowId: string; name: string; text: string }
+/** A message draft carries `text`; a form-fill draft (Leads → CRM, Invoices → ERP) carries `fields` (field → value), shown as a table. */
+export interface Draft { rowId: string; name: string; text: string; fields?: Record<string, string> } // T0027: fields
 export interface Flag { rowId: string; issue: string }
 export interface Option { id: string; label: string; evidence: string[] }
 /** A key step of the offered routine, shown as a chip on the detailed offer card. */
@@ -24,7 +25,8 @@ export interface Learning { since: number; steps: number; paused: boolean }
 /** T0021 notch home: totals across every run (brain/home.py, skills/stats.json). */
 export interface Stats { runs: number; rowsDone: number; secondsSaved: number; since: number }
 /** A saved skill (skills/<id>/sop.json), as the Routines tab lists it. */
-export interface SavedRoutine { id: string; name: string; whenToUse: string; version: number; steps: number; apps: string[]; savedAt: number }
+export interface SavedRoutine { id: string; name: string; whenToUse: string; version: number; steps: number; apps: string[]; savedAt: number;
+  /** T0027: the Routines tab groups by workflowKey, headed by workflowName. */ workflowKey?: string; workflowName?: string }
 /** What the pet may watch. Notes folders sit in `workbooks` with the `notes:` prefix. */
 export interface Allowlist { apps: { chrome: boolean; excel: boolean; notes: boolean }; origins: string[]; workbooks: string[] }
 /** Debug recorder: observations to recordings/<stamp>.jsonl, replayable with PET_REPLAY. */
@@ -34,7 +36,7 @@ export interface Home { stats: Stats; routines: SavedRoutine[]; allowlist: Allow
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
   | ({ type: 'learn:state' } & Learning)
-  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'>; steps?: Chip[]; estimate?: Estimate | null }
+  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'>; steps?: Chip[]; estimate?: Estimate | null; /** T0027: e.g. "Leads → CRM" */ workflowName?: string; workflowKey?: string }
   | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
   | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; rowId?: string; /** the node being done */ stepId?: string; /** every planned step, on the first frame of a run */ steps?: PlanStep[] }
   | { type: 'run:question'; runId: string; questionId: string; rowId: string; prompt: string; options: Option[] }

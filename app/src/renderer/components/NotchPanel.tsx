@@ -8,6 +8,7 @@ import { ago, kpis } from '../../shared/kpis';
 import { Pet } from '../pets/Pet';
 import { host } from '../lib/host';
 import { TextButton } from './Glass';
+import { groupRoutines } from '../lib/workflows'; // T0027
 import '../notch.css';
 
 export interface Settings {
@@ -187,18 +188,30 @@ const APP_NAMES: Record<string, string> = { browser: 'Chrome', spreadsheet: 'She
 
 function RoutinesTab({ routines }: { routines?: SavedRoutine[] }) {
   if (!routines?.length) return <div className="kpi-empty">No routines yet. Do one twice and I'll offer to learn it.</div>;
+  // T0027: routines of one workflow sit under its name; routines without a workflowKey stay a plain list.
   return (
     <div className="routine-list">
-      {routines.map((r) => (
-        <div key={r.id} className="routine-row">
-          <div className="routine-head">
-            <span className="routine-name">{r.name}</span>
-            <span className="routine-apps">{r.apps.map((a) => <span key={a} className="routine-app">{APP_NAMES[a] ?? a}</span>)}</span>
-          </div>
-          <span className="setting-hint">{r.whenToUse}</span>
-          <span className="routine-meta">v{r.version} · {r.steps} steps · saved {ago(r.savedAt)}</span>
-        </div>
-      ))}
+      {groupRoutines(routines).map((g) => g.key === null
+        ? g.routines.map((r) => <RoutineRow key={r.id} r={r} />)
+        : (
+          <section key={g.key} className="routine-group" aria-label={g.name ?? 'Workflow'}>
+            <span className="routine-group-name">{g.name ?? 'Workflow'}</span>
+            {g.routines.map((r) => <RoutineRow key={r.id} r={r} />)}
+          </section>
+        ))}
+    </div>
+  );
+}
+
+function RoutineRow({ r }: { r: SavedRoutine }) {
+  return (
+    <div className="routine-row">
+      <div className="routine-head">
+        <span className="routine-name">{r.name}</span>
+        <span className="routine-apps">{r.apps.map((a) => <span key={a} className="routine-app">{APP_NAMES[a] ?? a}</span>)}</span>
+      </div>
+      <span className="setting-hint">{r.whenToUse}</span>
+      <span className="routine-meta">v{r.version} · {r.steps} steps · saved {ago(r.savedAt)}</span>
     </div>
   );
 }

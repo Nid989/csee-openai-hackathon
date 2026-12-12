@@ -4,7 +4,7 @@ import { SCENARIO } from './scenario.js';
  * @typedef {import('./protocol.ts').BrainMsg} BrainMsg
  * @typedef {import('./protocol.ts').PetMsg} PetMsg
  * @typedef {import('./protocol.ts').Draft} Draft
- * @typedef {typeof SCENARIO} Scenario
+ * @typedef {Omit<typeof SCENARIO, 'drafts'> & { drafts: Draft[]; workflowName?: string; workflowKey?: string }} Scenario // T0027
  * @typedef {'off' | 'watching' | 'offer' | 'muted' | 'preflight' | 'running' | 'paused' | 'done'} EnginePhase
  */
 
@@ -132,6 +132,8 @@ export function createEngine({
         eligibleCount: scenario.drafts.length,
         traceId: null,
         choices: ['accept', 'not_now', 'never'],
+        ...(scenario.workflowName ? { workflowName: scenario.workflowName } : {}), // T0027
+        ...(scenario.workflowKey ? { workflowKey: scenario.workflowKey } : {}), // T0027
       });
     }, scenario.offerAfterMs);
   };
@@ -367,7 +369,7 @@ export function createEngine({
             type: 'run:preflight',
             runId,
             draftVersion: activeDraftVersion,
-            drafts: scenario.drafts.map((d) => ({ ...d })),
+            drafts: scenario.drafts.map((d) => ({ ...d, ...(d.fields ? { fields: { ...d.fields } } : {}) })), // T0027
             flagged: scenario.flagged.map((f) => ({ ...f })),
           });
         }
@@ -391,7 +393,7 @@ export function createEngine({
         initialSkippedCount = skippedSet.size;
         approvedTotal = approved.length;
         verifiedCount = 0;
-        queue = approved.map((d) => ({ ...d }));
+        queue = approved.map((d) => ({ ...d, ...(d.fields ? { fields: { ...d.fields } } : {}) })); // T0027
         currentLead = null;
         currentStepIndex = 0;
         parkedLead = null;

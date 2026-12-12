@@ -7,8 +7,8 @@ import { WebSocket } from 'ws';
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-function startFakeBrainProcess() {
-  const child = spawn(process.execPath, ['scripts/fake-brain.mjs', '--fast', '--port', '0'], {
+function startFakeBrainProcess(extraArgs = []) { // T0027
+  const child = spawn(process.execPath, ['scripts/fake-brain.mjs', '--fast', '--port', '0', ...extraArgs], {
     cwd: APP_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -196,6 +196,36 @@ describe('fake-brain CLI', () => {
       child.kill('SIGINT');
       const { code } = await exitPromise;
       assert.equal(code, 0);
+    }
+  });
+});
+
+// T0027
+describe('fake-brain CLI --flow crm', () => {
+  it('offers the Leads → CRM workflow with form-fill drafts', async () => {
+    const { child, ready } = startFakeBrainProcess(['--flow', 'crm']);
+    /** @type {WebSocket | null} */
+    let ws = null;
+    try {
+      const { port } = await ready;
+      ws = new WebSocket(`ws://127.0.0.1:${port}/pet`);
+      const suggest = await new Promise((resolveMsg, rejectMsg) => {
+        const timer = setTimeout(() => rejectMsg(new Error('no pet:suggest')), 5000);
+        ws.on('message', (data) => {
+          const msg = JSON.parse(data.toString());
+          if (msg.type === 'pet:suggest') {
+            clearTimeout(timer);
+            resolveMsg(msg);
+          }
+        });
+      });
+      assert.equal(suggest.workflowName, 'Leads → CRM');
+      assert.equal(suggest.workflowKey, 'sheet|crm|click:save-contact');
+    } finally {
+      if (ws && ws.readyState === ws.OPEN) ws.close();
+      const exitPromise = new Promise((resolveExit) => child.once('exit', (code) => resolveExit(code)));
+      child.kill('SIGINT');
+      assert.equal(await exitPromise, 0);
     }
   });
 });

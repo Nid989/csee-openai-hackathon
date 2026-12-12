@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createEngine } from '../src/shared/engine.js';
-import { SCENARIO } from '../src/shared/scenario.js';
+import { CRM_SCENARIO, SCENARIO } from '../src/shared/scenario.js';
 
 function createFakeTimers(initialNow = 1_000_000) {
   let time = initialNow;
@@ -788,5 +788,30 @@ describe('createEngine', () => {
     assert.equal(timers.pendingCount(), 0);
     timers.advance(SCENARIO.offerAfterMs * 10);
     assert.equal(sent.length, 0);
+  });
+});
+
+// T0027
+describe('scenario workflow metadata', () => {
+  it('crm suggest carries workflowName/workflowKey and preflight drafts carry fields', () => {
+    const { engine, timers, sent } = setup(1_000_000, CRM_SCENARIO);
+    engine.start();
+    timers.advance(CRM_SCENARIO.offerAfterMs);
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    assert.equal(suggest.workflowName, 'Leads → CRM');
+    assert.equal(suggest.workflowKey, 'sheet|crm|click:save-contact');
+    engine.receive({ type: 'pet:choice', suggestionId: suggest.suggestionId, traceId: null, choice: 'accept' });
+    const preflight = sent.find((m) => m.type === 'run:preflight');
+    assert.ok(preflight.drafts.every((d) => d.text === '' && d.fields && 'Email' in d.fields));
+    assert.notEqual(preflight.drafts[0].fields, CRM_SCENARIO.drafts[0].fields);
+  });
+
+  it('outreach suggest has no workflow keys', () => {
+    const { engine, timers, sent } = setup();
+    engine.start();
+    timers.advance(SCENARIO.offerAfterMs);
+    const suggest = sent.find((m) => m.type === 'pet:suggest');
+    assert.equal('workflowName' in suggest, false);
+    assert.equal('workflowKey' in suggest, false);
   });
 });

@@ -11,6 +11,7 @@ import { GlassButton, TextButton } from './Glass';
 import { host, launch } from '../lib/host';
 import { isParkNote, moodOf, type View } from '../lib/state';
 import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
+import { withFieldEdits, workflowEnds, type End } from '../lib/workflows'; // T0027
 import { EAR as PEEK_EAR, Peek } from './Peek'; // T0020
 
 interface Props {
@@ -40,6 +41,13 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const [askDone, setAskDone] = useState<string | null>(null); // the ask the human just answered, until the next one
   const [reply, setReply] = useState('');
   const [snoozing, setSnoozing] = useState<string | null>(null); // "Not now" was clicked: pick 1, 2 or 5 min
+  // T0027: form-fill preflight. Which record the field table shows, and the user's edits (rowId → field → value).
+  const [fieldAt, setFieldAt] = useState(0);
+  const [fieldEdits, setFieldEdits] = useState<Record<string, Record<string, string>>>({});
+  useEffect(() => { setFieldAt(0); setFieldEdits({}); }, [preflight?.runId, preflight?.draftVersion]);
+  const skippedIds = new Set(preflight?.flagged.map((f) => f.rowId));
+  const fillDrafts = preflight?.drafts.filter((d) => d.fields && !skippedIds.has(d.rowId)) ?? [];
+  const fillDraft = fillDrafts[Math.min(fieldAt, fillDrafts.length - 1)];
   const acting = phase === 'working' || phase === 'paused';
 
   // Which card the island shows, most urgent first. A parked question rides on top of the running work.
@@ -54,8 +62,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : routine && !acting ? 'review'
     : null;
   const cardH = card === 'question' ? 44 + (question!.options.length + 2) * 40
-    : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76
-    : card === 'offer' ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0)
+    : card === 'rule' ? 60
+    : card === 'preflight' ? (preflight!.flagged.length ? 76 : 60) + (fillDraft ? 22 + Object.keys(fillDraft.fields!).length * 28 : 0) // T0027: field table
+    : card === 'offer' ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0) + (suggestion!.workflowName ? 34 : 0) // T0027: workflow row
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
     : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
     : card === 'save' && view.did?.length ? 60 + 16 + view.did.length * 20
@@ -269,6 +278,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           {card === 'offer' && suggestion && (
             <Card top={(
               <>
+                {suggestion.workflowName && <Workflow name={suggestion.workflowName} />}
                 {!!suggestion.steps?.length && (
                   <div className="chips">
                     {suggestion.steps.map((c, i) => (
@@ -312,13 +322,34 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
 
           {card === 'preflight' && preflight && (
-            <Card>
+            <Card top={fillDraft && ( // T0027: form-fill drafts show their fields, one record at a time
+              <div className="fields">
+                <div className="fields-head">
+                  <span className="fields-name">{fillDraft.name}</span>
+                  {fillDrafts.length > 1 && (
+                    <span className="fields-pager">
+                      <button type="button" aria-label="Previous" disabled={fieldAt === 0} onClick={() => setFieldAt((i) => i - 1)}>‹</button>
+                      <span className="count">{fieldAt + 1} / {fillDrafts.length}</span>
+                      <button type="button" aria-label="Next" disabled={fieldAt >= fillDrafts.length - 1} onClick={() => setFieldAt((i) => i + 1)}>›</button>
+                    </span>
+                  )}
+                </div>
+                {Object.entries(fillDraft.fields!).map(([field, value]) => (
+                  <label key={field} className="field-row">
+                    <span className="field-key">{field}</span>
+                    <input className="field-value" value={fieldEdits[fillDraft.rowId]?.[field] ?? value}
+                      onFocus={() => host.setFocus(true)} onBlur={() => host.setFocus(false)}
+                      onChange={(e) => { const v = e.target.value; setFieldEdits((all) => ({ ...all, [fillDraft.rowId]: { ...all[fillDraft.rowId], [field]: v } })); }} />
+                  </label>
+                ))}
+              </div>
+            )}>
               <Line
-                title={`${preflight.drafts.length - new Set(preflight.flagged.map((f) => f.rowId)).size} messages ready`}
+                title={`${preflight.drafts.length - skippedIds.size} ${fillDraft ? 'entries' : 'messages'} ready`}
                 sub={preflight.flagged.length ? <><span className="warn">!</span>{preflight.flagged.map((f) => f.issue).join(', ')}, skipped</> : undefined} />
               <Actions
-                no={{ label: 'Cancel', onClick: () => send({ type: 'run:cancel', runId: preflight.runId }) }}
-                yes={{ label: 'Start', onClick: () => { send({ type: 'run:approve', runId: preflight.runId, draftVersion: preflight.draftVersion, drafts: preflight.drafts, skippedIds: preflight.flagged.map((f) => f.rowId) }); onAnswered('approve'); } }} />
+                no={{ label: 'Cancel', onClick: () => { host.setFocus(false); send({ type: 'run:cancel', runId: preflight.runId }); } }}
+                yes={{ label: 'Start', onClick: () => { host.setFocus(false); send({ type: 'run:approve', runId: preflight.runId, draftVersion: preflight.draftVersion, drafts: withFieldEdits(preflight.drafts, fieldEdits), skippedIds: preflight.flagged.map((f) => f.rowId) }); /* T0027: field edits */ onAnswered('approve'); } }} />
             </Card>
           )}
 
@@ -479,6 +510,23 @@ function AppGlyph({ app }: { app: 'sheet' | 'browser' }) {
   return app === 'sheet'
     ? <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M1.5 5.5h11M1.5 9h11M5.5 5.5v7" stroke="currentColor" strokeWidth="1.2" /></svg>
     : <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M1.5 7h11M7 1.5c-2.4 3-2.4 8 0 11M7 1.5c2.4 3 2.4 8 0 11" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg>;
+}
+
+/** T0027: which workflow the offer means, e.g. [sheet] → [browser] Leads → CRM. */
+function Workflow({ name }: { name: string }) {
+  const { from, to } = workflowEnds(name);
+  return (
+    <div className="workflow">
+      <span className="workflow-ends" aria-hidden="true"><EndGlyph end={from} /><Arrow /><EndGlyph end={to} /></span>
+      <span className="workflow-name">{name}</span>
+    </div>
+  );
+}
+
+function EndGlyph({ end }: { end: End }) {
+  return end === 'pdf'
+    ? <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5h5.5L11 4v8.5H3z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /><path d="M8.5 1.5V4H11M5 7.5h4M5 10h4" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg>
+    : <AppGlyph app={end} />;
 }
 
 function Line({ title, sub, small }: { title: string; sub?: ReactNode; small?: boolean }) {

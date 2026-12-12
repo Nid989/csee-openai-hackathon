@@ -34,3 +34,39 @@ export const SCENARIO = {
   doneHoldMs: 6000,
   muteMs: 10 * 60 * 1000,
 };
+
+// T0027: second scenario, "Leads → CRM" (form-fill drafts carry `fields`, `text` stays empty).
+// Ben Hoffmann (r9) has no email: flagged and skipped up front.
+const crmEmail = (/** @type {string} */ name, /** @type {string} */ company) =>
+  company ? `${name.toLowerCase().replace(' ', '.')}@${company.toLowerCase().replace(/\s+/g, '')}.example` : '';
+
+export const CRM_SCENARIO = { // T0027
+  workflowName: 'Leads → CRM',
+  workflowKey: 'sheet|crm|click:save-contact',
+  offerAfterMs: 3500,
+  message: 'You added 2 leads to the CRM. Add the other 7?',
+  drafts: LEADS.map(([rowId, name, company]) => ({
+    rowId, name, text: '',
+    fields: { Name: name, Email: crmEmail(name, company), Company: company },
+  })),
+  flagged: [{ rowId: 'r9', issue: 'Row 9 has no email' }],
+  lead: [
+    { label: 'Copy name', target: { fx: 0.12, fy: 0.30 }, ms: 700 },
+    { label: 'Fill form', target: { fx: 0.80, fy: 0.62 }, ms: 700 },
+    { label: 'Save contact', target: { fx: 0.92, fy: 0.80 }, ms: 500 },
+  ],
+  park: {
+    rowId: 'r4',
+    prompt: 'Jan Weber is already in the CRM. Update or skip?',
+    options: [
+      { id: 'p1', label: 'Update contact', evidence: ['same email'] },
+      { id: 'p2', label: 'Skip', evidence: [] },
+    ],
+    rule: 'Contact already in the CRM: update it.',
+    autoRowId: 'r6',
+  },
+  doneHoldMs: 6000,
+  muteMs: 10 * 60 * 1000,
+};
+
+export const SCENARIOS = { outreach: SCENARIO, crm: CRM_SCENARIO }; // T0027
