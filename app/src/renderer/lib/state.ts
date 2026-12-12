@@ -1,5 +1,5 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Draft, Flag, Mood, Option, Phase, Target } from '../../shared/protocol';
+import type { BrainMsg, Draft, Flag, Mood, Option, Phase, Routine, Target } from '../../shared/protocol';
 
 export interface View {
   phase: Phase;
@@ -10,6 +10,8 @@ export interface View {
   sent?: string[];
   question?: { id: string; rowId: string; prompt: string; options: Option[] };
   rule?: { id: string; text: string };
+  /** Routines from the after-review, first one is on the card. */
+  review?: Routine[];
   result?: { runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean; saved?: boolean };
 }
 
@@ -43,13 +45,20 @@ export function reduce(view: View, msg: BrainMsg): View {
       return { ...view, phase: 'done', question: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave } };
     case 'pet:muted':
       return { phase: 'muted' };
+    case 'review:list':
+      return { ...view, review: msg.routines.length ? msg.routines : undefined };
+    case 'review:saved': {
+      const rest = view.review?.filter((r) => r.id !== msg.routineId);
+      return { ...view, review: rest?.length ? rest : undefined };
+    }
     default:
       return view;
   }
 }
 
 /** Local answers the brain does not echo: clear the card right away. */
-export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resume' | 'approve'): View {
+export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review'): View {
+  if (what === 'review') { const rest = view.review?.slice(1); return { ...view, review: rest?.length ? rest : undefined }; }
   if (what === 'approve') return view.phase === 'preflight' ? { ...view, phase: 'working', preflight: undefined } : view;
   if (what === 'resume') return view.phase === 'paused' ? { ...view, phase: 'working' } : view;
   if (what === 'question') return { ...view, question: undefined };

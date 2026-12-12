@@ -14,6 +14,7 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Rule', view: { phase: 'working', sent, run: { ...run, done: 3, label: 'Send · Jan Weber', target: { fx: 0.96, fy: 0.74 } }, rule: { id: 'preview', text: SCENARIO.park.rule } } },
   { label: 'Paused', view: { phase: 'paused', sent, run: { ...run, done: 4, label: 'Message · Paul Wagner', target: { fx: 0.80, fy: 0.68 } } } },
   { label: 'Done', view: { phase: 'done', sent: SCENARIO.drafts.map((d) => d.name).filter((n) => n !== 'Ben Hoffmann'), result: { runId: 'preview', verified: 7, failed: 0, skipped: 1, handedBack: 0, canSave: true } } },
+  { label: 'Review', view: { phase: 'watching', review: [{ id: 'preview', name: 'Message a lead', summary: 'Copied {Name}, searched it, sent greeting', count: 5, totalS: 720, offeredLive: false }] } },
   { label: 'Not now', view: { phase: 'muted' } },
   { label: 'Off', view: { phase: 'off' } },
 ];

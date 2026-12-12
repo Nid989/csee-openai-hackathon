@@ -26,7 +26,7 @@ const LEADS: [string, string, string][] = [
 
 interface Props {
   view: View; pet: PetKind; source: Source;
-  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve') => void; onPet: (p: PetKind) => void;
+  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review') => void; onPet: (p: PetKind) => void;
   onRestart: () => void; onPreview: (v: View) => void;
 }
 

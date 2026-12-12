@@ -18,4 +18,5 @@ contextBridge.exposeInMainWorld('petHost', {
   onWatch: on('watch:set'),
   onEscape: on('run:escape'),
   onRestart: on('demo:restart'),
+  onReview: on('review:open'),
 });

@@ -11,7 +11,7 @@ import { moodOf, type View } from '../lib/state';
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
-  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve') => void;
+  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review') => void;
 }
 
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
@@ -19,7 +19,8 @@ const EAR = 84;              // visible black beside the notch, room for two con
 const PANEL = 400;
 
 export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered }: Props) {
-  const { phase, run, question, rule, result, suggestion, preflight } = view;
+  const { phase, run, question, rule, result, suggestion, preflight, review } = view;
+  const routine = review?.[0];
   const [laterId, setLaterId] = useState<string | null>(null); // a parked question the user put aside
   const [remember, setRemember] = useState(true);
   const acting = phase === 'working' || phase === 'paused';
@@ -31,6 +32,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : question && laterId !== question.id ? 'question'
     : rule ? 'rule'
     : phase === 'done' && result?.canSave ? 'save'
+    : routine && !acting ? 'review'
     : null;
   const cardH = card === 'question' ? 44 + (question!.options.length + 1) * 40
     : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76 : card ? 60 : 0;
@@ -142,6 +144,17 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               <Actions
                 no={{ label: 'Just this once', onClick: () => { send({ type: 'skills:decision', runId: result.runId, decision: 'once' }); onAnswered('save'); } }}
                 yes={{ label: 'Save skill', onClick: () => { send({ type: 'skills:decision', runId: result.runId, decision: 'save' }); onAnswered('save'); } }} />
+            </Card>
+          )}
+
+          {card === 'review' && routine && (
+            <Card>
+              <Line
+                title={`Save “${routine.name}” as skill?`}
+                sub={`${routine.count}× · ~${Math.max(1, Math.round(routine.totalS / 60))} min${review!.length > 1 ? ` · ${review!.length - 1} more` : ''}`} />
+              <Actions
+                no={{ label: 'Dismiss', onClick: () => { send({ type: 'review:decision', routineId: routine.id, decision: 'dismiss' }); onAnswered('review'); } }}
+                yes={{ label: 'Save skill', onClick: () => { send({ type: 'review:decision', routineId: routine.id, decision: 'save' }); onAnswered('review'); } }} />
             </Card>
           )}
 

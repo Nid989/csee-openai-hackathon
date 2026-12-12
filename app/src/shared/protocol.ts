@@ -11,6 +11,8 @@ export interface Target { fx: number; fy: number }
 export interface Draft { rowId: string; name: string; text: string }
 export interface Flag { rowId: string; issue: string }
 export interface Option { id: string; label: string; evidence: string[] }
+/** A routine the after-review found in the watch session (T0015). */
+export interface Routine { id: string; name: string; summary: string; count: number; totalS: number; offeredLive: boolean }
 
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
@@ -21,7 +23,9 @@ export type BrainMsg =
   | { type: 'run:paused'; runId: string; reason: 'esc' | 'stop' | 'takeover' | 'scope' }
   | { type: 'run:done'; runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean }
   | { type: 'skill:rule-proposed'; runId: string; ruleId: string; text: string }
-  | { type: 'pet:muted'; untilMs: number };
+  | { type: 'pet:muted'; untilMs: number }
+  | { type: 'review:list'; routines: Routine[] }
+  | { type: 'review:saved'; routineId: string; saved: boolean; decision: string; skillId?: string; removed?: string[]; refused?: boolean; reason?: string };
 
 export type PetMsg =
   | { type: 'watch:toggle'; watching: boolean }
@@ -33,4 +37,6 @@ export type PetMsg =
   | { type: 'run:resume'; runId: string }
   | { type: 'run:cancel'; runId: string }                         // ends the run
   | { type: 'skill:rule-decision'; runId: string; ruleId: string; decision: 'save' | 'once' }
-  | { type: 'skills:decision'; runId: string; decision: 'save' | 'once' };
+  | { type: 'skills:decision'; runId: string; decision: 'save' | 'once' }
+  | { type: 'review:list' }
+  | { type: 'review:decision'; routineId: string; decision: 'save' | 'edit' | 'dismiss' };

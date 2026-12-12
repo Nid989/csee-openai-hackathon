@@ -11,12 +11,13 @@ export interface PetHost {
   onWatch(fn: (watching: boolean) => void): Off;
   onEscape(fn: () => void): Off;
   onRestart(fn: () => void): Off;
+  onReview(fn: () => void): Off;
 }
 
 const noop = () => () => {};
 export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
   setHit() {}, setRects() {}, setRunActive() {}, setPet() {}, watchChanged() {},
-  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop,
+  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop, onReview: noop,
 };
 
 const params = new URLSearchParams(location.search);

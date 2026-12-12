@@ -7,7 +7,7 @@ import { host, launch } from './lib/host';
 import { answered, initialView, reduce, type View } from './lib/state';
 import { PREVIEWS } from './lib/previews';
 
-type Answer = 'question' | 'rule' | 'save' | 'resume' | 'approve';
+type Answer = 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review';
 type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View } | { kind: 'answered'; what: Answer };
 // Local answers go through the reducer so a brain reply that lands in the same tick (rule card) is not overwritten.
 const reducer = (v: View, a: Action) => (a.kind === 'msg' ? reduce(v, a.msg) : a.kind === 'answered' ? answered(v, a.what) : a.view);
@@ -40,6 +40,7 @@ export function App() {
       host.onWatch((on) => b.send({ type: 'watch:toggle', watching: on })),
       host.onEscape(cancel),
       host.onRestart(() => b.restart()),
+      host.onReview(() => b.send({ type: 'review:list' })),
     ];
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
     const onResize = () => setSize({ w: innerWidth, h: innerHeight });
