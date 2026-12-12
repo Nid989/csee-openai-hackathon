@@ -21,6 +21,16 @@ export interface Routine { id: string; name: string; summary: string; count: num
 /** Learning Mode (T0016): since = start in ms epoch, steps = human actions seen, paused = an out-of-scope app is in front. */
 export interface Learning { since: number; steps: number; paused: boolean }
 
+/** T0021 notch home: totals across every run (brain/home.py, skills/stats.json). */
+export interface Stats { runs: number; rowsDone: number; secondsSaved: number; since: number }
+/** A saved skill (skills/<id>/sop.json), as the Routines tab lists it. */
+export interface SavedRoutine { id: string; name: string; whenToUse: string; version: number; steps: number; apps: string[]; savedAt: number }
+/** What the pet may watch. Notes folders sit in `workbooks` with the `notes:` prefix. */
+export interface Allowlist { apps: { chrome: boolean; excel: boolean; notes: boolean }; origins: string[]; workbooks: string[] }
+/** Debug recorder: observations to recordings/<stamp>.jsonl, replayable with PET_REPLAY. */
+export interface Recording { on: boolean; since?: number; path?: string; count?: number }
+export interface Home { stats: Stats; routines: SavedRoutine[]; allowlist: Allowlist; recording: Recording }
+
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
   | ({ type: 'learn:state' } & Learning)
@@ -42,7 +52,9 @@ export type BrainMsg =
   | { type: 'cua:result'; runId: string; summary: string; rows: Array<{ rowId: string; reason: string; options?: string[] }> }
   // CUA HITL prototype (executor/prototype_cua_hitl.py): the agent is unsure and waits for the human (options and/or free text).
   | { type: 'cua:ask'; runId: string; askId: string; prompt: string; options: string[] }
-  | { type: 'review:saved'; routineId: string; saved: boolean; decision: string; skillId?: string; removed?: string[]; refused?: boolean; reason?: string };
+  | { type: 'review:saved'; routineId: string; saved: boolean; decision: string; skillId?: string; removed?: string[]; refused?: boolean; reason?: string }
+  // T0021: the notch home (on connect, on home:get, after a save, a run, an allowlist change).
+  | ({ type: 'home:state' } & Home);
 
 export type PetMsg =
   | { type: 'watch:toggle'; watching: boolean }
@@ -60,4 +72,8 @@ export type PetMsg =
   | { type: 'review:decision'; routineId: string; decision: 'save' | 'edit' | 'dismiss' }
   // CUA HITL prototype: the human's answer to cua:ask, or stop the agent and take back control.
   | { type: 'cua:reply'; runId: string; askId: string; answer: string }
-  | { type: 'cua:stop'; runId: string };
+  | { type: 'cua:stop'; runId: string }
+  // T0021: notch home. allowlist:set is refused whole on a bad entry (the brain echoes what it stored).
+  | { type: 'home:get' }
+  | { type: 'allowlist:set'; allowlist: Allowlist }
+  | { type: 'record:toggle'; recording: boolean };

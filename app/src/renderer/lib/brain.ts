@@ -14,6 +14,13 @@ function normalize(m: any): BrainMsg {
   if (!m || typeof m.type !== 'string') throw new Error('bad frame');
   if (m.type === 'run:progress') return { ...m, label: m.label ?? '', parked: m.parked ?? 0 };
   if (m?.type === 'run:preflight') return { ...m, drafts: m.drafts ?? [], flagged: m.flagged ?? [] };
+  if (m.type === 'home:state') return {
+    ...m,
+    stats: { runs: 0, rowsDone: 0, secondsSaved: 0, since: 0, ...m.stats },
+    routines: m.routines ?? [],
+    allowlist: { ...m.allowlist, apps: { chrome: true, excel: true, notes: true, ...m.allowlist?.apps }, origins: m.allowlist?.origins ?? [], workbooks: m.allowlist?.workbooks ?? [] },
+    recording: m.recording ?? { on: false },
+  };
   if (m?.type === 'run:question') return { ...m, options: (m.options ?? []).map((o: any) => ({ ...o, evidence: o.evidence ?? [] })) };
   return m;
 }

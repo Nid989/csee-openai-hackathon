@@ -75,7 +75,7 @@ async function shoot(w: BrowserWindow, query: Record<string, string>, dir: strin
   const { mkdir, writeFile } = await import('node:fs/promises');
   await mkdir(dir, { recursive: true });
   for (const p of ['felix', 'pip', 'clippy']) {
-    for (const preview of ['watching', 'learning', 'learning-paused', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'review-frames', 'not-now', 'off', 'settings']) { // T0020: settings panel
+    for (const preview of ['watching', 'learning', 'learning-paused', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'review-frames', 'not-now', 'off', 'settings', 'settings-start', 'settings-apps', 'settings-routines', 'settings-settings']) { // T0020: settings panel, T0021: its tabs
       await w.loadFile(path.join(root, 'dist/renderer/index.html'), { query: { ...query, pet: p, preview } });
       await new Promise((r) => setTimeout(r, 1400));
       const img = await w.webContents.capturePage();

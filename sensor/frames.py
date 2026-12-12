@@ -127,11 +127,14 @@ LEARN_BUNDLE_IDS = {"com.google.Chrome", "com.microsoft.Excel"}
 PET_BUNDLE_IDS = {"com.github.Electron"}  # the pet runs as dev Electron; clicking it never pauses
 
 
-def learning_paused(frontmost: tuple[str, str] | None) -> bool:
-    """True when an app outside the allowlist is in front: nothing is recorded then."""
+def learning_paused(
+    frontmost: tuple[str, str] | None, allowed: set[str] | frozenset[str] | None = None
+) -> bool:
+    """True when an app outside the allowlist is in front: nothing is recorded then.
+    allowed: the user's allowlist (T0021, brain/home.py), else LEARN_BUNDLE_IDS."""
     if not frontmost:
         return False
-    return frontmost[0] not in LEARN_BUNDLE_IDS | PET_BUNDLE_IDS
+    return frontmost[0] not in (LEARN_BUNDLE_IDS if allowed is None else allowed) | PET_BUNDLE_IDS
 
 
 class FrameRecorder:

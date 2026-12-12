@@ -63,12 +63,78 @@
 .pet-tile-art { display: flex; align-items: flex-end; height: 38px; overflow: hidden; }
 
 .setting-actions { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+
+/* ---------- T0021: tabs, KPIs, recorder, apps, routines ---------- */
+.notch-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); flex: none; }
+.notch-tab {
+  flex: 1; height: 26px; border: 0; border-radius: 9px; background: none; color: var(--muted);
+  font: 600 12.5px var(--font); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: background 0.15s, color 0.15s;
+}
+.notch-tab:hover { color: #fff; }
+.notch-tab.is-on { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.notch-tab:focus-visible { outline: 2px solid var(--live); outline-offset: 1px; }
+.tab-count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.14); font-size: 10.5px; line-height: 16px; font-variant-numeric: tabular-nums; }
+/* Fixed height (NOTCH_PANEL_H) for every tab; a long list scrolls inside. */
+.notch-body {
+  display: flex; flex-direction: column; gap: 10px; height: 206px; overflow-y: auto; overscroll-behavior: contain;
+  margin-right: -6px; padding-right: 6px; scrollbar-width: thin;
+}
+.notch-body::-webkit-scrollbar { width: 4px; }
+.notch-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 2px; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: none; }
+.kpi { display: flex; flex-direction: column; gap: 3px; padding: 10px 11px; border-radius: 14px; background: rgba(255, 255, 255, 0.07); min-width: 0; }
+.kpi-value { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi-icon { font-size: 14px; }
+.kpi-label { font-size: 11px; color: var(--muted); line-height: 1.25; }
+.kpi-empty { padding: 14px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); font-size: 12.5px; color: var(--muted); text-align: center; flex: none; }
+
+.rec-row { display: flex; align-items: center; gap: 8px; margin-top: auto; flex: none; }
+.rec-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); opacity: 0.7; }
+.rec-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border: 0; border-radius: 13px;
+  background: rgba(255, 255, 255, 0.08); color: #fff; font: 600 12px var(--font); transition: background 0.15s;
+}
+.rec-btn:hover { background: rgba(255, 255, 255, 0.15); }
+.rec-btn.is-on { background: rgba(255, 90, 78, 0.18); color: var(--rec); }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rec); }
+.rec-btn.is-on .rec-dot { border-radius: 2px; animation: rec-blink 1.2s ease-in-out infinite; }
+@keyframes rec-blink { 50% { opacity: 0.35; } }
+.rec-info { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+.app-section { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.app-row { min-height: 30px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 10px; border-radius: 12px; border: 0;
+  background: rgba(255, 255, 255, 0.09); color: #fff; font: 500 12px var(--font); transition: opacity 0.2s, background 0.15s;
+}
+.pill-x { width: 18px; height: 18px; border: 0; border-radius: 50%; background: none; color: var(--muted); font: 600 13px/1 var(--font); padding: 0; }
+.pill-x:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }
+.pill-add { padding: 0 10px; color: var(--muted); background: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.pill-add:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.pill-input {
+  height: 24px; padding: 0 10px; border-radius: 12px; border: 0; outline: none; color: #fff; font: 500 12px var(--font);
+  background: rgba(255, 255, 255, 0.12); box-shadow: inset 0 0 0 1px var(--live-soft);
+}
+.pill-input::placeholder { color: var(--muted); }
+.app-section.is-off .pills { opacity: 0.4; }
+
+.routine-list { display: flex; flex-direction: column; gap: 6px; }
+.routine-row { display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); }
+.routine-head { display: flex; align-items: center; gap: 8px; }
+.routine-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.routine-apps { display: flex; gap: 4px; }
+.routine-app { font-size: 10.5px; font-weight: 600; color: var(--muted); padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
+.routine-meta { font-size: 11px; color: var(--muted); opacity: 0.8; font-variant-numeric: tabular-nums; }
 .setting-quiet { margin-left: auto; border: 0; background: none; color: var(--muted); font: 500 12px var(--font); padding: 6px 4px; }
 .setting-quiet:hover { color: #fff; }
 
 @media (prefers-reduced-motion: reduce) {
   .peek, .peek-cat, .peek-z { animation: none; transition-duration: 0.01s; }
   .pet-seat.pet-unpeek { animation: none; }
+  .rec-btn.is-on .rec-dot { animation: none; }
 }
 
 /* Pulled out of the notch: the real pet takes over the drag right where the peek was, no fade or

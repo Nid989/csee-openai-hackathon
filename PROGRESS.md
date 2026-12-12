@@ -36,12 +36,14 @@
 - 2026-12-12 11:40, CUA HITL prototype on LangGraph (`executor/prototype_cua_graph.py`): `interrupt()`/`Command(resume)` for the questions, asked one by one at the end of the run, and a SQLite checkpointer (thread_id) as memory, so a stopped run continues with `--resume`. New deps: langgraph, langgraph-checkpoint-sqlite, langchain-core. StateGraph instead of Deep Agents/create_agent because ask-at-the-end is workflow control and their summarisation would fight our screenshot pruning. Exception to `ai/llm.py`: the CUA prototypes call the langfuse.openai Responses client directly (input_image + function tools); throwaway.
 
 - 2026-12-12 11:45, CUA lane is the default executor: brain `default_run_factory` returns `executor/cua_lane.py::CuaRun` (the LangGraph CUA agent over the run plan: approved rows only, exact approved text, questions asked one by one at the end via the island's `cua:ask`, `cua:reply`/`cua:stop` back). `PET_LANE=classic` restores the step lanes (API -> selector -> vision); `PET_FAKE_EXECUTOR=1` unchanged. A row counts as verified only if the agent says sent AND the sheet Status reads Sent. Why: user asked for the graph agent as the default lane with the others disabled.
+- 2026-12-12 13:15, T0021 (@diersmann): the app allowlist lives in `skills/allowlist.json`, edited from the notch's Apps tab; env (`PET_ORIGINS`, `PET_WORKBOOK(S)`) only seeds the defaults. Why: users must choose what the pet watches without restarting with new env.
 
 ## Log
 - _(HH:MM, @who, what changed for the team)_
 - 23:50, @Duysburg, T0014 security plan (prompt injection in drafts and SOPs, guard module, 10 adversarial cases for v3 §14) and T0015 after-review plan (breadcrumbs → routines → suggested SOPs as skills). Open decisions for the team by Sat 12:00: D1 screen recording, D2 Langfuse as store, D3 priority of T0015 (see T0015). Needs to T0008/T0009/T0010 in both files
 - 22:10, @Duysburg, T0011 Langfuse online evals + video planned. Needs from T0007/T0008/T0009: `traceId` through to the pet and `POST /feedback` for the user's choice (by Sat 12:00). Learnings: `docs/langfuse-learnings.md`
 - 22:45, @Duysburg, T0013 Discord bot: one message per task, no 🔥; ticked needs leave their message, empty messages are deleted. Old messages: delete by hand.
+- 2026-12-12 13:15, T0021 (@diersmann): the notch panel has 4 tabs (Start: KPIs, Learning Mode, debug recording · Apps: allowlist · Routines: saved skills · Settings). Changed outside my paths, marked `T0021`: `brain/server.py` (home:get, allowlist:set, record:toggle handlers, home:state sends, stats in `_finish`), `sensor/frames.py` (`learning_paused` takes the allowed set), `app/src/shared/{protocol.ts,settings.ts,engine.js}`, `app/src/renderer/{App.tsx,Overlay.tsx,lib/state.ts,lib/brain.ts,lib/previews.ts}`, `app/src/main/main.ts` (shoot list). `PET_SECONDS_PER_ROW` moved to `brain/home.py`.
 
 ## Demo checklist
 - [ ] Core flow works on a clean machine / the deployed URL

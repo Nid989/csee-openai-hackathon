@@ -434,7 +434,8 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
           {activity && <Activity run={run} plan={plan} paused={phase === 'paused'} pet={pet} top={menuBar} unfolded={unfolded} />}
 
           {settingsOpen && settings && (
-            <NotchPanel settings={settings} top={menuBar} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Learning'} />
+            <NotchPanel key={view.settingsTab ?? 'start'} settings={settings} top={menuBar} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Learning'}
+              home={view.home} tab={view.settingsTab} />
           )}
 
           {acting && run && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}

@@ -1,5 +1,6 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Chip, Draft, Flag, Estimate, Learning, Mood, Option, Phase, PlanStep, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Chip, Draft, Flag, Estimate, Home, Learning, Mood, Option, Phase, PlanStep, Routine, Target } from '../../shared/protocol';
+import type { Tab } from '../../shared/settings';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
 
@@ -31,14 +32,28 @@ export interface View {
   learning?: Learning;
   /** T0020: previews only, the notch settings panel stays open. */
   settingsOpen?: boolean;
+  /** T0021: previews only, the tab the open panel shows. */
+  settingsTab?: Tab;
+  /** T0021: the notch home (KPIs, saved routines, allowlist, recorder); kept across every phase. */
+  home?: Home;
 }
 
 export const initialView: View = { phase: 'off' };
 
 export function reduce(view: View, msg: BrainMsg): View {
   if (msg.type === 'learn:state') return { ...view, learning: { since: msg.since, steps: msg.steps, paused: msg.paused } };
+  if (msg.type === 'home:state') {
+    const { type: _type, ...home } = msg;
+    return { ...view, home };
+  }
   const next = step(view, msg);
-  return next.phase === 'off' || next.learning ? next : { ...next, learning: view.learning };
+  const kept = next.home || !view.home ? next : { ...next, home: view.home };
+  return kept.phase === 'off' || kept.learning ? kept : { ...kept, learning: view.learning };
+}
+
+/** T0021: an allowlist edit shows right away; the brain's home:state confirms (or snaps it back). */
+export function withAllowlist(view: View, allowlist: Home['allowlist']): View {
+  return view.home ? { ...view, home: { ...view.home, allowlist } } : view;
 }
 
 function step(view: View, msg: BrainMsg): View {

@@ -288,11 +288,40 @@ export function createEngine({
     if (phase === 'running' && activeRunId && !currentLead) advanceQueue(activeRunId);
   };
 
+  // T0021: the notch home, faked so stage mode and previews show it without a brain.
+  /** @type {import('./protocol.ts').Home} */
+  const home = {
+    stats: { runs: 3, rowsDone: 21, secondsSaved: 47 * 60, since: now() - 3 * 86_400_000 },
+    routines: [
+      { id: 'message-a-lead', name: 'Message a lead', whenToUse: 'A lead in the sheet has no Status yet: search them, send the greeting, mark Sent', version: 2, steps: 7, apps: ['spreadsheet', 'browser'], savedAt: now() - 2 * 86_400_000 },
+      { id: 'post-an-idea', name: 'Post an idea', whenToUse: 'A note in Post ideas is not marked ✅: post it and tick it off', version: 1, steps: 5, apps: ['spreadsheet', 'browser'], savedAt: now() - 3 * 3_600_000 },
+    ],
+    allowlist: { apps: { chrome: true, excel: true, notes: true }, origins: ['http://127.0.0.1:8790'], workbooks: ['leads.xlsx', 'leads-fresh-reordered.xlsx', 'notes:Post ideas'] },
+    recording: { on: false },
+  };
+  const sendHome = () => send({ type: 'home:state', ...home });
+
   /** @param {PetMsg} petMsg */
   const receive = (petMsg) => {
     if (!petMsg || typeof petMsg !== 'object') return;
 
     switch (petMsg.type) {
+      case 'home:get':
+        sendHome();
+        return;
+
+      case 'allowlist:set':
+        home.allowlist = petMsg.allowlist;
+        sendHome();
+        return;
+
+      case 'record:toggle':
+        home.recording = petMsg.recording
+          ? { on: true, since: now(), count: 0 }
+          : { on: false, count: home.recording.count ?? 0, path: 'recordings/demo.jsonl' };
+        sendHome();
+        return;
+
       case 'watch:toggle':
         if (petMsg.watching) {
           start();
