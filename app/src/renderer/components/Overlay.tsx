@@ -81,13 +81,20 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat. The marble never blocks the desktop.
+  // The step list: closed with its ✕ for this run; a click on the pet opens it again.
+  const [stepsClosed, setStepsClosed] = useState<string | null>(null);
+  const showSteps = acting && !!run && stepsClosed !== run.id;
+  const [stepsRect, setStepsRect] = useState<number[] | null>(null);
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
-    host.setRects(hidden ? [] : dragging ? [[0, 0, width, height]] : [[left, 0, islandW, islandH], ...(catHidden ? [] : [[pos.x, pos.y, petW, petH]])]);
-  }, [hidden, catHidden, dragging, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
+    host.setRects(hidden ? [] : dragging ? [[0, 0, width, height]] : [
+      [left, 0, islandW, islandH], ...(catHidden ? [] : [[pos.x, pos.y, petW, petH]]), ...(showSteps && stepsRect ? [stepsRect] : []),
+    ]);
+  }, [hidden, catHidden, dragging, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height, showSteps, stepsRect]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
+    if (acting && run && stepsClosed === run.id) return setStepsClosed(null);
     if (phase === 'watching' || phase === 'muted') onWatch(false);
   };
 
@@ -275,7 +282,8 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       {phase === 'working' && !run && <div className="note" role="status" style={{ left: width / 2, top: islandH + 8 }}><Marble size={12} theme={pet} spinning />Starting…</div>}
       {phase === 'working' && !run?.note && view.held ? <div className="note" style={{ left: width / 2, top: islandH + 8 }}><span className="warn">!</span>{view.held} held back for you</div> : null}
 
-      {acting && run && <StepList run={run} paused={phase === 'paused'} pet={pet} anchor={{ x: pos.x, y: pos.y, w: petW, h: petH }} width={width} height={height} />}
+      {showSteps && run && <StepList run={run} paused={phase === 'paused'} pet={pet} anchor={{ x: pos.x, y: pos.y, w: petW, h: petH }} width={width} height={height}
+        onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
 
       <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''} ${dragging ? 'is-dragging' : ''}`} aria-hidden={catHidden}
         style={{ left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round(free ? 24 : petW)}px` }}
@@ -340,7 +348,11 @@ function Actions({ no, yes }: { no: { label: string; onClick: () => void }; yes:
 type RunView = NonNullable<View['run']>;
 
 /** The plan beside the pet: every step of one lead, done ones ticked, the current one lit. */
-function StepList({ run, paused, pet, anchor, width, height }: { run: RunView; paused: boolean; pet: PetKind; anchor: { x: number; y: number; w: number; h: number }; width: number; height: number }) {
+function StepList({ run, paused, pet, anchor, width, height, onRect, onClose }: {
+  run: RunView; paused: boolean; pet: PetKind; anchor: { x: number; y: number; w: number; h: number }; width: number; height: number;
+  /** Its box in window px, so the click-through overlay lets hover and the ✕ in. */
+  onRect: (r: number[]) => void; onClose: () => void;
+}) {
   const [action, name] = run.label.split(' · ');
   // Older brains send no plan: then the steps are the actions seen so far, in order.
   const seen = useRef<string[]>([]);
@@ -354,12 +366,22 @@ function StepList({ run, paused, pet, anchor, width, height }: { run: RunView; p
   const below = anchor.y + anchor.h + 8 + listH < height;
   const x = clamp(anchor.x + anchor.w - STEPS_W, 8, width - STEPS_W - 8);
   const y = below ? anchor.y + anchor.h + 8 : Math.max(8, anchor.y - listH - 8);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = box.current?.offsetHeight ?? listH;
+    onRect([x, y, STEPS_W, h]);
+  }, [x, y, steps.length, !!run.note]);
 
   return (
-    <div className="steps" role="status" aria-live="polite" style={{ left: x, top: y, width: STEPS_W }}>
+    <div ref={box} className="steps" role="status" aria-live="polite" style={{ left: x, top: y, width: STEPS_W }}
+      onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
       <div className="steps-head">
         <span className="steps-title">{paused ? 'Paused' : `Lead ${lead} of ${run.total}`}</span>
         {name && <span className="steps-name">{name}</span>}
+        <button type="button" className="steps-close" aria-label="Close steps" title="Close (click the pet to open again)"
+          onClick={onClose}>
+          <svg width="10" height="10" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+        </button>
       </div>
       <ol className="steps-list">
         {steps.map((s, i) => {
