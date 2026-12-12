@@ -74,3 +74,20 @@ def test_a_quiet_applicant_is_marked_until_lea_writes_again():
     until(lambda: site.BY_ID["A15"]["turn"] == 1)
     assert "Malik: " not in site.BY_ID["A15"]["thread"]  # no empty line for the silence
     assert site.BY_ID["A15"]["thread"][-1] == "Lea: Hi Malik, still interested?"
+
+
+def test_an_invite_books_the_slot_and_a_new_one_moves_it():
+    site.route("/messages/A03", {})
+    assert "booked" not in site.route("/calendar", {}).split("<main>")[1]
+    assert site.act("A14", "create_invite", "Tue 15 Dec 10:00")  # picked in the calendar itself
+    page = site.route("/calendar", {})
+    assert "Added to your calendar: Tue 15 Dec 10:00" in page and "done-create_invite-A14" in page
+    assert 'value="Wed 16 Dec 14:00" selected' in page  # the next free one
+    assert site.act("A14", "create_invite", "Wed 16 Dec 14:00")
+    assert site.bookings() == {"Wed 16 Dec 14:00": ["Hannah Reuter"]}
+    site.reset()
+    assert site.bookings() == {}
+
+
+def test_there_is_no_team_chat():
+    assert site.route("/chat", {}) is None and "Team chat" not in site.route("/messages", {})

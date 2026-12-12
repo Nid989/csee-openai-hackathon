@@ -38,7 +38,6 @@ ACTIONS: dict[str, tuple[str, str, bool]] = {
     "reply_linkedin": ("Reply on LinkedIn", "linkedin", True),
     "reply_email": ("Reply by email", "mail", True),
     "create_invite": ("Send the calendar invite", "calendar", True),
-    "ask_hiring_manager": ("Ask the hiring manager", "chat", True),
     "add_to_tracker": ("Add to the applicant sheet", "sheet", False),
     "update_tracker": ("Update the applicant sheet", "sheet", False),
     "set_reminder": ("Set a reminder", "calendar", False),
@@ -81,7 +80,6 @@ class RawForecast(BaseModel):  # what the model returns
     similar_cases: list[str]
     steps: list[RawStep]
     draft: str
-    manager_note: str
     slot: str
     opening: str  # last: written first, it made the choice of similar cases worse
 
@@ -106,7 +104,6 @@ class Forecast(BaseModel):
     cut: list[str] = Field(default_factory=list)  # predicted, but too weak to show
     draft: str = ""
     draft_problem: str = ""  # why the draft was withheld
-    manager_note: str = ""  # the question for the hiring manager
     slot: str = ""  # the calendar slot the applicant picked
     more: str = ""  # why the forecast stops early
 
@@ -139,8 +136,6 @@ def offer(actions: list[str], nudge: bool = False) -> str:
         return "Shall I open the CV first?"
     if "create_invite" in actions:
         return "Shall I set it up?"
-    if "ask_hiring_manager" in actions:
-        return "Shall I check with the hiring manager?"
     write = next((i for i, a in enumerate(actions) if a in WRITES_TO_APPLICANT), None)
     if write is not None:
         if nudge:
@@ -195,9 +190,6 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
         fields = {"Name": case.applicant, "Company": case.current_company}
         ok, problem = check_draft(raw.draft, fields)
         draft = raw.draft if ok else ""
-    note = raw.manager_note.strip()
-    if not any(s.action == "ask_hiring_manager" for s in steps) or not check_draft(note, {})[0]:
-        note = ""
     slot = raw.slot if raw.slot in company()["free_slots"] else ""
     if not any(s.action == "create_invite" for s in steps):
         slot = ""
@@ -210,7 +202,7 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
     return Forecast(case_id=case.id, situation=raw.situation[:120], opening=opening,
                     like=like if steps else "",
                     similar_cases=[c.id for c in similar], steps=steps, cut=cut,
-                    draft=draft, draft_problem=problem, manager_note=note, slot=slot, more=more)
+                    draft=draft, draft_problem=problem, slot=slot, more=more)
 
 
 def build_prompt(case: Case, done: list[str], past: list[Case]) -> str:

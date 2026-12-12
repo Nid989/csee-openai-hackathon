@@ -110,11 +110,11 @@ async def main(dist: Path, shots: Path) -> int:
             await human("nav-messages")
             await human("open-A04")
             check("Leon: forecast appears", await until(lambda: ready("A04")))
-            check("Leon: asks the manager", "ask_hiring_manager" in steps())
+            check("Leon: looks at the role first", steps()[:1] == ["open_role"])
             await shot("1-leon")
             await human("nav-roles")
             await human("role-R1")
-            check("Leon: list moves on", await until(lambda: steps()[:1] == ["ask_hiring_manager"]))
+            check("Leon: list moves on", await until(lambda: steps()[:1] == ["update_tracker"]))
 
             # 2. Simon: sounds senior, the CV says otherwise
             await human("nav-mail")
@@ -124,20 +124,14 @@ async def main(dist: Path, shots: Path) -> int:
             await shot("2-simon-before-cv")
             await human("cv-A13")
             check("Simon: CV changes the forecast",
-                  await until(lambda: "ask_hiring_manager" in steps()))
+                  await until(lambda: "add_to_tracker" in steps()))
             check("Simon: every must-have is checked, none is met", await until(
                 lambda: [c["status"] != "met" for c in live.shown_checks()] == [True] * 3))
             await shot("3-simon-after-cv")
 
-            # 3. One yes: the card shows the text, then it is previewed and sent, no second question
-            text = live.sends()[0]["text"]
-            check("Simon: the card shows the text", await ui.get_by_text(text).count() == 1)
+            # 3. One yes: nobody else sees these steps, so nothing is sent
+            check("Simon: nothing to send", not live.sends())
             await ui.get_by_text("Yes, go ahead").click()
-            check("Simon: previewed before it is sent", await until(
-                lambda: bool(live.preview)) and not site.done("A13", "ask_hiring_manager"))
-            await ui.screenshot(path=shots / "4-simon-preview.png")
-            check("Simon: sent once, exactly the shown text", await until(
-                lambda: [e["text"] for e in site.done("A13", "ask_hiring_manager")] == [text]))
             check("Simon: finished", await until(lambda: not live.running and not live.steps))
             check("Simon: did the private steps", bool(site.done("A13", "add_to_tracker")))
             await shot("5-simon-done")
@@ -206,7 +200,15 @@ async def main(dist: Path, shots: Path) -> int:
             print("      steps:", steps())
 
             await shot("8-mila-plan")
+            text = live.sends()[0]["text"]
+            check("Mila: the card shows the text", await ui.get_by_text(text).count() == 1)
             await ui.get_by_text("Handle the whole chat").click()
+            check("Mila: previewed before it is sent", await until(
+                lambda: bool(live.preview)) and not site.done("N01", "reply_email"))
+            await ui.screenshot(path=shots / "8-mila-preview.png")
+            check("Mila: sent once, exactly the shown text", await until(
+                lambda: [e["text"] for e in site._log if e["case"] == "N01"
+                         and e["action"] == "reply_email"] == [text]))
             check("Mila: first round done", await until(
                 lambda: not live.running and not live.steps and not live.note))
             await shot("9-mila-waiting")

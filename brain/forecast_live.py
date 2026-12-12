@@ -53,11 +53,10 @@ from brain.routines import Round, Routines
 from sensor.schema import Observation
 
 ORIGIN = os.getenv("DEMO_HR_ORIGIN", "http://127.0.0.1:8793")
-CHANNEL = {"messages": "linkedin_chat", "mail": "email", "chat": "team_chat"}
+CHANNEL = {"messages": "linkedin_chat", "mail": "email"}
 CLICKS = {
     ("messages", "reply-send"): "reply_linkedin",
     ("mail", "reply-send"): "reply_email",
-    ("chat", "ask-send"): "ask_hiring_manager",
     ("people", "connect-button"): "send_connection",
     ("calendar", "invite-send"): "create_invite",
     ("calendar", "reminder-save"): "set_reminder",
@@ -971,7 +970,6 @@ class LiveForecast:
         if step.action in WRITES_TO_APPLICANT:
             return f.draft
         return {
-            "ask_hiring_manager": f.manager_note,
             "create_invite": f.slot,
             "send_connection": f"Connection request to {case.applicant}",
         }.get(step.action, step.detail)
@@ -1170,10 +1168,6 @@ class WorkspaceDriver:
             await go("mail" if action == "reply_email" else "messages", f"open-{i}")
             await fill("reply-input", text)
             button = "reply-send"
-        elif action == "ask_hiring_manager":
-            await go("chat")
-            await fill("ask-input", text)
-            button = "ask-send"
         elif action in ("create_invite", "set_reminder"):
             await go("calendar")
             if action == "create_invite":

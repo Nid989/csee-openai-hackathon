@@ -1,8 +1,9 @@
 {
-  "company": "Alpenblick Software GmbH (fictional)",
+  "company": "ACME (fictional)",
+  "recruiter_title": "Office Manager",
   "recruiter": "Lea Brandt",
   "employees": [
-    {"name": "Lea Brandt", "role": "Recruiter"},
+    {"name": "Lea Brandt", "role": "Office Manager, recruiting and invoices"},
     {"name": "Henrik Sommer", "role": "Head of HR"},
     {"name": "Aylin Demir", "role": "HR Business Partner"},
     {"name": "Paul Ostermann", "role": "Payroll"},

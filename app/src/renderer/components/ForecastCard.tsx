@@ -16,7 +16,7 @@ const DOING: Record<string, string> = {
   open_cv: 'Reading the CV', open_role: 'Looking up the role', check_calendar: 'Looking at the calendar',
   search_profile: 'Looking for the profile', view_profile: 'Reading the profile', send_connection: 'Sending the request',
   reply_linkedin: 'Writing to', reply_email: 'Writing to', create_invite: 'Sending the invite',
-  ask_hiring_manager: 'Asking the hiring manager', add_to_tracker: 'Noting it in the sheet', update_tracker: 'Noting it in the sheet',
+  add_to_tracker: 'Noting it in the sheet', update_tracker: 'Noting it in the sheet',
   set_reminder: 'Setting a reminder',
 };
 const doing = (f: Forecast) => {
@@ -26,7 +26,6 @@ const doing = (f: Forecast) => {
 const ASK: Record<string, (name: string) => string> = {
   create_invite: (n) => `I’d send ${n} this invite. OK?`,
   send_connection: (n) => `I’d send ${n} a connection request. OK?`,
-  ask_hiring_manager: () => 'I’d ask the hiring manager this. OK?',
 };
 const asking = (f: Forecast) => (ASK[f.steps[0]?.action ?? ''] ?? ((n: string) => `I’d write this to ${n}. OK?`))(first(f.name));
 
@@ -48,7 +47,7 @@ export function ForecastCard({ f, pet, top, send, onHide }: { f: Forecast; pet: 
     : f.status === 'acting' ? doing(f)
     : ready(f);
   // the full name stays on the card whenever something is about to be sent
-  const sub = f.batch ? f.offer : f.ask ? f.steps[0]?.action === 'ask_hiring_manager' ? `About ${f.name}` : `${f.steps[0]?.label} · ${f.name}` : f.status === 'finished' ? f.scope === 'conversation' ? `I’ll answer when ${first(f.name)} writes back` : f.did.join(' · ')
+  const sub = f.batch ? f.offer : f.ask ? `${f.steps[0]?.label} · ${f.name}` : f.status === 'finished' ? f.scope === 'conversation' ? `I’ll answer when ${first(f.name)} writes back` : f.did.join(' · ')
     : f.status === 'ready' ? f.offer || f.name : f.preview ? `${f.preview.label} · ${f.name}` : f.name;
   const go = (scope: 'plan' | 'conversation') => send({ type: 'forecast:finish', planId: f.planId, scope });
   return (

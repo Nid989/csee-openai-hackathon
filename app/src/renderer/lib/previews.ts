@@ -26,11 +26,10 @@ const home: Home = {
 };
 // T0030: an applicant of demo/hr, as brain/forecast_live.py sends it
 const forecast: Forecast = {
-  caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', opening: 'Simon’s CV shows no production work yet.', offer: 'Shall I check with the hiring manager?', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
+  caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', opening: 'Simon’s CV shows no production work yet.', offer: 'Shall I take care of the rest?', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
   steps: [
     { action: 'open_role', label: 'Check the role facts', detail: 'Compare Simon’s CV with Python, SQL and production pipelines', app: 'sheet', needsOk: false, seen: 3, of: 3 },
     { action: 'add_to_tracker', label: 'Add to the applicant sheet', detail: 'New, CV shows no production work', app: 'sheet', needsOk: false, seen: 3, of: 3 },
-    { action: 'ask_hiring_manager', label: 'Ask the hiring manager', detail: 'Ask whether to proceed given the gaps', app: 'chat', needsOk: true, seen: 3, of: 3 },
   ],
 };
 

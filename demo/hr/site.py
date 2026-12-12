@@ -4,7 +4,7 @@
     uv run python -m demo.hr.site            # http://127.0.0.1:8793
     curl -X POST http://127.0.0.1:8793/__reset
 
-/messages (LinkedIn-style chat), /mail (+ CV), /chat (team), /calendar, /applicants, /roles, /people.
+/messages (LinkedIn-style chat), /mail (+ CV), /calendar, /applicants, /roles, /people.
 /apply is the public careers page: anyone can apply there, and it lands in Lea's mail.
 A model plays the applicants: they answer what Lea sends after a few seconds (DEMO_HR_REPLIES=off
 turns that off). Each answer starts a new `turn` of the case.
@@ -24,6 +24,7 @@ import os
 import threading
 import time
 import uuid
+import zlib
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,12 +44,12 @@ REPLY_DELAY = 4.0  # seconds at least: the brain first sees its own message deli
 MAX_TURNS = 5  # answers per applicant
 MAX_CASES = 200
 LIMITS = {"applicant": 60, "current_company": 60, "message": 1000, "cv": 4000}
-CHANNEL = {"messages": "linkedin_chat", "mail": "email", "chat": "team_chat"}
-NAV = [("messages", "LinkedIn messages"), ("mail", "Mail"), ("chat", "Team chat"), ("calendar", "Calendar"),
+CHANNEL = {"messages": "linkedin_chat", "mail": "email"}
+NAV = [("messages", "LinkedIn messages"), ("mail", "Mail"), ("calendar", "Calendar"),
        ("applicants", "Applicants"), ("roles", "Roles"), ("people", "People")]
-ACTIONS = {"reply_linkedin", "reply_email", "ask_hiring_manager", "send_connection", "create_invite",
+ACTIONS = {"reply_linkedin", "reply_email", "send_connection", "create_invite",
            "set_reminder", "add_to_tracker", "update_tracker"}
-NEEDS_TEXT = {"reply_linkedin", "reply_email", "ask_hiring_manager", "create_invite"}
+NEEDS_TEXT = {"reply_linkedin", "reply_email", "create_invite"}
 
 esc = html.escape
 _lock = threading.Lock()
@@ -151,6 +152,8 @@ def act(case_id: str, action: str, text: str) -> bool:
     with _lock:
         case = BY_ID[case_id]
         _log.append({"case": case_id, "action": action, "text": text, "turn": case["turn"]})
+        if action in ("create_invite", "set_reminder"):
+            _last["case"] = case_id  # the calendar can pick anyone: confirm for that person
         if action in ("reply_linkedin", "reply_email"):
             case["waiting_days"] = 0  # the waiting starts again today
         if action in CONTACT:
@@ -247,23 +250,57 @@ reset()
 # ---------- rendering ----------
 
 CSS = """
-:root{--ink:#1c2333;--muted:#667085;--line:#e4e7ee;--bg:#f4f5f9;--brand:#3b4cca;--soft:#eef0fe}
-*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);display:grid;grid-template-columns:196px 1fr;min-height:100vh}
-a{color:inherit;text-decoration:none}aside{background:#fff;border-right:1px solid var(--line);padding:20px 12px;position:sticky;top:0;height:100vh}
-.brand{font-weight:800;padding:0 12px 4px}.who{color:var(--muted);font-size:13px;padding:0 12px 16px}
-aside a.nav{display:block;padding:9px 12px;border-radius:9px;color:var(--muted);font-weight:600}aside a.on,aside a.nav:hover{background:var(--soft);color:var(--brand)}
-main{padding:28px;max-width:820px;width:100%}h1{font-size:23px;margin:0 0 16px}h2{font-size:17px;margin:0 0 8px}
-.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:14px}a.card{display:block;padding:14px 18px;margin-bottom:9px}a.card:hover{border-color:var(--brand)}
-.muted{color:var(--muted)}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:0}.prev{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.b{border-radius:12px;padding:10px 13px;margin:8px 0;max-width:86%;background:#f1f3f7;white-space:pre-wrap;width:fit-content}.me{background:var(--soft);margin-left:auto}
-textarea,input,select{font:inherit;padding:10px 12px;border:1px solid #cfd5e3;border-radius:10px;width:100%;background:#fff}textarea{min-height:104px}select{width:auto}
-button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 18px;background:var(--brand);color:#fff;cursor:pointer}button:disabled{opacity:.4;cursor:default}
-.ok{color:#176b3a;background:#e7f6ec;border-radius:9px;padding:7px 12px;font-weight:600;margin:8px 0}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid var(--line)}
-.tag{font-size:12px;font-weight:700;background:var(--soft);color:var(--brand);border-radius:99px;padding:3px 10px}
-.wait{font-size:12px;font-weight:700;background:#fff3dc;color:#8a5a00;border-radius:99px;padding:3px 10px}
-.dot{width:9px;height:9px;border-radius:99px;background:var(--brand);display:inline-block}.n{float:right;background:var(--brand);color:#fff;border-radius:99px;padding:0 8px;font-size:12px;line-height:20px}
-.pre{white-space:pre-wrap}body.public{display:block}body.public main{margin:0 auto;max-width:640px}label{display:block;font-weight:600;margin:14px 0 5px}label span{font-weight:400}
+/* same look as the ERP (demo/erp/app/globals.css); decorative words live in `content`, so the sensor never reads them */
+:root{color-scheme:light;--ink:#141413;--muted:#73726C;--line:#E7E6E1;--hair:#EEEDE9;--soft:#EDEDE9}
+*{box-sizing:border-box}body{margin:0;font:13px/1.5 'DM Sans',system-ui,-apple-system,sans-serif;color:var(--ink);background:#FFF;display:flex;min-height:100vh;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+aside{flex:0 0 232px;background:#ECECEC;border-right:1px solid #E2E2E2;padding:20px 14px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 20px;font-size:15px;font-weight:600;line-height:1.3}.brand small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.logo{width:30px;height:30px;flex:none}
+aside nav{display:flex;flex-direction:column;gap:4px}
+a.nav{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;font-size:14.5px;color:#5E5D59}a.nav:hover{background:#E2E2E2;color:var(--ink)}a.nav.on{background:#DADADA;color:var(--ink);font-weight:500}
+.n{margin-left:auto;background:var(--ink);color:#FFF;border-radius:99px;padding:0 7px;font-size:11.5px;font-weight:500;line-height:18px}
+/* Lea's staff badge on its lanyard */
+.staff{position:relative;margin:0 4px;padding:24px 12px 12px;background:#FFF;border:1px solid #DDD;border-radius:12px;display:flex;align-items:center;gap:10px;font-weight:500;transform-origin:50% -34px}
+.staff::before{content:"";position:absolute;left:50%;bottom:calc(100% - 14px);width:12px;height:48px;margin-left:-6px;background:var(--ink);clip-path:polygon(0 0,100% 0,100% 80%,50% 100%,0 80%)}
+.staff::after{content:"";position:absolute;left:50%;top:9px;width:32px;height:6px;margin-left:-16px;border-radius:9px;background:#ECECEC;border:1px solid #DDD}
+.staff:hover{animation:swing .9s ease-in-out}.lanyard{height:34px;flex:none;margin-top:auto;border-top:1px solid #D2D2D2}
+.col{flex:1;min-width:0}.top{display:flex;align-items:center;min-height:63px;padding:14px 32px;border-bottom:1px solid #EDEDED;font-size:15px;color:var(--muted)}.top i{font-style:normal;margin:0 8px}.top b{color:var(--ink);font-weight:500}
+main{padding:24px 32px 48px;max-width:884px;width:100%}h1{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.3;margin:0}h2{font-size:14.5px;font-weight:600;margin:0 0 12px}b{font-weight:500}
+.sub{margin:4px 0 0;color:var(--muted)}.intro{margin-bottom:20px}
+.card{background:#FFF;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+.list{padding:0;overflow:hidden}.list:empty{display:none}.card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--hair);font-size:14.5px;font-weight:600}.card-head span{font-size:12.5px;font-weight:400;color:var(--muted)}
+a.item{display:flex;align-items:center;gap:14px;padding:12px 18px;border-top:1px solid var(--hair)}a.item:first-child{border-top:0}a.item:hover{background:#F7F7F4}a.item:focus-visible{outline-offset:-2px}a.item b{font-size:14px}
+a.card{display:flex;align-items:center;gap:10px}a.card:hover{border-color:var(--ink)}
+.muted{color:var(--muted)}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:0}.prev{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.end{margin-left:auto}
+.face{width:38px;height:38px;flex:none;overflow:visible}.face.s{width:28px;height:28px}.face.l{width:60px;height:60px}
+a:hover>.face,tr:hover .face{animation:hop .45s ease-out}.zzz path{animation:doze 2.8s ease-in-out infinite}.zzz path+path{animation-delay:.5s}
+/* the name tag everybody wears on day one */
+.hello{border:1px solid var(--ink);border-radius:12px;overflow:hidden;margin-bottom:16px}
+.hello::before{content:"HELLO, my name is";display:block;background:var(--ink);color:#FFF;text-align:center;font-size:12.5px;font-weight:600;letter-spacing:.04em;padding:6px}
+.hello>div{display:flex;align-items:center;gap:16px;padding:14px 18px}.hello h1{font-size:26px;overflow-wrap:anywhere}
+.b{border-radius:14px 14px 14px 4px;padding:9px 13px;margin:8px 0;max-width:80%;background:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere;width:fit-content;font-size:14px}.b.me{background:var(--ink);color:#F4F4F1;margin-left:auto;border-radius:14px 14px 4px 14px}
+textarea,input,select{font:inherit;color:var(--ink);padding:8px 10px;border:1px solid #DCDBD5;border-radius:8px;width:100%;background:#FFF;outline:none}input,select{height:36px}textarea{min-height:96px;resize:vertical;display:block}select{width:auto;max-width:100%}
+textarea:focus,input:focus,select:focus{border-color:var(--ink);box-shadow:0 0 0 3px var(--line)}::placeholder{color:#8A8983}
+button{font:inherit;font-weight:500;height:36px;border:1px solid var(--ink);border-radius:8px;padding:0 16px;background:var(--ink);color:#F4F4F1;cursor:pointer}button:hover{background:#3D3D3A}button:disabled{opacity:.35;cursor:default}
+.ok{color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:7px 12px;font-weight:500;margin:8px 0}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px 18px;border-top:1px solid var(--hair)}th{color:var(--muted);font-weight:500}td .face{margin-right:10px;vertical-align:middle}.foot{padding:0 18px 14px}.foot:not(:has(.row,.muted:not(:empty))){display:none}.foot .row{margin-top:12px}.foot p{margin:12px 0 0}
+.tag,.wait{font-size:12.5px;font-weight:500;background:var(--soft);color:#3D3D3A;border-radius:99px;padding:3px 10px;white-space:nowrap}.tag.long{white-space:normal;border-radius:12px;display:inline-block}.wait{background:#F6E9C3;color:#6B4E00}
+.tag.booked{background:var(--ink);color:#F4F4F1}
+.dot{width:8px;height:8px;border-radius:99px;background:var(--ink);display:inline-block}
+.slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:20px 0 16px}.slots .card{margin:0;padding:14px}
+.day{width:42px;height:44px;flex:none;border:1px solid var(--line);border-top:9px solid var(--ink);border-radius:8px;text-align:center;font-size:18px;font-weight:600;line-height:33px}.day::before{content:attr(data-day)}
+.pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+label{display:block;font-weight:500;color:#5E5D59;margin:16px 0 6px}label span{font-weight:400}
+body.public{display:block;background:#F4F4F1}body.public main{margin:0 auto;max-width:600px;padding-top:48px}.crew{display:flex;gap:6px;margin-bottom:18px}.public .hello>div{display:block}.public .hello label{margin-top:0}.public .hello{margin-bottom:0}.public select{width:100%}
+@keyframes hop{40%{transform:translateY(-5px) rotate(-5deg)}70%{transform:translateY(0) rotate(3deg)}}
+@keyframes swing{25%{transform:rotate(3deg)}55%{transform:rotate(-2.5deg)}80%{transform:rotate(1deg)}}
+@keyframes doze{50%{opacity:.15}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+@media(max-width:720px){body{display:block}aside{position:static;height:auto;padding:12px}aside nav{flex-direction:row;flex-wrap:wrap}.brand{padding-bottom:10px}.staff,.lanyard{display:none}.hello>div{flex-wrap:wrap}.hello .grow{flex-basis:60%}.top,main{padding-left:16px;padding-right:16px}}
 """
+FONT = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" '
+        'href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">')
 JS = """
 for(const f of document.querySelectorAll('form[data-action]')){
   const b=f.querySelector('button'),t=f.querySelector('[data-required]');
@@ -282,6 +319,44 @@ if(document.querySelector('[data-live]'))setInterval(async()=>{try{
 """
 
 
+TINTS = ("#F3D3C2", "#D3E4CF", "#D5DAF2", "#F4E2AE", "#EED3DE", "#CBE3E4")
+SHAPES = (
+    '<circle cx="20" cy="20" r="18"/>',
+    '<rect x="3" y="3" width="34" height="34" rx="11"/>',
+    '<path d="M3 37V20a17 17 0 0 1 34 0v17z"/>',
+    '<path d="M20 2 37 12v16L20 38 3 28V12z" stroke-width="4" stroke-linejoin="round"/>',
+    '<circle cx="13" cy="13" r="11"/><circle cx="27" cy="13" r="11"/><circle cx="13" cy="27" r="11"/><circle cx="27" cy="27" r="11"/>',
+)
+SMILES = ('<path d="M14 24q6 6 12 0"/>', '<path d="M16 24q4 4 8 0"/>', '<path d="M15 24q6 5 11-1"/>')
+
+
+def face(name: str, mood: str = "", size: str = "") -> str:
+    """A little character per person, always the same one. `new` beams, `quiet` fell asleep waiting."""
+    h = zlib.crc32(name.encode())
+    tint, shape = TINTS[h % 6], SHAPES[h // 6 % 5]
+    eyes = '<circle cx="14.5" cy="17" r="1.1"/><circle cx="25.5" cy="17" r="1.1"/>'
+    mouth, extra = SMILES[h // 30 % 3], ""
+    if mood == "new":
+        mouth = '<path d="M14 23h12q-1 7-6 7t-6-7z" fill="#141413"/>'
+    elif mood == "quiet":
+        eyes = '<path d="M12 17q2.5 2 5 0M23 17q2.5 2 5 0"/>'
+        mouth = '<circle cx="20" cy="26" r="1.8"/>'
+        extra = '<g class="zzz"><path d="M32 4h5l-5 6h5"/><path d="M39-5h4l-4 5h4"/></g>'
+    return (f'<svg class="face {size}" viewBox="0 0 40 40" aria-hidden="true"><g fill="{tint}" stroke="{tint}" stroke-width="0">{shape}</g>'
+            f'<g fill="none" stroke="#141413" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{eyes}{mouth}{extra}</g></svg>')
+
+
+def mood(c: dict) -> str:
+    return "new" if c["unread"] else "quiet" if c.get("waiting_days") else ""
+
+
+LOGO = ('<svg class="logo" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#141413"/>'
+        '<g fill="none" stroke="#FFF" stroke-width="2.2" stroke-linecap="round"><path d="M10.5 11v1.5M19.5 11v1.5M9 18q6 6 12 0"/></g></svg>')
+# an open role is an empty chair
+CHAIR = ('<svg class="face" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="{}"/>'
+         '<g fill="none" stroke="#141413" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="13" y="8" width="14" height="11" rx="3"/><path d="M20 19v4M11 23h18M20 23v6M13 32l7-3 7 3"/></g></svg>')
+
+
 def badge(section: str) -> str:
     n = sum(c["unread"] for c in cases() if c["channel"] == CHANNEL.get(section))
     return f'<span class="n">{n}</span>' if n else ""
@@ -291,8 +366,11 @@ def page(section: str, title: str, body: str) -> str:
     nav = "".join(
         f'<a class="nav{" on" if k == section else ""}" data-testid="nav-{k}" href="/{k}">{label}{badge(k)}</a>' for k, label in NAV
     )
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(title)} · recruit.demo</title><style>{CSS}</style></head>
-<body><aside><div class="brand">recruit.demo</div><div class="who">{esc(INFO["recruiter"])}, Recruiting</div><nav data-live="nav">{nav}</nav></aside><main>{body}</main><script>{JS}</script></body></html>"""
+    label = dict(NAV)[section]
+    crumb = f"{label}<i>/</i><b>{esc(title)}</b>" if title != label else f"<b>{label}</b>"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{esc(title)} · recruit.demo</title>{FONT}<style>{CSS}</style></head>
+<body><aside><div class="brand">{LOGO}<div>recruit.demo<small>People team</small></div></div><nav data-live="nav">{nav}</nav><div class="lanyard"></div><div class="staff">{face(INFO["recruiter"])}<div>{esc(INFO["recruiter"])}<div class="muted">{esc(INFO["recruiter_title"])}</div></div></div></aside>
+<div class="col"><div class="top"><div>Recruiting<i>/</i>{crumb}</div></div><main>{body}</main></div><script>{JS}</script></body></html>"""
 
 
 def form(action: str, case_id: str, button: str, testid: str, inner: str) -> str:
@@ -322,13 +400,17 @@ def last_line(c: dict) -> str:
 
 
 def inbox(section: str) -> str:
+    mine = [c for c in cases() if c["channel"] == CHANNEL[section]]
+    counts = [f"{len(mine)} people", *(f"{n} {what}" for what, n in (
+        ("new", sum(c["unread"] for c in mine)), ("gone quiet", sum(bool(c.get("waiting_days")) for c in mine))) if n)]
     items = "".join(
-        f'<a class="card" data-testid="open-{c["id"]}" href="/{section}/{c["id"]}"><div class="row">{'<span class="dot" title="New"></span>' if c["unread"] else ""}<b>{esc(c["applicant"])}</b>'
-        f'<span class="muted">{esc(c["current_company"])}</span><span class="tag">{esc(role_of(c))}</span>{waiting(c)}</div><div class="prev">{esc(last_line(c))}</div></a>'
-        for c in cases() if c["channel"] == CHANNEL[section]
+        f'<a class="item" data-testid="open-{c["id"]}" href="/{section}/{c["id"]}">{face(c["applicant"], mood(c))}<div class="grow"><div class="row">{'<span class="dot" title="New"></span>' if c["unread"] else ""}<b>{esc(c["applicant"])}</b>'
+        f'<span class="muted">{esc(c["current_company"])}</span><span class="tag end">{esc(role_of(c))}</span>{waiting(c)}</div><div class="prev">{esc(last_line(c))}</div></div></a>'
+        for c in mine
     )
     title = dict(NAV)[section]
-    return page(section, title, f"<h1>{title}</h1><div data-live='list'>{items}</div>")
+    return page(section, title, f"""<div class="intro"><h1>{title}</h1><p class="sub" data-live="sub">{" · ".join(counts)}</p></div>
+<div class="card list"><div class="card-head">Conversations<span>Newest first</span></div><div data-live="list">{items}</div></div>""")
 
 
 def bubbles(c: dict, *sent: str) -> str:
@@ -340,35 +422,16 @@ def bubbles(c: dict, *sent: str) -> str:
 
 
 def head(c: dict) -> str:
-    return (f'<div class="row"><h1 class="grow" style="margin:0">{esc(c["applicant"])}</h1><span class="tag">{esc(role_of(c))}</span></div>'
-            f'<div class="muted">{esc(c["current_company"])}</div>')
+    return (f'<div class="hello"><div>{face(c["applicant"], mood(c), "l")}<div class="grow"><h1>{esc(c["applicant"])}</h1>'
+            f'<div class="muted">{esc(c["current_company"])}</div></div><span class="tag">{esc(role_of(c))}</span></div></div>')
 
 
 def conversation(section: str, c: dict) -> str:
     i = c["id"]
-    if section == "chat":
-        manager = next(e["name"] for e in INFO["employees"] if f"manager {c['role']}" in e["role"])
-        return page(section, "Team chat", f'<div class="card">{head(c)}{bubbles(c)}</div>{ask_form(c, manager)}')
     action, label = ("reply_email", "Reply by email") if section == "mail" else ("reply_linkedin", "Write a message")
     cv = f'<a class="card" data-testid="cv-{i}" href="/mail/{i}/cv">📎 <b>CV {esc(c["applicant"])}.pdf</b></a>' if c.get("cv") else ""
     box = form(action, i, "Send", "reply-send", f'<textarea data-testid="reply-input" data-required name="text" aria-label="{label}" placeholder="{label}"></textarea>')
     return page(section, c["applicant"], f'<div class="card" data-live="talk">{head(c)}{bubbles(c, action)}{ticks(i, **{action: "Delivered"})}</div>{cv}<div class="card">{box}</div>')
-
-
-def ask_form(c: dict, manager: str) -> str:
-    sent = "".join(f'<div class="b me">{esc(e["text"])}</div>' for e in done(c["id"], "ask_hiring_manager"))
-    inner = f'<textarea data-testid="ask-input" data-required name="text" aria-label="Message to {esc(manager)}" placeholder="Message to {esc(manager)}"></textarea>'
-    return (f'<div class="card"><h2>{esc(manager)}</h2>{sent}{ticks(c["id"], ask_hiring_manager="Delivered")}'
-            f'{form("ask_hiring_manager", c["id"], "Send", "ask-send", inner)}</div>')
-
-
-def team_chat() -> str:
-    """Tips from colleagues, and the hiring manager of the applicant Lea works on."""
-    c = BY_ID[_last["case"]]
-    manager = next(e["name"] for e in INFO["employees"] if f"manager {c['role']}" in e["role"])
-    tips = "".join(f'<a class="card" data-testid="open-{x["id"]}" href="/chat/{x["id"]}"><div class="prev">{esc(x["message"])}</div></a>'
-                   for x in cases() if x["channel"] == "team_chat")
-    return page("chat", "Team chat", f'<h1>Team chat</h1>{tips}<p class="muted">About {esc(c["applicant"])}, {esc(role_of(c))}</p>{ask_form(c, manager)}')
 
 
 def pick(prefix: str) -> str:
@@ -380,14 +443,35 @@ def picked_form(action: str, button: str, testid: str, inner: str) -> str:
     return f'<form data-action="{action}"><div class="row">{inner}<button data-testid="{testid}">{button}</button></div></form>'
 
 
+def bookings() -> dict[str, list[str]]:
+    """Slot -> who has it. A new invite moves the applicant: only their latest one counts."""
+    with _lock:
+        latest = {e["case"]: e["text"] for e in _log if e["action"] == "create_invite" and e["case"] in BY_ID}
+        out: dict[str, list[str]] = {}
+        for case_id, slot in latest.items():
+            out.setdefault(slot, []).append(BY_ID[case_id]["applicant"])
+    return out
+
+
+def slot_card(s: str, who: list[str]) -> str:
+    people = f'<div class="muted">{esc(", ".join(who))}</div>' if who else ""
+    pill = '<span class="tag booked">booked</span>' if who else '<span class="tag">free</span>'
+    return (f'<div class="card row"><span class="day" data-day="{esc(s.split()[1])}" aria-hidden="true"></span>'
+            f'<div class="grow"><b>{esc(s)}</b>{people}</div>{pill}</div>')
+
+
 def calendar() -> str:
-    slots = "".join(f'<div class="card row"><b class="grow">{esc(s)}</b><span class="tag">free</span></div>' for s in INFO["free_slots"])
-    opts = "".join(f"<option>{esc(s)}</option>" for s in INFO["free_slots"])
+    taken = bookings()
+    slots = "".join(slot_card(s, taken.get(s, [])) for s in INFO["free_slots"])
+    free = next((s for s in INFO["free_slots"] if s not in taken), "")
+    # a booked slot stays selectable: Marble picks from the same fixed list and would get stuck
+    opts = "".join(f'<option value="{esc(s)}"{" selected" if s == free else ""}>{esc(s)}{" (booked)" if s in taken else ""}</option>' for s in INFO["free_slots"])
     i = _last["case"]
     inv = picked_form("create_invite", "Send invite", "invite-send", pick("invite") + f'<select data-testid="invite-slot" name="text" aria-label="Slot">{opts}</select>')
     rem = picked_form("set_reminder", "Set reminder", "reminder-save", pick("reminder") + '<input class="grow" style="width:auto" data-testid="reminder-note" name="text" aria-label="Reminder" placeholder="When and why">')
-    ok = ticks(i, create_invite="Invite sent", set_reminder="Reminder set")
-    return page("calendar", "Calendar", f'<h1>Calendar</h1>{ok}{slots}<div class="card"><h2>Invite</h2>{inv}</div><div class="card"><h2>Reminder</h2>{rem}</div>')
+    slot = next((s for s, who in taken.items() if BY_ID[i]["applicant"] in who), "")
+    ok = ticks(i, create_invite=f"Invite sent. Added to your calendar: {slot}", set_reminder="Reminder set")
+    return page("calendar", "Calendar", f'<h1>Calendar</h1>{ok}<div class="slots">{slots}</div><div class="card"><h2>Invite</h2>{inv}</div><div class="card"><h2>Reminder</h2>{rem}</div>')
 
 
 def excel_ok() -> str:
@@ -406,33 +490,37 @@ def excel_ok() -> str:
 
 def applicants() -> str:
     with _lock:
-        rows = "".join(f'<tr><td><b>{esc(BY_ID[i]["applicant"])}</b></td><td>{esc(role_of(BY_ID[i]))}</td><td>{esc(s)} {waiting(BY_ID[i])}</td></tr>' for i, s in _tracker.items())
+        rows = "".join(f'<tr><td>{face(BY_ID[i]["applicant"], mood(BY_ID[i]), "s")}<b>{esc(BY_ID[i]["applicant"])}</b></td><td>{esc(role_of(BY_ID[i]))}</td><td><span class="tag long">{esc(s)}</span> {waiting(BY_ID[i])}</td></tr>' for i, s in _tracker.items())
     c = BY_ID[_last["case"]]
     known = c["id"] in _tracker
     action, button = ("update_tracker", "Save") if known else ("add_to_tracker", "Add applicant")
-    inner = f'<b>{esc(c["applicant"])}</b><input class="grow" style="width:auto" data-testid="tracker-note" name="text" aria-label="Status" placeholder="Status">'
+    inner = f'{face(c["applicant"], mood(c))}<b>{esc(c["applicant"])}</b><input class="grow" style="width:auto" data-testid="tracker-note" name="text" aria-label="Status" placeholder="Status">'
     f = form(action, c["id"], button, "tracker-save", f'<div class="row">{inner}</div>')
     ok = ticks(c["id"], add_to_tracker="Added", update_tracker="Saved")
-    return page("applicants", "Applicants", f'<h1>Applicants</h1><div class="card">{ok}{f}</div><div class="card" data-live="sheet"><table><tr><th>Name</th><th>Role</th><th>Status</th></tr>{rows}</table><p class="muted">{esc(_sheet["note"])}</p>{excel_ok()}</div>')
+    return page("applicants", "Applicants", f'<h1 class="intro">Applicants</h1><div class="card">{ok}{f}</div><div class="card list" data-live="sheet"><table><tr><th>Name</th><th>Role</th><th>Status</th></tr>{rows}</table><div class="foot"><p class="muted">{esc(_sheet["note"])}</p>{excel_ok()}</div></div>')
+
+
+def chair(role_id: str) -> str:
+    return CHAIR.format(TINTS[list(INFO["roles"]).index(role_id) % len(TINTS)])
 
 
 def roles() -> str:
-    return page("roles", "Roles", "<h1>Open roles</h1>" + "".join(
-        f'<a class="card" data-testid="role-{k}" href="/roles/{k}"><b>{esc(r["title"])}</b></a>' for k, r in INFO["roles"].items()))
+    return page("roles", "Roles", '<h1 class="intro">Open roles</h1><div class="card list">' + "".join(
+        f'<a class="item" data-testid="role-{k}" href="/roles/{k}">{chair(k)}<b>{esc(r["title"])}</b></a>' for k, r in INFO["roles"].items()) + "</div>")
 
 
 def role(k: str) -> str:
     r = INFO["roles"][k]
     rows = "".join(f"<tr><th>{esc(f.replace('_', ' ').capitalize())}</th><td>{esc(v)}</td></tr>" for f, v in r.items() if f != "title")
-    return page("roles", r["title"], f'<h1>{esc(r["title"])}</h1><div class="card"><table>{rows}</table></div>')
+    return page("roles", r["title"], f'<div class="row intro">{chair(k)}<h1>{esc(r["title"])}</h1></div><div class="card list"><table>{rows}</table></div>')
 
 
 def people(q: str) -> str:
     words = q.lower().split()
     hits = [c for c in cases() if words and all(w in c["applicant"].lower() for w in words)]
-    items = "".join(f'<a class="card" data-testid="person-{c["id"]}" href="/people/{c["id"]}"><b>{esc(c["applicant"])}</b> <span class="muted">{esc(c["current_company"])}</span></a>' for c in hits)
-    body = (f'<h1>People</h1><form class="card row" action="/people"><input class="grow" style="width:auto" name="q" value="{esc(q)}" data-testid="people-search" aria-label="Search people" placeholder="Search by name">'
-            f'<button data-testid="people-search-submit">Search</button></form>{items}')
+    items = "".join(f'<a class="item" data-testid="person-{c["id"]}" href="/people/{c["id"]}">{face(c["applicant"], mood(c))}<b>{esc(c["applicant"])}</b> <span class="muted">{esc(c["current_company"])}</span></a>' for c in hits)
+    body = (f'<h1 class="intro">People</h1><form class="card row" action="/people"><input class="grow" style="width:auto" name="q" value="{esc(q)}" data-testid="people-search" aria-label="Search people" placeholder="Search by name">'
+            f'<button data-testid="people-search-submit">Search</button></form><div class="card list">{items}</div>')
     return page("people", "People", body)
 
 
@@ -448,8 +536,8 @@ def cv(c: dict) -> str:
 def careers() -> str:
     """The public page: no recruiter navigation, nothing about other applicants."""
     opts = "".join(f'<option value="{k}">{esc(r["title"])} · {esc(r["location"])}</option>' for k, r in INFO["roles"].items())
-    body = f"""<h1>Work with us</h1><p class="muted">{esc(INFO["company"])}. Demo page: please use an invented person.</p>
-<form class="card" id="apply"><label for="a">Name</label><input id="a" name="applicant" maxlength="{LIMITS["applicant"]}" required data-testid="apply-name">
+    body = f"""<div class="crew">{"".join(face(e["name"]) for e in INFO["employees"][:7])}</div><h1>Work with us</h1><p class="sub intro">{esc(INFO["company"])}. Demo page: please use an invented person.</p>
+<form class="card" id="apply"><div class="hello"><div><label for="a">Name</label><input id="a" name="applicant" maxlength="{LIMITS["applicant"]}" required data-testid="apply-name"></div></div>
 <label for="r">Role</label><select id="r" name="role" data-testid="apply-role">{opts}</select>
 <label for="o">Current company</label><input id="o" name="current_company" maxlength="{LIMITS["current_company"]}" data-testid="apply-company">
 <label for="m">Your message</label><textarea id="m" name="message" maxlength="{LIMITS["message"]}" required data-testid="apply-message"></textarea>
@@ -459,7 +547,7 @@ def careers() -> str:
 f.addEventListener('submit',async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;res.textContent='';
   let ok=false;try{ok=(await fetch('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(f)))})).ok}catch(e){}
   b.disabled=false;res.textContent=ok?'Thank you! We have your application.':'That did not work. Please check your name and message.';if(ok)f.reset()})"""
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Careers · Alpenblick Software</title><style>{CSS}</style></head>
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Careers · ACME</title>{FONT}<style>{CSS}</style></head>
 <body class="public"><main>{body}</main><script>{js}</script></body></html>"""
 
 
@@ -476,7 +564,7 @@ def route(path: str, qs: dict, poll: bool = False) -> str | None:
     if s in CHANNEL:
         if c and c["channel"] == CHANNEL[s]:
             return cv(c) if parts[2:] == ["cv"] and c.get("cv") else conversation(s, c)
-        return None if i else team_chat() if s == "chat" else inbox(s)
+        return None if i else inbox(s)
     if s == "calendar":
         return calendar()
     if s == "applicants":
