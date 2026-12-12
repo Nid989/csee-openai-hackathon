@@ -15,7 +15,7 @@ export default function Dashboard() {
   return (
     <>
       <div>
-        <h1>{hello}, Nidhir</h1>
+        <h1>{hello}, Herr Weber</h1>
         <p className="sub">So stehen die Verbindlichkeiten heute.</p>
       </div>
       <div className="stats">

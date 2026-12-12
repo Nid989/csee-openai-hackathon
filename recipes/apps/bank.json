@@ -1,0 +1,34 @@
+{
+  "id": "bank",
+  "name": "Hausbank online banking (dummy, no demo site)",
+  "bundle": "com.google.Chrome",
+  "host": "banking.hausbank.example",
+  "title_suffix": "Hausbank",
+  "screens": [
+    {
+      "id": "bank_transfer_new",
+      "url_re": "/transfers/new",
+      "title_re": "Überweisung",
+      "heading_re": "Neue Überweisung|New transfer",
+      "coverage": 0.9,
+      "labels": [
+        {
+          "label": "Empfänger",
+          "shape": "name"
+        },
+        {
+          "label": "IBAN",
+          "shape": "iban"
+        },
+        {
+          "label": "Betrag",
+          "shape": "money"
+        },
+        {
+          "label": "Verwendungszweck",
+          "shape": "code"
+        }
+      ]
+    }
+  ]
+}

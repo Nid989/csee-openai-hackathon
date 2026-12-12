@@ -1,0 +1,72 @@
+{
+  "id": "lead_to_crm",
+  "name": "Lead into the CRM",
+  "status": "live",
+  "kind": "CRM demo",
+  "per_week": 20,
+  "typical_s": 50,
+  "apps": [
+    {
+      "role": "source",
+      "app": "spreadsheets",
+      "what": "where the information is read: Excel",
+      "screens": {
+        "xlsx_leads": 1.0
+      }
+    },
+    {
+      "role": "target",
+      "app": "crm",
+      "what": "where it is entered: Ship IT CRM (demo/crm.py; labels not verified against the page)",
+      "screens": {
+        "crm_contact_new": 1.0
+      }
+    }
+  ],
+  "fields": {
+    "crm_contact_new": [
+      {
+        "concept": "name",
+        "label": "Full name",
+        "shape": "name"
+      },
+      {
+        "concept": "email",
+        "label": "Email",
+        "shape": "email"
+      },
+      {
+        "concept": "company",
+        "label": "Company",
+        "shape": "name"
+      },
+      {
+        "concept": "phone",
+        "label": "Phone",
+        "shape": "phone"
+      }
+    ]
+  },
+  "finish": {
+    "crm_contact_new": "Save contact|Save"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Open the leads sheet"
+    },
+    {
+      "id": "open_form",
+      "label": "Open 'New contact'"
+    },
+    {
+      "id": "fill",
+      "label": "Fill the contact"
+    },
+    {
+      "id": "save",
+      "label": "Save the contact",
+      "irreversible": true
+    }
+  ]
+}

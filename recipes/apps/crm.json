@@ -1,0 +1,33 @@
+{
+  "id": "crm",
+  "name": "Ship IT CRM (demo/crm.py; labels not verified against the page)",
+  "bundle": "com.google.Chrome",
+  "host": "127.0.0.1:8791",
+  "title_suffix": "Ship IT CRM",
+  "screens": [
+    {
+      "id": "crm_contact_new",
+      "url_re": "contact",
+      "heading_re": "New contact|Add contact",
+      "coverage": 0.9,
+      "labels": [
+        {
+          "label": "Full name",
+          "shape": "name"
+        },
+        {
+          "label": "Email",
+          "shape": "email"
+        },
+        {
+          "label": "Company",
+          "shape": "name"
+        },
+        {
+          "label": "Phone",
+          "shape": "phone"
+        }
+      ]
+    }
+  ]
+}
