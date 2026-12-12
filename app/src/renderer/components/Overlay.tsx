@@ -12,8 +12,9 @@ import { host, launch } from '../lib/host';
 import { isParkNote, moodOf, type View } from '../lib/state';
 import { ForecastCard, forecastH, QuietCard, quietH, quietKey } from './ForecastCard'; // T0030
 import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
-import { withFieldEdits, workflowEnds, type End } from '../lib/workflows'; // T0027
+import { withFieldEdits } from '../lib/workflows'; // T0027
 import { EAR as PEEK_EAR, Peek } from './Peek'; // T0020
+import { OFFER_W, OfferCard, offerH } from './OfferCard'; // T0031
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
@@ -33,7 +34,6 @@ const messageH = (text?: string) => !text ? 0 : 42 + 17 * Math.min(4, text.split
 const POS_KEY = 'pet-position';
 const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet sits on
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
-const SNOOZE_MIN = [1, 2, 5]; // "Not now" choices, in minutes
 
 export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered, settings }: Props) {
   const { phase, run, question, rule, result, suggestion, preflight, review } = view;
@@ -43,7 +43,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const [cuaSeen, setCuaSeen] = useState<string | null>(null); // the CUA result card was closed
   const [askDone, setAskDone] = useState<string | null>(null); // the ask the human just answered, until the next one
   const [reply, setReply] = useState('');
-  const [snoozing, setSnoozing] = useState<string | null>(null); // "Not now" was clicked: pick 1, 2 or 5 min
   // T0027: form-fill preflight. Which record the field table shows, and the user's edits (rowId → field → value).
   const [fieldAt, setFieldAt] = useState(0);
   const [fieldEdits, setFieldEdits] = useState<Record<string, Record<string, string>>>({});
@@ -71,7 +70,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const cardH = card === 'forecast' ? forecastH(view.forecast!) : card === 'quiet' ? quietH(view.due!) : card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60
     : card === 'preflight' ? (preflight!.flagged.length ? 76 : 60) + (fillDraft ? 22 + Object.keys(fillDraft.fields!).length * 28 : 0) // T0027: field table
-    : card === 'offer' ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0) + (suggestion!.workflowName ? 34 : 0) // T0027: workflow row
+    : card === 'offer' ? offerH(menuBar, !!suggestion!.steps?.length) // T0031
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
     : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
     : card === 'save' && view.did?.length ? 60 + 16 + view.did.length * 20
@@ -94,7 +93,16 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 90 : 300);
     return () => clearTimeout(t);
   }, [overIsland, panelOK]);
-  const settingsOpen = !!settings && ((panelOK && panelOpen) || (!card && !!view.settingsOpen));
+  // T0031: while it watches, the mascot in the left ear opens the home (hover would fight the stop
+  // button); it closes again once the pointer has left the island for a moment.
+  const [homeOpen, setHomeOpen] = useState(false);
+  useEffect(() => { if (!panelOK || phase === 'off') setHomeOpen(false); }, [panelOK, phase]);
+  useEffect(() => {
+    if (!homeOpen || overIsland) return;
+    const t = setTimeout(() => setHomeOpen(false), 700);
+    return () => clearTimeout(t);
+  }, [homeOpen, overIsland]);
+  const settingsOpen = !!settings && ((panelOK && (phase === 'off' ? panelOpen : homeOpen)) || (!card && !!view.settingsOpen));
 
   // While it acts the island is a live activity: the step being done, the lead, the progress.
   // Hover (or a click on the pet) unfolds the whole plan; a card on the island always wins.
@@ -118,8 +126,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const hidden = phase === 'off';
   // Learning Mode (T0016): red dot + time + steps beside the notch while it watches; grey when paused.
   const learning = phase === 'watching' && !card ? view.learning : undefined;
-  const ears = acting || phase === 'done' || !!learning;
-  const islandW = wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  // T0031: watching = the mascot sits in the island's left ear, a stop button in the right one.
+  const watchEars = (phase === 'watching' || phase === 'muted') && card !== 'offer';
+  const ears = acting || phase === 'done' || !!learning || watchEars;
+  const islandW = card === 'offer' ? OFFER_W : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = menuBar + panelH;
   // T0020: the island grows with a bounce but shrinks without one: a spring that overshoots while
   // shrinking makes it briefly narrower than its end size, and the cat hiding behind it shows.
@@ -135,7 +145,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const waiting = parked ? 1 + (view.queue?.length ?? 0) : 0;
   // Visible cat = the screen is being recorded (T0014, T0016). Off, or learning paused because an
   // app outside the allowlist is in front: the cat slides behind the notch; the ears still say why.
-  const catHidden = hidden || !!learning?.paused;
+  // T0031: paused no longer hides it: the mascot dozes in the ear instead.
+  const catHidden = hidden;
+  // T0031: while it watches (and while it offers) the pet lives inside the island, not beside it.
+  const inIsland = !hidden && (phase === 'watching' || phase === 'muted' || card === 'offer');
   useEffect(() => { if (!catHidden) setSummoned(false); }, [catHidden]);
 
   // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
@@ -160,7 +173,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat (index 0 and 1). The marble never blocks the desktop.
   // T0020: while the cat hides, index 1 is the peek.
-  const petShown = !catHidden || summoned;
+  const petShown = (!catHidden && !inIsland) || (summoned && dragging);
   const peeking = catHidden && !wide && !summoned;
   const [peekRect, setPeekRect] = useState<number[]>(NO_RECT);
   useEffect(() => {
@@ -255,10 +268,15 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               )}
             </div>
           )}
-          {learning && (
-            <div className="ear ear-left" style={{ height: menuBar }} role="status">
-              <span className={`dot ${learning.paused ? '' : 'dot-rec'}`} aria-hidden="true" />
-              {learning.paused ? 'Paused' : 'Learning'}
+          {watchEars && (
+            <div className="ear ear-left" style={{ height: menuBar }}>
+              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => setHomeOpen((o) => !o)}
+                aria-label={view.learning?.paused ? 'Paused: a private app is in front. Open home' : 'Watching. Open home'}
+                title={view.learning?.paused ? 'Paused: a private app is in front' : 'Watching your screen · click for home'}
+                onPointerEnter={() => host.setHit(true)}>
+                <Pet kind={pet} mood={view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 6} />
+                {view.learning?.paused ? <span className="ear-z" aria-hidden="true">z</span> : <span className="dot dot-rec ear-rec" aria-hidden="true" />}
+              </button>
             </div>
           )}
           <div className="ear ear-right" style={{ height: menuBar }}>
@@ -269,6 +287,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {learning && !!review?.length && (
               <span className="count count-news" aria-label={`${review.length} routines found`}>{review.length} found</span>
             )}
+            {watchEars && !card && (
+              <GlassButton size={small} icon="x" tone="stop" label="Stop watching" onClick={() => onWatch(false)} />
+            )}
+            {card === 'offer' && suggestion && !view.preparing && <span className="ear-pill ear-pill-news">Found a routine</span>}
             {phase === 'working' && run && (
               <>
 <GlassButton size={small} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
@@ -285,50 +307,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             )}
           </div>
 
-          {card === 'offer' && suggestion && (
-            <Card top={(
-              <>
-                {suggestion.workflowName && <Workflow name={suggestion.workflowName} />}
-                {!!suggestion.steps?.length && (
-                  <div className="chips">
-                    {suggestion.steps.map((c, i) => (
-                      <span key={c.label} className="chip-wrap">
-                        {i > 0 && <Arrow />}
-                        <span className="chip glass-pill"><AppGlyph app={c.app} />{c.label}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {suggestion.estimate && (
-                  <div className="estimate"><span>{suggestion.eligible} left</span><span>About {suggestion.estimate.byHandMin} min by hand, {suggestion.estimate.petMin} min for me</span></div>
-                )}
-              </>
-            )}>
-              {view.preparing ? (
-                <>
-                  <Line title={`Writing ${suggestion.eligible} messages…`} sub="From your two examples. Nothing is sent yet." />
-                  <span className="busy" role="status" aria-label="Preparing"><Marble size={26} theme={pet} spinning /></span>
-                </>
-              ) : snoozing === suggestion.id ? (
-                <>
-                  <Line title="Ask me again in" />
-                  <div className="actions">
-                    <GlassButton icon="x" label="Back" onClick={() => setSnoozing(null)} />
-                    {SNOOZE_MIN.map((m) => (
-                      <TextButton key={m} label={`${m} min`}
-                        onClick={() => { setSnoozing(null); send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now', muteMinutes: m }); }} />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <Line title={suggestion.message} />
-                  <Actions
-                    no={{ label: 'Not now', onClick: () => setSnoozing(suggestion.id) }}
-                    yes={{ label: 'Do it', onClick: () => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); } }} />
-                </>
-              )}
-            </Card>
+          {card === 'offer' && suggestion && ( // T0031
+            <OfferCard s={suggestion} pet={pet} menuBar={menuBar} preparing={view.preparing}
+              onDiscard={() => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' })}
+              onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }} />
           )}
 
           {card === 'preflight' && preflight && (
@@ -490,7 +472,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
       </div>
 
       {peeking && (
-        <Peek pet={pet} side={side} edge={side === 'right' ? left + islandW : left} menuBar={menuBar} asleep={!hidden} onRect={setPeekRect} onPulling={setPulling}
+        <Peek pet={pet} side={side} edge={side === 'right' ? left + islandW : left} menuBar={menuBar} asleep={false} onRect={setPeekRect} onPulling={setPulling}
           onGrab={onGrab} onPull={() => onWatch(true)} />
       )}
 
@@ -515,13 +497,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   );
 }
 
-
 function Card({ children, top }: { children: ReactNode; top?: ReactNode }) {
   return <div className="panel">{top}<div className="panel-foot">{children}</div></div>;
-}
-
-function Arrow() {
-  return <svg className="chip-arrow" width="12" height="10" viewBox="0 0 12 10" aria-hidden="true"><path d="M1 5h9M6.5 1.5 10 5 6.5 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
 /** Neutral app marks (no brand logos): a grid for the sheet, a globe for the browser. */
@@ -529,23 +506,6 @@ function AppGlyph({ app }: { app: 'sheet' | 'browser' }) {
   return app === 'sheet'
     ? <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M1.5 5.5h11M1.5 9h11M5.5 5.5v7" stroke="currentColor" strokeWidth="1.2" /></svg>
     : <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M1.5 7h11M7 1.5c-2.4 3-2.4 8 0 11M7 1.5c2.4 3 2.4 8 0 11" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg>;
-}
-
-/** T0027: which workflow the offer means, e.g. [sheet] → [browser] Leads → CRM. */
-function Workflow({ name }: { name: string }) {
-  const { from, to } = workflowEnds(name);
-  return (
-    <div className="workflow">
-      <span className="workflow-ends" aria-hidden="true"><EndGlyph end={from} /><Arrow /><EndGlyph end={to} /></span>
-      <span className="workflow-name">{name}</span>
-    </div>
-  );
-}
-
-function EndGlyph({ end }: { end: End }) {
-  return end === 'pdf'
-    ? <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5h5.5L11 4v8.5H3z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /><path d="M8.5 1.5V4H11M5 7.5h4M5 10h4" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg>
-    : <AppGlyph app={end} />;
 }
 
 function Line({ title, sub, small }: { title: string; sub?: ReactNode; small?: boolean }) {

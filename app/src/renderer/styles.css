@@ -310,3 +310,60 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .field-value { min-width: 0; height: 24px; border-radius: 7px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.06); color: #fff; padding: 0 8px; font: inherit; font-size: 12.5px; outline: none; }
 .field-value:hover { border-color: rgba(255, 255, 255, 0.15); }
 .field-value:focus { border-color: rgba(48, 209, 88, 0.8); }
+
+/* T0031: watching = the mascot in the left ear (click: home), a stop button in the right ear */
+.ear-pet { position: relative; display: inline-flex; align-items: center; padding: 0 2px; border: 0; background: none; border-radius: 10px; transition: transform 0.2s var(--spring), filter 0.3s; animation: ear-pet-in 0.5s var(--spring) both; }
+.ear-pet:hover { transform: scale(1.08); }
+.ear-pet:active { transform: scale(0.95); }
+.ear-pet.is-dozing { filter: grayscale(1) brightness(0.7); }
+.ear-rec { position: absolute; right: -3px; bottom: 5px; width: 7px; height: 7px; box-shadow: 0 0 0 2px #000; }
+.ear-z { position: absolute; right: -6px; top: 1px; font-size: 10px; font-weight: 700; color: var(--muted); animation: breathe 2s ease-in-out infinite; }
+.ear-pill-news { background: rgba(140, 190, 255, 0.16); color: var(--live); padding: 0 10px; }
+@keyframes ear-pet-in { from { opacity: 0; transform: translateX(28px) scale(0.6); } to { opacity: 1; transform: none; } }
+
+/* T0031: the offer. Mascot + app orbit top left, steps as screenshot cards, X / Do for me. */
+.offer { position: absolute; inset: 0; animation: rise 0.4s var(--spring) both; }
+.offer-hero { position: absolute; left: 18px; top: 2px; width: 120px; }
+.offer-orbit { position: absolute; left: 0; top: 4px; overflow: visible; }
+.offer-orbit ellipse { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 1; stroke-dasharray: 3 4; }
+.offer-pet { position: absolute; left: 50%; top: 58px; transform: translate(-50%, -50%); filter: drop-shadow(0 4px 12px rgba(140, 190, 255, 0.25)); }
+.app-tile {
+  position: absolute; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: #fff;
+  box-shadow: 0 0 0 2px #000, 0 4px 10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  animation: app-float 3.2s ease-in-out infinite;
+}
+.app-tile svg { width: 15px; height: 15px; }
+.app-sheet { background: linear-gradient(160deg, #2bb673, #107c41); }
+.app-browser { background: linear-gradient(160deg, #5aa9ff, #1d5fd6); }
+.app-pdf { background: linear-gradient(160deg, #ff7a6e, #d63a2f); }
+@keyframes app-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+
+.offer-head { position: absolute; left: 156px; right: 20px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.offer-flow { display: inline-flex; align-items: center; gap: 5px; height: 18px; color: var(--muted); font-size: 12px; }
+.offer-flow b { margin-left: 3px; color: var(--live); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offer-title { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.offer-sub { font-size: 12px; color: var(--muted); }
+.offer-sub b { color: var(--go); font-weight: 600; }
+
+.offer-strip { position: absolute; left: 0; right: 0; }
+.offer-strip-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 20px 6px; font-size: 11.5px; font-weight: 600; color: #c7c7cc; }
+.offer-cards {
+  display: flex; gap: 10px; padding: 0 20px 8px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scroll-padding: 0 20px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%);
+}
+.offer-cards::-webkit-scrollbar { height: 4px; }
+.offer-cards::-webkit-scrollbar-track { margin: 0 20px; background: rgba(255, 255, 255, 0.08); border-radius: 2px; }
+.offer-cards::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.4); border-radius: 2px; }
+.offer-step { flex: none; width: 156px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; animation: rise 0.45s var(--spring) both; }
+.offer-step:nth-child(2) { animation-delay: 0.06s; } .offer-step:nth-child(3) { animation-delay: 0.12s; } .offer-step:nth-child(n+4) { animation-delay: 0.18s; }
+.offer-shot { position: relative; height: 88px; border-radius: 10px; overflow: hidden; background: #1c1c1e; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16); }
+.offer-shot img, .offer-shot svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.offer-n { position: absolute; left: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #000; font-size: 11px; font-weight: 700; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
+.offer-step-label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #e5e5ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offer-step-label svg { flex: none; color: var(--muted); }
+
+.offer-foot { position: absolute; left: 0; right: 0; bottom: 14px; height: 40px; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.offer-foot .text-btn-primary { height: 36px; padding: 0 22px; font-size: 14px; }
+.offer-foot .icon-btn { width: 36px !important; height: 36px !important; }
+.offer-busy { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #c7c7cc; }
+@media (prefers-reduced-motion: reduce) { .offer, .offer-step, .app-tile, .ear-pet { animation: none; } }

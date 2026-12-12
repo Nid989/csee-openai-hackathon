@@ -6,7 +6,7 @@ type Question = { id: string; rowId: string; prompt: string; options: Option[] }
 
 export interface View {
   phase: Phase;
-  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null; workflowName?: string; workflowKey?: string }; // T0027: workflow
+  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null; workflowName?: string; workflowKey?: string; frames?: string[] }; // T0027: workflow, T0031: frames
   /** Distinct actions of the current run, in order, for the detailed save card ("What I did"). */
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
@@ -73,7 +73,7 @@ function step(view: View, msg: BrainMsg): View {
       return { phase: msg.watching ? 'watching' : 'off' };
     case 'pet:suggest':
       return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount, steps: msg.steps, estimate: msg.estimate,
-        workflowName: msg.workflowName, workflowKey: msg.workflowKey } }; // T0027
+        workflowName: msg.workflowName, workflowKey: msg.workflowKey, frames: msg.frames } }; // T0027, T0031: frames
     case 'run:preflight':
       return { phase: 'preflight', preflight: { runId: msg.runId, draftVersion: msg.draftVersion, drafts: msg.drafts, flagged: msg.flagged } };
     case 'run:progress': {

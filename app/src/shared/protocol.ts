@@ -48,7 +48,7 @@ export interface Forecast {
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
   | ({ type: 'learn:state' } & Learning)
-  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'>; steps?: Chip[]; estimate?: Estimate | null; /** T0027: e.g. "Leads → CRM" */ workflowName?: string; workflowKey?: string }
+  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'>; steps?: Chip[]; estimate?: Estimate | null; /** T0027: e.g. "Leads → CRM" */ workflowName?: string; workflowKey?: string; /** T0031: one screenshot (data URL) per step, from the recording */ frames?: string[] }
   | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
   | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; /** the message typed for this lead */ message?: string; /** 1-based position of this lead */ lead?: number; rowId?: string; /** the node being done */ stepId?: string; /** every planned step, on the first frame of a run */ steps?: PlanStep[] }
   | { type: 'run:question'; runId: string; questionId: string; rowId: string; prompt: string; options: Option[] }

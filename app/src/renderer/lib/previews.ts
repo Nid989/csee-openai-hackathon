@@ -43,7 +43,7 @@ export const PREVIEWS: { label: string; view: View }[] = [
     estimate: { byHandMin: 12, petMin: 1 } } } },
   // T0027: Leads → CRM offer and its field-table preflight
   { label: 'Offer CRM', view: { phase: 'offer', suggestion: { id: 'preview', message: CRM_SCENARIO.message, eligible: 7, workflowName: CRM_SCENARIO.workflowName, workflowKey: CRM_SCENARIO.workflowKey,
-    steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Fill form', app: 'browser' }, { label: 'Save contact', app: 'browser' }],
+    steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Open the CRM', app: 'browser' }, { label: 'Fill form', app: 'browser' }, { label: 'Save contact', app: 'browser' }, { label: 'Mark Added', app: 'sheet' }], // T0031: more steps, the strip scrolls
     estimate: { byHandMin: 10, petMin: 1 } } } },
   { label: 'Preflight CRM', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: CRM_SCENARIO.drafts, flagged: CRM_SCENARIO.flagged } } },
   { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
