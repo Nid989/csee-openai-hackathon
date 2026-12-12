@@ -12,7 +12,9 @@ export interface View {
   rule?: { id: string; text: string };
   /** Routines from the after-review, first one is on the card. */
   review?: Routine[];
-  result?: { runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean; saved?: boolean };
+  result?: { runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean; saved?: boolean; removed?: string[]; refused?: string };
+  /** Rows the guard held back (never sent), shown as a note. */
+  held?: number;
 }
 
 export const initialView: View = { phase: 'off' };
@@ -40,9 +42,10 @@ export function reduce(view: View, msg: BrainMsg): View {
     case 'skill:rule-proposed':
       return { ...view, rule: { id: msg.ruleId, text: msg.text } };
     case 'run:paused':
+      if (msg.reason === 'guard') return { ...view, held: (view.held ?? 0) + (msg.guard?.length ?? 1) };
       return { ...view, phase: 'paused' };
     case 'run:done':
-      return { ...view, phase: 'done', question: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave } };
+      return { ...view, phase: 'done', question: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave, removed: msg.removed, refused: msg.saveRefused } };
     case 'pet:muted':
       return { phase: 'muted' };
     case 'review:list':

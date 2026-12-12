@@ -20,8 +20,9 @@ export type BrainMsg =
   | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
   | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string }
   | { type: 'run:question'; runId: string; questionId: string; rowId: string; prompt: string; options: Option[] }
-  | { type: 'run:paused'; runId: string; reason: 'esc' | 'stop' | 'takeover' | 'scope' }
-  | { type: 'run:done'; runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean }
+  // reason 'guard' (T0014): rows held back before sending; the run itself keeps going.
+  | { type: 'run:paused'; runId: string; reason: 'esc' | 'stop' | 'takeover' | 'scope' | 'guard'; guard?: Array<{ rowId: string; reason: string }> }
+  | { type: 'run:done'; runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean; removed?: string[]; saveRefused?: string }
   | { type: 'skill:rule-proposed'; runId: string; ruleId: string; text: string }
   | { type: 'pet:muted'; untilMs: number }
   | { type: 'review:list'; routines: Routine[] }

@@ -140,7 +140,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             <Card>
               <Line
                 title="Save as skill?"
-                sub={[`${result.verified} sent`, result.skipped && `${result.skipped} skipped`, result.handedBack && `${result.handedBack} handed back`, result.failed && `${result.failed} failed`].filter(Boolean).join(' · ')} />
+                sub={result.removed?.length ? <><span className="warn">!</span>removed: {result.removed.join(', ')}</>
+                  : [`${result.verified} sent`, result.skipped && `${result.skipped} skipped`, result.handedBack && `${result.handedBack} handed back`, result.failed && `${result.failed} failed`].filter(Boolean).join(' · ')} />
               <Actions
                 no={{ label: 'Just this once', onClick: () => { send({ type: 'skills:decision', runId: result.runId, decision: 'once' }); onAnswered('save'); } }}
                 yes={{ label: 'Save skill', onClick: () => { send({ type: 'skills:decision', runId: result.runId, decision: 'save' }); onAnswered('save'); } }} />
@@ -163,6 +164,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
       </div>
 
       {phase === 'working' && run?.note && <div className="note" style={{ left: width / 2, top: islandH + 8 }}><Check />{run.note}</div>}
+      {phase === 'working' && !run?.note && view.held ? <div className="note" style={{ left: width / 2, top: islandH + 8 }}><span className="warn">!</span>{view.held} held back for you</div> : null}
 
       <div className={`pet-seat ${hidden ? 'pet-hidden' : ''}`} aria-hidden={hidden} style={{ right: petRight, top: 2, height: petH }}
         role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching'}
