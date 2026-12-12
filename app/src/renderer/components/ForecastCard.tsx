@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { Forecast, Pattern, PetKind, PetMsg, Quiet, Send } from '../../shared/protocol';
 import { Marble } from '../pets/Marble';
 import { TextButton } from './Glass';
+import { OfferCard } from './OfferCard';
 
 const ROW = 40, HEAD = 62, FOOT = 60, LINE = 18, CHECK = 24;
 const MARK = { met: '✓', missing: '✕', unclear: '?' };
@@ -115,6 +116,32 @@ const SHOWN = 4;
 export const quietKey = (people: Quiet[]) => people.map((p) => p.caseId).join();
 export const quietH = (people: Quiet[], pattern?: Pattern) =>
   HEAD + (pattern ? people.length * 24 + 44 : Math.min(people.length, SHOWN) * 32) + FOOT;
+
+/** The recruiter did the same for several new people and we can do the rest (pattern.action): the ERP offer's
+ *  card, with the apps around the marble, one screenshot per step from the last round by hand, X / Do for me. */
+export function PatternOffer({ people, pattern, pet, menuBar, send, onHide }: { people: Quiet[]; pattern: Pattern; pet: PetKind; menuBar: number; send: (m: PetMsg) => void; onHide: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const n = people.length;
+  const labels = [...pattern.steps, 'Update Excel'];
+  const now = pattern.now && pattern.like ? first(pattern.now) : '';
+  const names = people.map((p) => first(p.name));
+  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  const s = {
+    id: `pattern-${quietKey(people)}`,
+    message: pattern.like ? `Same steps as for ${first(pattern.like)}?` : pattern.again ? `${n} more ${n === 1 ? 'person' : 'people'} in your Excel list` : `You did the same steps for ${pattern.count} people`,
+    eligible: n,
+    workflowName: 'Applicants → LinkedIn',
+    steps: labels.map((label) => ({ label, app: /excel/i.test(label) ? 'sheet' as const : 'browser' as const })),
+    frames: pattern.frames,
+  };
+  return (
+    <OfferCard s={s} pet={pet} menuBar={menuBar} preparing={busy}
+      sub={<>{now ? `Finish ${now}, then ` : 'Next: '}{who} · you see every message first</>}
+      busyText={`Drafting ${n === 1 ? 'the message' : `${n} messages`}… nothing is sent yet`}
+      onDiscard={onHide}
+      onAccept={() => { if (!busy) { setBusy(true); send({ type: 'forecast:contact', caseIds: people.map((p) => p.caseId) }); } }} />
+  );
+}
 
 /** The recruiter did the same for several new people from Excel: the steps we saw, and who is left. */
 function PatternCard({ people, pattern, top, send, onHide }: { people: Quiet[]; pattern: Pattern; top: number; send: (m: PetMsg) => void; onHide: () => void }) {

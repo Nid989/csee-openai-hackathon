@@ -60,7 +60,7 @@ from review.mine import mine_routine_candidates
 from review.refine import key_frames, refine_candidate
 from review.sop import draft_review_sop, save_review_candidate
 from sensor.ax import AXEvent, AXSensor, to_observation
-from sensor.frames import FrameRecorder, thumbnail_url
+from sensor.frames import FrameRecorder, grab_window, thumbnail_url
 from sensor.notes import NOTES_BUNDLE_ID, NotesSource, is_notes_source
 from sensor.notes import PREFIX as NOTES_PREFIX
 from sensor.pdf import PREFIX as PDF_PREFIX  # T0024
@@ -103,6 +103,12 @@ def run_scores(report: RunReport, planned: int) -> dict[str, float | bool]:
 
 def log(msg: str) -> None:
     print(f"[brain] {msg}", flush=True)
+
+
+def window_shot(bundle: str) -> str | None:
+    """T0030: the app's front window as a small JPEG data URL, for the HR offer's step cards."""
+    png = grab_window(bundle)
+    return thumbnail_url(png, 480) if png else None
 
 
 def now_ms() -> int:
@@ -503,8 +509,10 @@ class Brain:
             front_workbook if sensor_factory is default_sensor else None
         )
         self.workbooks = self.allowlist.workbooks()
+        shoot = window_shot if sensor_factory is default_sensor else None  # step cards, live only
         self.forecast = LiveForecast(self.send, agent_active=self._agent_active, log=log,  # T0030
-                                     connect_run=connect_run_factory(), screen=self.screen)
+                                     connect_run=connect_run_factory(), screen=self.screen,
+                                     shoot=shoot)
         if os.getenv("PET_RECOGNISER") == "model":  # T0034: see workflow_watch.py
             from brain.workflow_watch import WorkflowWatch
             self.recipe = WorkflowWatch(self.send, agent_active=self._agent_active)

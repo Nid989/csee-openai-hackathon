@@ -198,7 +198,11 @@ class LiveForecast:
         excel_idle_s: float = EXCEL_IDLE_S,
         connect_run: Callable | None = None,
         screen: tuple[float, float] = (1440.0, 900.0),
+        shoot: Callable[[str], str | None] | None = None,
     ) -> None:
+        # shoot(bundle id) -> a small screenshot of that app's window (data URL); live only.
+        # The offer shows one per step, as the recruiter last did it by hand.
+        self.shoot, self.shots = shoot, {}
         # PET_CONNECT_LANE=cua: ConnectRun (executor/cua_connect.py), else None = the fixed way
         self.connect_run, self.screen = connect_run, screen
         self.excel_idle_s, self.active = excel_idle_s, 0.0  # when the recruiter last did something
@@ -295,11 +299,14 @@ class LiveForecast:
         """T0033: the recruiter's steps, one round per person. Nothing is predefined: a round is
         learned when it is over, and offered when the next one starts the same way."""
         async with self.ui_lock:
+            before = list(self.routines.now.steps)
             if obs.kind == "copy":
                 await self.copied(obs)
             else:
                 self.stepped(obs)
             r = self.routines.now
+            if r.steps and r.steps != before:
+                self.snap(r.steps[-1], obs.app.bundle_id)
             if self.offering and self.like and r.said and r.steps != self.like.steps[:len(r.steps)]:
                 r.said, self.like = False, None  # they go on differently: we were wrong
                 await self.reset(keep_polling=True)
@@ -351,6 +358,23 @@ class LiveForecast:
             if case != self.routines.now.person:
                 return  # looking at someone else
         self.routines.add("update_tracker" if step == "tracker" else step)
+
+    def snap(self, step: str, bundle: str) -> None:
+        """The window as it looks right after this step, for the offer's step cards."""
+        if not self.shoot:
+            return
+        shoot = self.shoot
+
+        async def grab() -> None:
+            await asyncio.sleep(0.6)  # the page has drawn
+            try:
+                url = await asyncio.to_thread(shoot, bundle)
+            except Exception as err:
+                return self.log(f"step shot: {err!r}")
+            if url:
+                self.shots[step] = url
+
+        self.spawn(grab())
 
     def about(self, case: str) -> None:
         r = self.routines.now
@@ -549,7 +573,9 @@ class LiveForecast:
             "pattern": {"count": self.offered, "again": self.trusted, "action": self.contact_by(),
                         **({"like": self.cases[self.like.person].applicant, "now": now.applicant}
                            if now and self.like else {}),
-                        "steps": [step_label(a) for a in steps]},
+                        "steps": [step_label(a) for a in steps],
+                        **({"frames": [self.shots.get(a, "") for a in steps]}
+                           if any(a in self.shots for a in steps) else {})},
             "people": [{"caseId": c.id, "name": c.applicant, "days": 0,
                         "role": roles[c.role]["title"]} for c in new]})
 
@@ -939,7 +965,8 @@ class LiveForecast:
         self.steps = list(found.steps) if found else []
         self.note = "" if found else "No forecast right now"
         if found and not found.steps and (found.cut or not did):  # unknown is not "finished"
-            self.note = "I haven't seen a case like this yet. Do it once yourself and I'll learn the steps."
+            self.note = ("I haven't seen a case like this yet. "
+                         "Do it once yourself and I'll learn the steps.")
         await self.push()
 
     # ---- wire ----

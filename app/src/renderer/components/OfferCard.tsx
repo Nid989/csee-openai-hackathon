@@ -24,8 +24,9 @@ export function offerH(menuBar: number, hasSteps: boolean): number {
 
 type Suggestion = NonNullable<View['suggestion']>;
 
-export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onOther }: {
+export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onOther, sub, busyText }: {
   s: Suggestion; pet: PetKind; menuBar: number; preparing?: boolean;
+  /** T0030: the HR offer says who is next instead of the count and estimate */ sub?: ReactNode; busyText?: string;
   onAccept: () => void; onDiscard: () => void; /** T0034: "No, something else" with what the person typed */ onOther?: (text: string) => void;
 }) {
   const [other, setOther] = useState<'closed' | 'typing' | 'sent'>('closed');
@@ -72,7 +73,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onO
         )}
         <span className="offer-title">{s.message}</span>
         <span className="offer-sub">
-          {s.eligible} left{s.estimate ? <> · about {s.estimate.byHandMin} min by hand, <b>{s.estimate.petMin} min for me</b></> : null}
+          {sub ?? <>{s.eligible} left{s.estimate ? <> · about {s.estimate.byHandMin} min by hand, <b>{s.estimate.petMin} min for me</b></> : null}</>}
         </span>
       </div>
 
@@ -98,7 +99,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onO
 
       <div className="offer-foot">
         {preparing ? (
-          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />{fills ? `Writing ${s.eligible} entries… nothing is saved yet` : `Drafting ${s.eligible} messages… nothing is sent yet`}</span>
+          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />{busyText ?? (fills ? `Writing ${s.eligible} entries… nothing is saved yet` : `Drafting ${s.eligible} messages… nothing is sent yet`)}</span>
         ) : other === 'sent' ? (
           <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />Looking for what fits…</span>
         ) : other === 'typing' ? (

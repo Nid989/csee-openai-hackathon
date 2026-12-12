@@ -42,7 +42,7 @@ export interface Quiet { caseId: string; name: string; days: number; /** set: ad
 /** The recruiter did the same steps for `count` new people. `again`: they said yes to it before.
  *  T0033: `now` is who they are looking up right now, `like` who they did it for before.
  *  `action` is empty if Marble knows the steps but cannot do them. */
-export interface Pattern { count: number; steps: string[]; action: string; again: boolean; like?: string; now?: string }
+export interface Pattern { count: number; steps: string[]; action: string; again: boolean; like?: string; now?: string; /** a screenshot (data URL, '' = none) per step, as the recruiter last did it by hand */ frames?: string[] }
 export interface Send { action: string; label: string; text: string }
 /** T0035: a process the model thinks likely but is not sure of (or a search hit). p = 0..1. thumb = data URL or path. */
 export interface Candidate { key: string; name: string; p: number; apps: Array<'sheet' | 'pdf' | 'browser'>; thumb?: string }
