@@ -84,7 +84,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : null;
   // Done reports the steps the offer promised (same names), or the actions seen when there was no offer.
   const doneSteps = suggestion?.steps?.length ? suggestion.steps.map((c) => c.label) : view.did ?? [];
-  const cardH = card === 'forecast' ? forecastH(view.forecast!) : card === 'quiet' ? quietH(view.due!) : card === 'question' ? 44 + (question!.options.length + 2) * 40
+  const cardH = card === 'forecast' ? forecastH(view.forecast!) : card === 'quiet' ? quietH(view.due!, view.pattern) : card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60
     : card === 'preflight' ? (preflight!.flagged.length ? 76 : 60) + (fillDraft ? 22 + Object.keys(fillDraft.fields!).length * 28 : 0) // T0027: field table
     : card === 'offer' ? offerH(menuBar, !!suggestion!.steps?.length) // T0031
@@ -457,7 +457,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
 
           {card === 'quiet' && view.due && (
-            <QuietCard people={view.due} top={menuBar} send={send} onHide={() => setFcHidden(quietKey(view.due!))} />
+            <QuietCard people={view.due} pattern={view.pattern} top={menuBar} send={send} onHide={() => { setFcHidden(quietKey(view.due!)); if (view.pattern) send({ type: 'forecast:dismiss' }); }} />
           )}
 
           {card === 'save' && result && (() => {

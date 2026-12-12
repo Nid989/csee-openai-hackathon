@@ -38,11 +38,22 @@ export interface ForecastStep { action: string; label: string; detail: string; a
 /** What the CV shows for one must-have; evidence is copied from the CV (brain/cv_check.py). */
 export interface CvCheck { need: string; status: 'met' | 'missing' | 'unclear'; evidence: string }
 /** Applicants who have not answered for 5 days or more, the longest first. */
-export interface Quiet { caseId: string; name: string; days: number }
+export interface Quiet { caseId: string; name: string; days: number; /** set: added in Excel, nobody has written to them yet */ role?: string }
+/** The recruiter did the same steps for `count` new people. `again`: they said yes to it before.
+ *  T0033: `now` is who they are looking up right now, `like` who they did it for before.
+ *  `action` is empty if Marble knows the steps but cannot do them. */
+export interface Pattern { count: number; steps: string[]; action: string; again: boolean; like?: string; now?: string }
+export interface Send { action: string; label: string; text: string }
 export interface Forecast {
+  /** First messages to several new people: the brain words the card (`opening`, `offer`), there are no steps. */ batch?: boolean;
   caseId: string; name: string; status: 'thinking' | 'ready' | 'acting' | 'ask' | 'finished';
-  situation: string; did: string[]; steps: ForecastStep[]; /** why it stops early */ more: string; note: string;
-  ask: { id: string; text: string } | null; target: Target | null; checks?: CvCheck[];
+  situation: string;
+  /** The news in one spoken sentence (model), and what Marble offers to do (code, from the steps left). */
+  opening?: string;
+  offer?: string; did: string[]; steps: ForecastStep[]; /** why it stops early */ more: string; note: string;
+  /** One question for everything left to send. */ ask: { id: string; text: string; items?: Send[]; /** button labels, if not about sending */ yes?: string; no?: string } | null;
+  /** What the steps would send, word for word; `forecast:finish` with this planId approves exactly these. */ sends?: Send[]; planId?: string;
+  /** The text that goes out now. */ preview?: Send | null; scope?: 'conversation' | ''; target: Target | null; checks?: CvCheck[];
 }
 
 export type BrainMsg =
@@ -70,7 +81,7 @@ export type BrainMsg =
   // T0021: the notch home (on connect, on home:get, after a save, a run, an allowlist change).
   | ({ type: 'home:state' } & Home)
   | ({ type: 'forecast:state' } & Forecast)
-  | { type: 'forecast:due'; people: Quiet[] }
+  | { type: 'forecast:due'; people: Quiet[]; pattern?: Pattern }
   | { type: 'forecast:clear' };
 
 export type PetMsg =
@@ -94,8 +105,10 @@ export type PetMsg =
   | { type: 'home:get' }
   | { type: 'allowlist:set'; allowlist: Allowlist }
   | { type: 'record:toggle'; recording: boolean }
-  // T0030: do the forecast steps; every step others can see needs its own forecast:ok.
+  // T0030: do the forecast steps. Approves the texts of that plan; "conversation": later answers to this applicant too.
   | { type: 'forecast:followup'; caseId: string }
-  | { type: 'forecast:finish' }
+  | { type: 'forecast:contact'; caseIds: string[] }
+  | { type: 'forecast:dismiss' }
+  | { type: 'forecast:finish'; planId?: string; scope?: 'plan' | 'conversation' }
   | { type: 'forecast:ok'; askId: string }
   | { type: 'forecast:stop' };

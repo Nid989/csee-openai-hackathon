@@ -85,7 +85,7 @@ A record is open if the user has not touched it and its status is not sent, done
 
 - Each step tries API, then selector, then vision, and is verified before the next one.
 - **Irreversible steps** are anything others can see or that cannot be undone, such as a message or a post. They need approval and run through one lane only. They are never retried in another lane.
-- **One message per person, ever.** The ledger records `pending` before the click and `verified` only once the message is visible in the right conversation. A row that is `pending`, `unknown` or `verified` in **any** run is never sent again without checking the conversation first. *(Broken across runs: G1)*
+- **One message per person, ever.** The ledger records `pending` before the click and `verified` only once the message is visible in the right conversation. A row that is `pending`, `unknown` or `verified` in **any** run is never sent again without checking the conversation first. Where an earlier send is uncertain, the default lane asks the human before anything is sent.
 - "Sent" is written to Excel only after a verified send. If that write fails, the message still counts as sent.
 - An unexpected dialog is never clicked. The row is parked.
 - The executor uses the tab already open on the site, so the user should not work in that tab during a run.
@@ -123,7 +123,7 @@ Without a key, or if a call fails, code templates take over. Page and sheet text
 | A2 | Jan is parked, Lena uses the rule | e2e | repeat |
 | A3 | Recall on the reordered sheet, only to N002–N005, no save question | e2e | repeat |
 | A4 | Saved skill contains no personal data | e2e | repeat |
-| A5 | Crash after "Send", restart, accept again: one message only | new test | **fails by code check (G1)** |
+| A5 | Crash after "Send", restart, accept again: one message only | `tests/test_cua_lane.py`, `executor/tests/test_run_parking.py` | passes offline, live check open |
 | A6 | Publishing a post is marked irreversible | `test_publish_is_irreversible` | **known failure (G2)** |
 | A7 | The user can read all messages before "Start" | by eye | **fails (G3)** |
 | A8 | The result after recall stays readable | by eye | **fails (G4)** |
@@ -136,7 +136,7 @@ Without a key, or if a call fails, code templates take over. Page and sheet text
 
 | # | Priority | Gap | Smallest fix | Task |
 |---|---|---|---|---|
-| G1 | **Must** | **Someone can get the message twice.** `sent_elsewhere` blocks only `verified` sends from earlier runs. After a crash, or a send that could not be confirmed, the row is still open in Excel. The next run has a new ID and sends again | also block `pending` and `unknown` from other runs, and check the conversation first | T0010 |
+| G1 | **Fixed 2026-12-12** | Was: **someone can get the message twice.** `sent_elsewhere` blocks only `verified` sends from earlier runs. After a crash, or a send that could not be confirmed, the row is still open in Excel. The next run has a new ID and sends again | also block `pending` and `unknown` from other runs, and check the conversation first | T0010 |
 | G2 | **Must for Flow B** | "Post" is not marked irreversible, so it would run without the approval check | see T0018 | T0008 |
 | G3 | **Must** | Preflight shows only "7 messages ready". `DEMO.md` says the user approves every send | list name and text per row | T0009 |
 | G4 | **Must** | After recall the brain sends `watch:state` right after `run:done`, which clears the result at once | brain waits about 6 s; pet shows all counts, not only "sent" | T0008, T0009 |

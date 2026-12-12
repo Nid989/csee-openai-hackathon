@@ -22,15 +22,16 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 async def main(dist: Path, shots: Path) -> int:
     os.environ["DEMO_HR_ORIGIN"] = ORIGIN  # before brain.forecast_live is imported
+    from openpyxl import load_workbook
     from playwright.async_api import async_playwright
     from websockets.asyncio.server import serve
 
-    from brain.forecast_live import WorkspaceDriver
+    from brain.forecast_live import WorkspaceDriver, habit
     from brain.server import Brain, ws_origins
     from brain.skills import SkillStore
-    from demo.hr import site
+    from demo.hr import sheet, site
     from sensor.observer import SensorImpl as Sensor
-    from sensor.schema import Scope
+    from sensor.schema import AppRef, Observation, Scope
 
     shots.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp())
@@ -51,6 +52,8 @@ async def main(dist: Path, shots: Path) -> int:
                   sensor_factory=sensor, snapshot_fn=lambda _s: None, run_factory=lambda *_: None)
     live = brain.forecast
     live.driver = WorkspaceDriver(cdp, pace_s=0.2)
+    live.preview_s = 1.0
+    live.excel_wait_s, live.excel_idle_s = 1.0, 3.0
     failed = []
 
     def check(name: str, ok: bool) -> None:
@@ -83,7 +86,7 @@ async def main(dist: Path, shots: Path) -> int:
             page = browser.contexts[0].pages[0]
             ui_browser = await pw.chromium.launch(
                 executable_path=CHROME, args=["--allow-file-access-from-files"])
-            ui = await ui_browser.new_page(viewport={"width": 1100, "height": 460},
+            ui = await ui_browser.new_page(viewport={"width": 1100, "height": 640},
                                            device_scale_factor=2, bypass_csp=True)
             # the notch UI talks to 8787; this check must not disturb that brain
             await ui.add_init_script(f"""const W = window.WebSocket;
@@ -126,18 +129,17 @@ async def main(dist: Path, shots: Path) -> int:
                 lambda: [c["status"] != "met" for c in live.shown_checks()] == [True] * 3))
             await shot("3-simon-after-cv")
 
-            # 3. "Yes, take over", from the notch
-            await ui.get_by_text("Yes, take over").click()
-            check("Simon: waits for an OK", await until(lambda: live.ask is not None))
-            check("Simon: nothing sent before the OK",
-                  not site.done("A13", "ask_hiring_manager"))
-            check("Simon: did the private steps", bool(site.done("A13", "add_to_tracker")))
-            await shot("4-simon-ok")
-            text = live.ask["text"] if live.ask else ""
-            await ui.get_by_text("OK, send").click()
+            # 3. One yes: the card shows the text, then it is previewed and sent, no second question
+            text = live.sends()[0]["text"]
+            check("Simon: the card shows the text", await ui.get_by_text(text).count() == 1)
+            await ui.get_by_text("Yes, go ahead").click()
+            check("Simon: previewed before it is sent", await until(
+                lambda: bool(live.preview)) and not site.done("A13", "ask_hiring_manager"))
+            await ui.screenshot(path=shots / "4-simon-preview.png")
             check("Simon: sent once, exactly the shown text", await until(
                 lambda: [e["text"] for e in site.done("A13", "ask_hiring_manager")] == [text]))
             check("Simon: finished", await until(lambda: not live.running and not live.steps))
+            check("Simon: did the private steps", bool(site.done("A13", "add_to_tracker")))
             await shot("5-simon-done")
 
             # 4. Robert: the CV holds, so he gets an invitation to a call
@@ -145,11 +147,11 @@ async def main(dist: Path, shots: Path) -> int:
             await human("open-A06")
             await human("cv-A06")
             check("Robert: CV leads to a reply", await until(lambda: "reply_email" in steps()))
-            await ui.get_by_text("Yes, take over").click()
-            await until(lambda: live.ask is not None)
-            await shot("6-robert-ok")
-            await ui.get_by_text("do it myself").click()
-            check("Robert: declined, nothing sent", await until(lambda: not live.running)
+            await ui.get_by_text("Yes, go ahead").click()
+            await until(lambda: bool(live.preview))
+            await ui.get_by_role("button", name="Stop", exact=True).click()
+            check("Robert: stopped in the preview, nothing sent", await until(
+                  lambda: not live.running)
                   and not site.done("A06", "reply_email"))
 
             # 5. Nonsense: Marble says that it does not know
@@ -203,31 +205,126 @@ async def main(dist: Path, shots: Path) -> int:
             check("Mila: the CV leads to a reply", await until(lambda: "reply_email" in steps()))
             print("      steps:", steps())
 
-            async def finish() -> None:
-                await ui.get_by_text("Yes, take over").click()
-                while await until(lambda: live.ask or not live.running, 60) and live.ask:
-                    print(f"      OK for {live.ask['action']}: {live.ask['text']}")
-                    old = live.ask
-                    await ui.get_by_text("OK, send").click()
-                    await until(lambda old=old: live.ask is not old)
-
-            await finish()
-            check("Mila: first round done", not live.steps and not live.note)
+            await shot("8-mila-plan")
+            await ui.get_by_text("Handle the whole chat").click()
+            check("Mila: first round done", await until(
+                lambda: not live.running and not live.steps and not live.note))
+            await shot("9-mila-waiting")
             check("Mila: answers", await until(lambda: site.BY_ID["N01"]["turn"] == 1))
             print("      Mila:", site.BY_ID["N01"]["message"])
-            check("Mila: the answer is forecast",
-                  await until(lambda: live.case.turn == 1 and ready("N01")))
-            print("      steps:", steps())
-            check("Mila: an invite is next", "create_invite" in steps())
-            await human("nav-mail")
-            await human("open-N01")
-            await page.screenshot(path=shots / "9-conversation.png")
+            check("Mila: invited without another question", await until(
+                lambda: any(e["action"] == "create_invite" and e["case"] == "N01"
+                            for e in site._log)) and live.ask is None)
             await shot("10-second-round")
-            await finish()
-            check("Mila: invited", any(e["action"] == "create_invite" and e["case"] == "N01"
-                                       for e in site._log))
+            check("Mila: second round done", await until(
+                lambda: not live.running and not live.steps and not live.note))
             await asyncio.sleep(12)
             check("Mila: the conversation rests", site.BY_ID["N01"]["turn"] == 1)
+
+            # 8. Lea handles something her own way once: the next one like it is recognised
+            site.reset()
+            await until(lambda: live.case is None)
+            site.REPLIES = False
+            for n, (who, msg) in enumerate((
+                    ("Mia Lund", "Before we go on: could I bring my dog to the office?"),
+                    ("Tom Arden", "Is your office dog friendly? Mine can't stay home alone.")), 1):
+                site.BY_ID[f"N0{n}"] = {
+                    "id": f"N0{n}", "applicant": who, "current_company": "Nordlicht", "role": "R1",
+                    "channel": "linkedin_chat", "message": msg, "cv": "", "turn": 0,
+                    "thread": ["Lea: Hi, open to a chat about our Data Engineer role?"],
+                    "unread": True, "at": 9e9 - n}
+            await human("nav-messages")
+            await human("open-N01")
+            await until(lambda: not live.thinking)
+            print("      before, for Mia:", steps())
+            await page.get_by_test_id("reply-input").fill("Yes, dogs are welcome on Fridays!")
+            await human("reply-send")
+            await human("nav-calendar")
+            await page.get_by_test_id("reminder-note").fill("Friday: tell the team about the dog")
+            await human("reminder-save")
+            await human("nav-applicants")
+            await page.get_by_test_id("tracker-note").fill("Asked about a dog, told Fridays")
+            await human("tracker-save")
+            mine = habit(live.did)
+            await human("nav-messages")
+            check("Mia: learned how Lea did it", [c.steps for c in live.learned.values()] == [mine])
+            await human("open-N02")
+            check("Tom: recognised", await until(lambda: ready("N02")))
+            check("Tom: done like Mia, not like the old cases",
+                  live.forecast.like == "Mia Lund" and steps() == mine)
+            print("      Lea did:", mine, "\n      for Tom:", steps())
+            await shot("11-tom-like-mia")
+            site.REPLIES = True
+
+            # 9. New people in Excel: Lea connects with one by hand, Marble offers the rest when
+            # she looks up the next one (the copy in Excel is injected, all else is real)
+            site.reset()
+            await until(lambda: live.case is None)
+            await human("nav-applicants")
+            book = sheet.Sync(site, tmp / "applicants.xlsx", prefer_excel=False)
+            await book.once()
+            wb = load_workbook(book.path)
+            new = ["Nina Vogel", "Omar Haddad", "Pia Lohse", "Quentin Maar"]
+            for name in new:
+                wb.active.append([None, name, "Seewind", "Data Engineer", None, None, None, None])
+            wb.save(book.path)
+
+            async def keep_in_step() -> None:
+                while True:
+                    await book.once()
+                    await asyncio.sleep(0.5)
+
+            def excel() -> list[str]:
+                rows = load_workbook(book.path).active.iter_rows(min_row=2, values_only=True)
+                return [r[5] or "" for r in rows if r[1] in new]
+
+            async def look_up(name: str) -> None:
+                brain.ingest(Observation(
+                    id=name, ts=1, session_id="s", actor="human", kind="copy", context_id="x",
+                    app=AppRef(bundle_id="com.microsoft.Excel", name="Microsoft Excel",
+                               app_class="spreadsheet"), text=name, record_ref={"field": "Name"}))
+                await human("nav-people")
+                await page.get_by_test_id("people-search").fill(name)
+                await human("people-search-submit")
+
+            async def connect(name: str, case: str) -> None:
+                await look_up(name)
+                await human(f"person-{case}")
+                await human("connect-button")
+
+            syncing = asyncio.create_task(keep_in_step())
+            await until(lambda: "E04" in site.BY_ID)
+            await asyncio.sleep(2)
+            check("Excel: silent about new people", not live.offering and live.ask is None)
+            await connect("Nina Vogel", "E01")
+            question = ui.get_by_text("Shall I update your Excel sheet?")
+            await question.wait_for()
+            check("Excel: asks before it is touched", excel() == [""] * 4)
+            await shot("12-excel-ask")
+            await ui.get_by_text("Yes, update it").click()
+            check("Excel: updated after the yes, only Nina", await until(
+                lambda: excel() == ["Contacted", "", "", ""]))
+            await shot("13-excel-done")
+            got = next(r for r in load_workbook(book.path).active.iter_rows(
+                min_row=2, values_only=True) if r[1] == "Nina Vogel")
+            check("Excel: last contact and follow-up are filled in too",
+                  bool(got[6]) and str(got[7]).startswith("Follow up on"))
+            await look_up("Omar Haddad")
+            offer = ui.get_by_text("Same steps as for Nina?")
+            await offer.wait_for()
+            await shot("14-pattern")
+            check("Pattern: the steps Lea did", [s.split(":")[0] for s in live.way()] == ["copy",
+                "search_profile", "view_profile", "send_connection"])
+            check("Pattern: nothing done before the yes", excel()[1:] == [""] * 3
+                  and not site.done("E02", "send_connection"))
+            await ui.get_by_text("Yes, connect with these 3").click()
+            check("Pattern: all connected, once each", await until(lambda: all(
+                len(site.done(c, "send_connection")) == 1 for c in ("E02", "E03", "E04"))))
+            check("Pattern: Excel follows for all", await until(
+                lambda: excel() == ["Contacted"] * 4))
+            await until(lambda: not live.running)
+            await shot("15-pattern-done")
+            syncing.cancel()
             await ui_browser.close()
             await brain.stop_watching()
     finally:

@@ -26,10 +26,10 @@ const home: Home = {
 };
 // T0030: an applicant of demo/hr, as brain/forecast_live.py sends it
 const forecast: Forecast = {
-  caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
+  caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', opening: 'Simon’s CV shows no production work yet.', offer: 'Shall I check with the hiring manager?', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
   steps: [
     { action: 'open_role', label: 'Check the role facts', detail: 'Compare Simon’s CV with Python, SQL and production pipelines', app: 'sheet', needsOk: false, seen: 3, of: 3 },
-    { action: 'add_to_tracker', label: 'Add to the applicant sheet', detail: 'Log the application and note the gaps in his CV', app: 'sheet', needsOk: false, seen: 3, of: 3 },
+    { action: 'add_to_tracker', label: 'Add to the applicant sheet', detail: 'New, CV shows no production work', app: 'sheet', needsOk: false, seen: 3, of: 3 },
     { action: 'ask_hiring_manager', label: 'Ask the hiring manager', detail: 'Ask whether to proceed given the gaps', app: 'chat', needsOk: true, seen: 3, of: 3 },
   ],
 };
@@ -81,6 +81,14 @@ export const PREVIEWS: { label: string; view: View }[] = [
     { need: 'SQL', status: 'unclear', evidence: 'SQL: beginner course' },
     { need: 'pipelines in production', status: 'missing', evidence: 'No production work listed.' },
   ] } } },
+  { label: 'New people', view: { phase: 'watching', learning, due: [{ caseId: 'E01', name: 'Nina Vogel', days: 0, role: 'Data Engineer' }, { caseId: 'E02', name: 'Omar Haddad', days: 0, role: 'Account Executive' }],
+    pattern: { count: 2, again: false, action: 'send_connection', steps: ['Search on LinkedIn', 'Open the LinkedIn profile', 'Send a connection request'] } } },
+  { label: 'Excel-ask', view: { phase: 'watching', learning, forecast: { caseId: 'new:x', name: '', batch: true, status: 'ask', situation: '', opening: 'Shall I update your Excel sheet?', offer: 'It changed on the site, not in Excel yet', did: [], steps: [], more: '', note: '', target: null,
+    ask: { id: 'a', text: 'Nina Vogel: Contacted', yes: 'Yes, update it', no: 'Not now' } } } },
+  { label: 'New-ask', view: { phase: 'watching', learning, forecast: { caseId: 'new:E01', name: '', batch: true, status: 'ask', situation: '', opening: 'This is what I would send. OK?', offer: 'First contact, from your Excel list', did: [], steps: [], more: '', note: '', target: null,
+    ask: { id: 'a', text: '', items: [
+      { action: 'reply_linkedin', label: 'Nina Vogel · LinkedIn', text: 'Hi Nina, I’m looking for a Data Engineer for our team in Munich, three days remote. Your pipeline work at Kranich caught my eye. Open to a short chat? Lea' },
+      { action: 'reply_email', label: 'Omar Haddad · Email', text: 'Hi Omar, we’re hiring an Account Executive in Munich or Berlin. Would you be open to a short chat about it? Lea' }] } } } },
   { label: 'Quiet', view: { phase: 'watching', learning, due: [{ caseId: 'A15', name: 'Malik Osei', days: 8 }, { caseId: 'A14', name: 'Hannah Reuter', days: 6 }] } },
   { label: 'Forecast-acting', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'acting', target: { fx: 0.68, fy: 0.6 } } } },
   { label: 'Forecast-ask', view: { phase: 'watching', learning, forecast: { ...forecast, status: 'ask', steps: [forecast.steps[2]], ask: { id: 'a', text: 'Simon Falk applied for Data Engineer, but his CV shows no production work with Python, SQL or pipelines, only a weekend bootcamp. Should we still invite him?' } } } },

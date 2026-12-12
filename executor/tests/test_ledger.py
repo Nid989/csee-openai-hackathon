@@ -34,13 +34,12 @@ def test_corrupt_file_starts_empty(tmp_path):
     assert Ledger(path).can_send("r1", "x")
 
 
-def test_sent_elsewhere_sees_a_verified_send_from_any_run(tmp_path):
-    from executor.ledger import Ledger
-
+def test_earlier_sees_what_any_other_run_left(tmp_path):
     led = Ledger(tmp_path / "l.json")
     led.mark("run-a", "L1", "pending", source="excel:x!S", record="L1")
-    assert not led.sent_elsewhere("excel:x!S", "L1", "run-b")  # pending is not a verified send
+    assert led.earlier("excel:x!S", "L1", "run-b")["state"] == "pending"  # maybe delivered
     led.mark("run-a", "L1", "verified")
-    assert led.sent_elsewhere("excel:x!S", "L1", "run-b")
-    assert not led.sent_elsewhere("excel:x!S", "L1", "run-a")  # same run: resume path
-    assert not led.sent_elsewhere("excel:other!S", "L1", "run-b")
+    led.mark("run-c", "L1", "unknown", source="excel:x!S", record="L1")
+    assert led.earlier("excel:x!S", "L1", "run-b")["state"] == "verified"  # beats unknown
+    assert led.earlier("excel:x!S", "L1", "run-a")["state"] == "unknown"  # own entry
+    assert led.earlier("excel:other!S", "L1", "run-b") is None
