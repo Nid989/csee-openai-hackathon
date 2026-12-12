@@ -2,7 +2,7 @@
 id: T0008
 title: Recall — discovery, memory and run coordination
 owner: "@NoFunCode"
-status: doing
+status: done
 priority: high
 paths: [brain/, ai/prompts/, skills/, pyproject.toml, uv.lock]
 ---
@@ -47,3 +47,4 @@ Demo without Chrome/Excel: `PET_REPLAY=brain/tests/fixtures/two-leads.jsonl PET_
 - 02:40 @NoFunCode claimed: build brain/ + skills/: code-only detector, skill matcher, SOP writer via ai/llm.py, WebSocket server speaking app/src/shared/protocol.ts
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md
+- 12.12 done: live `uv run python -m demo.e2e` 31/31 on main 1bf500c (discovery, preflight, parked namesake, learned rule, L007 recovered via vision + Decisions API, recall on reordered sheet); Fable review applied

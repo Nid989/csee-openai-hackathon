@@ -2,7 +2,7 @@
 id: T0007
 title: Notice — scoped Excel and Chrome observations
 owner: "@NoFunCode"
-status: doing
+status: done
 priority: high
 paths: [sensor/]
 ---
@@ -56,3 +56,4 @@ snap = ExcelSource("leads.xlsx", "Leads").snapshot()  # live AppleScript if open
 - 02:40 @NoFunCode claimed: build sensor/: Chrome CDP observer + Excel AppleScript SourceAdapter against sensor/schema.py and sensor/api.py
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md
+- 12.12 done: live `uv run python -m demo.e2e` 31/31 on main 1bf500c (discovery, preflight, parked namesake, learned rule, L007 recovered via vision + Decisions API, recall on reordered sheet); Fable review applied

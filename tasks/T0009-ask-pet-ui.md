@@ -2,7 +2,7 @@
 id: T0009
 title: Ask — Electron pet, approval and handback
 owner: "@NoFunCode"
-status: doing
+status: done
 priority: high
 paths: [app/]
 ---
@@ -32,3 +32,4 @@ Send pet:shown and pet:choice with traceId via §5. T0008 handles feedback scori
 - 00:45 @NoFunCode claimed: build the notch pet from the "Notch pet UI" design as a runnable Electron app in app/, Felix as the default pet, the design cat as an option, scripted fake brain until T0008 is live
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md
+- 12.12 done: live `uv run python -m demo.e2e` 31/31 on main 1bf500c (discovery, preflight, parked namesake, learned rule, L007 recovered via vision + Decisions API, recall on reordered sheet); Fable review applied

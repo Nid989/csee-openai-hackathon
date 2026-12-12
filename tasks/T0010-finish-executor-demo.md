@@ -2,7 +2,7 @@
 id: T0010
 title: Finish — real Chrome execution, Excel write-back and fixtures
 owner: "@NoFunCode"
-status: doing
+status: done
 priority: high
 paths: [executor/, demo/]
 ---
@@ -78,3 +78,4 @@ Tests: `uv run pytest executor` (decide stubbed; `executor/tests/conftest.py` se
 - 02:40 @NoFunCode claimed: build executor/ + demo/: mock networking site, leads.xlsx, typed SOP runner with Playwright + AppleScript lanes, ledger
 - 22:45 aligned unclaimed brief with T0012 v3
 - 21:55 created from PLAN.md
+- 12.12 done: live `uv run python -m demo.e2e` 31/31 on main 1bf500c (discovery, preflight, parked namesake, learned rule, L007 recovered via vision + Decisions API, recall on reordered sheet); Fable review applied
