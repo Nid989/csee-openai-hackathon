@@ -1,8 +1,8 @@
 ---
 id: T0011
 title: Langfuse challenge: online evals on the pet and the 1-minute video
-owner: "@Duysburg"
-status: doing
+owner: "@unassigned"
+status: next
 priority: high
 paths: [evals/, docs/langfuse-learnings.md, "docs/Langfuse at the CSEE × OpenAI hackathon.pdf"]
 ---
@@ -69,3 +69,4 @@ Times are Munich, Sat 12.12. Each WP has a check. Do them in order; WP-5 is opti
 - 23:20 WP-2: T0006 helpers done and verified live; brain wrapping waits for a T0008 owner
 - 23:50 aligned with PLAN_Gerrit.md v3 (WebSocket feedback, `never` choice, v3 step names); T0007 need dropped (no IPC in v3); security in T0014, after-review in T0015
 - 00:55 WP-4 switched to Langfuse evaluator templates after the talk with Annabell
+- 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)

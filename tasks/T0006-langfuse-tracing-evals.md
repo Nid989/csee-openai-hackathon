@@ -1,8 +1,8 @@
 ---
 id: T0006
 title: Langfuse tracing and evals for the Langfuse challenge
-owner: "@Duysburg"
-status: doing
+owner: "@unassigned"
+status: next
 priority: high
 paths: [ai/llm.py, smoke.py, tests/test_llm.py, .claude/skills/langfuse/, .env.example, .gitignore]
 ---
@@ -85,3 +85,4 @@ Every LLM call shows up in Langfuse with model, tokens and cost. Then one eval s
 - 22:10 learnings from the Langfuse talk, Annabell's example trace and Discord steps in `docs/langfuse-learnings.md`; online evals + 1-min video split into T0011
 - 22:40 live check passed: Langfuse auth OK, smoke call traced with model, tokens and cost (fixed a doubled variable name and `LLM_MODEL=openai` in my local `.env`); answered the T0008 need
 - 23:20 `trace_context()`, `current_trace_id()`, `score()` in `ai/llm.py` for T0011 WP-2; 2 offline tests, verified live (session, user, BOOLEAN + CATEGORICAL scores on the trace)
+- 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)

@@ -1,7 +1,7 @@
 ---
 id: T0015
 title: After-review: breadcrumbs to routines to suggested SOPs (saved as skills)
-owner: "@Duysburg"
+owner: "@unassigned"
 status: next
 priority: medium
 paths: [review/]
@@ -76,3 +76,4 @@ Cost: a digest call is about 2k tokens in and 150 out on Luna ($0.1 / $0.5 per M
 
 ## Log
 - 23:45 created from @Duysburg's capture → summarize → patterns → SOP idea, aligned with PLAN_Gerrit.md v3; D1–D3 open
+- 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)
