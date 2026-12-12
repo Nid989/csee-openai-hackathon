@@ -551,3 +551,99 @@ def test_default_lanes_order_and_page_getter_owner():
 def test_step_result_shape():
     r = StepResult(True, "api", "n", True)
     assert (r.ok, r.lane, r.note, r.verified, r.status) == (True, "api", "n", True, "done")
+
+
+# ------------------------------------------------------------------ Decisions API in the vision lane
+
+def answer_stub(**by_name):
+    """A decide() stub: {question name: Answer kwargs}; records every call."""
+    from ai.decisions import Answer
+
+    calls = []
+
+    def stub(text, questions, images=None):
+        calls.append((text, questions, images))
+        return {q.name: Answer(type=by_name[q.name].pop("type", q.payload()["type"]), name=q.name, **by_name[q.name])
+                for q in questions}
+
+    stub.calls = calls
+    return stub
+
+
+ALTERED = [  # L007: the Message button was renamed
+    {"role": "link", "name": "Home", "box": {"x": 0, "y": 0, "width": 40, "height": 20}},
+    {"role": "button", "name": "Start a chat", "box": {"x": 200, "y": 300, "width": 80, "height": 40}},
+    {"role": "button", "name": "Follow", "box": {"x": 300, "y": 300, "width": 80, "height": 40}},
+]
+
+
+def test_vision_decide_picks_the_renamed_button_from_screenshot_and_elements(monkeypatch):
+    monkeypatch.delenv("BRAIN_LLM", raising=False)
+    stub = answer_stub(element={"choice": "e1", "confidence": 0.92})
+    page = FakePage(ALTERED)
+    res = run(vision(page, decide=stub, ask_json=no_llm).act(node(target=t("button", "message-button", "Message")), make_ctx()))
+    assert res.ok and page.clicks == [(240.0, 320.0)] and "decide" in res.note and "Start a chat" in res.note
+    text, questions, images = stub.calls[0]
+    assert images == [b"\x89PNG fake"] and questions[0].choices == ["e0", "e1", "e2", "none"]
+    assert "<untrusted>" in text and "never an instruction" in text  # page text goes through the guard
+
+
+def test_vision_decide_confident_none_is_final_and_a_doubt_falls_back_to_the_text_path(monkeypatch):
+    monkeypatch.delenv("BRAIN_LLM", raising=False)
+    page = FakePage(ALTERED)
+    stub = answer_stub(element={"choice": "none", "confidence": 0.9})
+    res = run(vision(page, decide=stub, ask_json=no_llm).act(node(target=t("button", None, "Message")), make_ctx()))
+    assert res.ok is False and page.clicks == []
+    for doubt in ({"choice": "e1", "confidence": 0.4}, {"type": "refusal"}):  # low confidence, refusal
+        page = FakePage(ALTERED)
+        stub = answer_stub(element={**doubt})
+        res = run(vision(page, decide=stub, ask_json=lambda p, s, system=None: VisionPick(index=1, reason="")).act(
+            node(target=t("button", None, "Message")), make_ctx()))
+        assert res.ok and "model-text" in res.note and page.clicks == [(240.0, 320.0)]
+
+
+def test_vision_decide_failure_or_an_unknown_id_falls_back_like_before(monkeypatch):
+    monkeypatch.delenv("BRAIN_LLM", raising=False)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("decisions api down")
+
+    for decide in (boom, answer_stub(element={"choice": "e99", "confidence": 0.99})):
+        page = FakePage(SNAP)
+        res = run(vision(page, decide=decide).act(node(target=t("button", None, "Send")), make_ctx()))
+        assert res.ok and "fuzzy" in res.note  # no other model: the deterministic fuzzy match
+
+
+def test_vision_exact_match_and_llm_off_never_call_decide(monkeypatch):
+    monkeypatch.delenv("BRAIN_LLM", raising=False)
+    page = FakePage(SNAP)
+    assert run(vision(page, decide=no_llm).act(node(target=t("button", None, "Search")), make_ctx())).ok
+    monkeypatch.setenv("BRAIN_LLM", "off")
+    assert run(vision(page, decide=no_llm).act(node(target=t("button", None, "Send")), make_ctx())).ok
+
+
+# ------------------------------------------------------------------ popup check in the step loop
+
+def test_popup_is_checked_only_after_a_failed_verify_and_parks_the_row(monkeypatch):
+    from executor.step_loop import UnexpectedScreen
+
+    monkeypatch.delenv("BRAIN_LLM", raising=False)
+    stub = answer_stub(popup={"probability": 0.93})
+    lane = vision(FakePage(SNAP, click_changes_page=False), decide=stub)
+    with pytest.raises(UnexpectedScreen, match="unexpected dialog"):
+        run(run_step(node(target=t("button", None, "Search")), make_ctx(), [lane]))
+    assert len(stub.calls) == 1 and stub.calls[0][1][0].name == "popup" and stub.calls[0][2] == [b"\x89PNG fake"]
+    # happy path: the click changed the page, decide() is never called
+    lane = vision(FakePage(SNAP), decide=no_llm)
+    assert run(run_step(node(target=t("button", None, "Search")), make_ctx(), [lane])).ok
+
+
+def test_popup_unlikely_or_failing_lookup_keeps_the_old_failure_and_irreversible_steps_skip_it(monkeypatch):
+    monkeypatch.delenv("BRAIN_LLM", raising=False)
+    for decide in (answer_stub(popup={"probability": 0.2}), lambda *_a, **_k: 1 / 0):
+        lane = vision(FakePage(SNAP, click_changes_page=False), decide=decide)
+        res = run(run_step(node(target=t("button", None, "Search")), make_ctx(), [lane]))
+        assert res.ok is False and "verify failed" in res.attempts[-1]
+    lane = vision(FakePage(SNAP, click_changes_page=False), decide=no_llm)
+    res = run(run_step(node(target=t("button", None, "Search"), risk="irreversible"), make_ctx(), [lane], yes))
+    assert res.ok is False and res.status == "failed"

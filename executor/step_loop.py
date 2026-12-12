@@ -9,7 +9,10 @@
              input/paste -> the field equals the slot value; click/submit -> state_changed
              (a click into a text field: nothing, the input after it is checked);
              navigate -> url_contains; write_field -> the cell equals the value.
-           A failed verify moves to the next lane, EXCEPT for an irreversible step: once a lane acted
+           A failed verify first asks the lanes that can look (`detect_popup`, a Decisions-API Predicate on a
+           screenshot) whether an unexpected dialog is in the way: yes -> raise UnexpectedScreen, the caller
+           parks the row (nothing is clicked blindly). Never on the happy path, never for an irreversible step.
+           Otherwise a failed verify moves to the next lane, EXCEPT for an irreversible step: once a lane acted
            on one, nothing else is tried (a second lane would send twice).
   rule 8   node.risk == "irreversible": `await confirm(node, ctx)` must be True before anything acts,
            else status "handed_back" (the record goes back to the human). No confirm = no.
@@ -32,6 +35,12 @@ from executor.rules import MissingInput, resolve_slot
 
 if TYPE_CHECKING:
     from executor.lanes import Lane
+
+
+class UnexpectedScreen(MissingInput):
+    """A verify check failed and an unexpected popup/dialog seems to block the page: park the row.
+    (A MissingInput subclass, so callers that only know MissingInput park the row too.)"""
+
 
 Confirm = Callable[[SopNode, StepCtx], Awaitable[bool]]
 
@@ -81,6 +90,19 @@ async def _verify(lane: Lane, checks: list[Check], node: SopNode, ctx: StepCtx, 
     return None
 
 
+async def _popup_reason(lanes: list[Lane], node: SopNode, ctx: StepCtx) -> str | None:
+    for lane in lanes:
+        probe = getattr(lane, "detect_popup", None)
+        if probe is None:
+            continue
+        try:
+            if reason := await probe(node, ctx):
+                return reason
+        except Exception:
+            continue  # a failed look must never turn into a failed step
+    return None
+
+
 async def run_step(node: SopNode, ctx: StepCtx, lanes: list[Lane], confirm: Confirm | None = None,
                    cancel: asyncio.Event | None = None) -> StepResult:
     attempts: list[str] = []
@@ -116,6 +138,7 @@ async def run_step(node: SopNode, ctx: StepCtx, lanes: list[Lane], confirm: Conf
 
     # -- act + verify, lane by lane
     unavailable: DriverUnavailable | None = None
+    popup_checked = False
     reached = False  # some lane really tried (not just "unavailable" / "not applicable")
     for lane in lanes:
         if stop := cancelled(f"act ({lane.name})"):
@@ -150,6 +173,10 @@ async def run_step(node: SopNode, ctx: StepCtx, lanes: list[Lane], confirm: Conf
             attempts.append(f"{lane.name}: ok")
             return StepResult(True, lane.name, acted.note or "", bool(checks), "done", attempts)
         attempts.append(f"{lane.name}: verify failed ({why})")
+        if not irreversible and not popup_checked:
+            popup_checked = True  # one look per step, only now that a check failed
+            if reason := await _popup_reason(lanes, node, ctx):
+                raise UnexpectedScreen(f"{reason} (after {node.goal!r}: {why})")
         if irreversible:
             return StepResult(False, lane.name, f"acted but could not verify ({why}); not retrying an irreversible step",
                               False, "failed", attempts)

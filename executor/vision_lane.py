@@ -3,16 +3,21 @@
 
 Where the target comes from, cheapest first (all model calls go through ai/llm.py):
   1. exact accessibility match on role + label (deterministic, no model);
-  2. `ask_json` over the page's accessibility snapshot as TEXT: the model picks one numbered element;
-  3. `ask_image_json` over a window screenshot (only when ai/llm.py has an image-capable call): x/y in the
-     screenshot. T0006 does not offer it yet (see tasks/T0010 "Needs from others"), so this path is dormant;
-  4. fuzzy label match (rapidfuzz) when no model is available (BRAIN_LLM=off, no API key, or it failed).
+  2. the Decisions API (`ai.llm.decide`): a screenshot of the page plus the numbered accessibility elements,
+     one Choice question with a "none" option. Used only when its answer is confident (>= 0.6) and not a
+     refusal; a failure, refusal or doubt falls through to step 3 (the behaviour before the Decisions API);
+  3. `ask_json` over the page's accessibility snapshot as TEXT: the model picks one numbered element;
+  4. `ask_image_json` (x/y in a window screenshot) is injected only: decide() answers choices, not
+     coordinates, so a native window (no element list) can only use an injected image model;
+  5. fuzzy label match (rapidfuzz) when no model is available (BRAIN_LLM=off, no API key, or it failed).
 Then it clicks the point (and for input/paste selects the field and inserts the text) and verifies like the
-selector lane. Element names are page content: the prompt says so and the model may only answer with an index,
-so page text cannot make it click something that is not in the list.
+selector lane. Element names are page content: they travel inside `ai.guard.wrap_untrusted` (with UNTRUSTED_RULE) and the
+model may only answer with an element id or "none", so page text cannot make it click something that is
+not in the list. `detect_popup` (the step loop calls it after a failed verify) asks a Predicate on a
+screenshot whether an unexpected dialog is in the way.
 
 Screenshots (Playwright `page.screenshot` in the browser, `screencapture -l <window id>` for a native app)
-are written to a temp file only when an image model will see them, and deleted right after the step.
+stay in memory for decide(); the injected image model gets a temp file that is deleted right after the step.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from typing import Any
 from pydantic import BaseModel
 from rapidfuzz import fuzz
 
+from ai.guard import UNTRUSTED_RULE, wrap_untrusted
 from brain.schema import Check, SopNode
 from executor.drivers import ROLE_MAP, BrowserDriver, StepCtx, infer_app_class
 from executor.drivers import StepResult as ActResult
@@ -39,6 +45,9 @@ from executor.rules import norm, subst
 ACT_VERBS = {"click", "submit", "input", "paste"}
 MAX_ELEMENTS = 120
 FUZZY_CUTOFF = 85
+MIN_CONFIDENCE = 0.6  # a Decisions answer below this is ignored and the old behaviour runs
+NONE = "none"
+_UNSET: Any = object()
 
 
 class VisionPick(BaseModel):
@@ -57,7 +66,7 @@ class VisionPoint(BaseModel):
 class Hit:
     x: float
     y: float
-    how: str  # exact | model-text | model-image | fuzzy
+    how: str  # exact | decide | model-text | model-image | fuzzy
     desc: str
 
 
@@ -99,11 +108,12 @@ class VisionLane:
     name = "vision"
 
     def __init__(self, page_getter: Callable[..., Any] | None = None, *, ask_json: Callable | None = None,
-                 ask_image_json: Callable | None = None,
+                 ask_image_json: Callable | None = None, decide: Callable | None = _UNSET,
                  native_window: Callable[[SopNode, StepCtx], NativeWindow | None] | None = None,
                  shot_dir: str | Path | None = None, verify_timeout: float = 1.5) -> None:
         self.page_getter = page_getter
         self._ask_json, self._ask_image_json = ask_json, ask_image_json
+        self._decide = decide
         self.native_window = native_window
         self.shot_dir = str(shot_dir) if shot_dir else None
         self.verify_timeout = verify_timeout
@@ -126,15 +136,25 @@ class VisionLane:
         return llm.ask_json if os.getenv(key) else None
 
     def _image_model(self):
+        """Injected only (x/y answers); ai/llm.py has no such call, decide() takes the screenshot instead."""
+        return None if self._llm_off() else self._ask_image_json
+
+    def _decide_model(self):
+        """The Decisions API (ai.llm.decide). An injected ask_json/ask_image_json without an injected decide
+        means "legacy path only" (tests, offline); BRAIN_LLM=off or no OPENAI_API_KEY: no model."""
         if self._llm_off():
             return None
-        if self._ask_image_json:
-            return self._ask_image_json
+        if self._decide is not _UNSET:
+            return self._decide
+        if self._ask_json or self._ask_image_json:
+            return None
+        if not os.getenv("OPENAI_API_KEY"):
+            return None
         try:
             from ai import llm
         except Exception:
             return None
-        return getattr(llm, "ask_image_json", None)  # T0006 need: ask_image_json(prompt, png_bytes, schema)
+        return llm.decide
 
     # -- page access
     async def _page(self):
@@ -180,6 +200,53 @@ class VisionLane:
             pt = await asyncio.to_thread(model, prompt, png, VisionPoint)
         return Hit(pt.x, pt.y, "model-image", f"{label or role} (screenshot)") if pt.found else None
 
+    async def _pick_decide(self, model, node: SopNode, label: str, role: str | None, els: list[dict],
+                           grab: Callable[[], Awaitable[bytes]]) -> dict | bool | None:
+        """One Choice over the numbered elements and the page screenshot. The picked element, None when the
+        model is confident that none fits, False when it failed / refused / doubts (caller falls back)."""
+        from ai.llm import Choice
+
+        png = await grab()
+        shown = els[:MAX_ELEMENTS]
+        data = wrap_untrusted({"wanted": {"role": role or "any", "label": label},
+                               "elements": [{"id": f"e{i}", "role": e["role"], "name": e["name"]}
+                                            for i, e in enumerate(shown)]})
+        text = (f"{UNTRUSTED_RULE}\n\nThe screenshot shows a web page. Step: {node.goal}. "
+                "Which listed element is the one this step should click or fill? Judge by what the "
+                f"page shows and by the element's role and name. Answer none if no element fits.\n{data}")
+        q = Choice("element", "Which element does this step act on?", [f"e{i}" for i in range(len(shown))] + [NONE])
+        answer = (await asyncio.to_thread(model, text, [q], [png]))["element"]
+        if answer.refused or (answer.confidence or 0) < MIN_CONFIDENCE:
+            return False
+        if answer.choice == NONE:
+            return None
+        idx = str(answer.choice)[1:]
+        return shown[int(idx)] if idx.isdigit() and int(idx) < len(shown) else False
+
+    async def detect_popup(self, node: SopNode, ctx: StepCtx) -> str | None:
+        """Called by the step loop after a verify check failed: is an unexpected dialog on the page?
+        A reason string if the Decisions API says so (probability >= 0.6), else None. Never raises."""
+        model = self._decide_model()
+        if model is None or infer_app_class(node) != "browser":
+            return None
+        try:
+            page = await self._page()
+            if page is None:
+                return None
+            from ai.llm import Predicate
+
+            png = await page.screenshot(type="png", scale="css")
+            text = (f"{UNTRUSTED_RULE}\n\nThe screenshot shows a web page during this automated step: {node.goal}. "
+                    "A message composer or search results that belong to the step are expected.")
+            q = Predicate("popup", "An unexpected popup, dialog, cookie banner, permission prompt or overlay "
+                                   "that is not part of this step blocks the page.")
+            answer = (await asyncio.to_thread(model, text, [q], [png]))["popup"]
+            if not answer.refused and (answer.probability or 0) >= MIN_CONFIDENCE:
+                return f"an unexpected dialog seems to block the page (p={answer.probability:.2f})"
+        except Exception:
+            return None
+        return None
+
     @staticmethod
     def _pick_fuzzy(els: list[dict], label: str) -> dict | None:
         scored = sorted(((fuzz.WRatio(norm(label), norm(e["name"])), e) for e in els if e["name"]),
@@ -188,7 +255,7 @@ class VisionLane:
             return None
         return scored[0][1]
 
-    async def _locate(self, node: SopNode, ctx: StepCtx, els: list[dict], shot) -> Hit | None:
+    async def _locate(self, node: SopNode, ctx: StepCtx, els: list[dict], shot, grab=None) -> Hit | None:
         t = node.target
         label = subst(t.label, ctx.record, ctx.selected) or ""
         role = ROLE_MAP.get(t.role)
@@ -199,6 +266,16 @@ class VisionLane:
         if len(exact) == 1:
             return Hit(exact[0]["x"], exact[0]["y"], "exact", f'{exact[0]["role"]} "{exact[0]["name"]}"')
         model_failed = False
+        decide_model = self._decide_model()
+        if decide_model and els and grab:  # the Decisions API first; doubt or failure -> the old path below
+            try:
+                picked = await self._pick_decide(decide_model, node, label, role, els, grab)
+            except Exception:
+                picked = False
+            if picked is None:
+                return None  # confident: nothing on the page fits
+            if picked:
+                return Hit(picked["x"], picked["y"], "decide", f'{picked["role"]} "{picked["name"]}"')
         text_model = self._text_model()
         if text_model and els:
             try:
@@ -241,7 +318,10 @@ class VisionLane:
         async def shot(path: Path) -> bytes:  # CSS pixels, so x/y feed page.mouse.click directly
             return await page.screenshot(type="png", scale="css", path=str(path))
 
-        hit = await self._locate(node, ctx, els, shot)
+        async def grab() -> bytes:  # in memory only: decide() takes the bytes
+            return await page.screenshot(type="png", scale="css")
+
+        hit = await self._locate(node, ctx, els, shot, grab)
         if hit is None:
             return ActResult(False, f"vision: nothing on screen matches {self._describe(node, node.target.label or '', node.target.role)}", via=self.name)
         point = await page_screen_point(page, hit.x, hit.y)

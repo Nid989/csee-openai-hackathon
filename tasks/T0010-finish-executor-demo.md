@@ -16,7 +16,7 @@ Use [PLAN_Gerrit.md](../PLAN_Gerrit.md) §§4–9 and 14–16 for contracts, mil
 Own Playwright and Excel actions, mock networking site, dedicated profile launcher and two workbooks with unique IDs. Provide separate negative fixtures. Keep a pending-action ledger and reconcile unknown sends. Test takeover and a failed status write. Prepare invoice transfer after the primary path works.
 
 ## Needs from others
-- [ ] T0006 @Duysburg: add ask_image_json(prompt, png_bytes, schema, system=None) to ai/llm.py (same _cached/Langfuse path as ask_json; OpenAI Responses input_image / Claude image block). executor/vision_lane.py picks it up through getattr as soon as it exists.
+- [x] T0006 @Duysburg: ~~ask_image_json~~ obsolete: `ai.llm.decide(text, questions, images=[png bytes])` takes screenshots, the vision lane uses it (see "Lanes and decide() points")
 - [ ] T0007: snapshot and identity contract for M0
 - [ ] T0008: approved run and result examples for M0
 
@@ -29,7 +29,7 @@ demo/chrome.sh                    # real Chrome, CDP on 9222, profile demo/.chro
 uv run python -m demo.reset       # rehearsal state: leads 1-2 "Sent" + their conversations
 uv run python -m demo.reset --clean   # nothing done: you do the first two live
 uv run python -m demo.data        # rebuild demo/leads.xlsx + demo/leads-fresh-reordered.xlsx
-uv run pytest executor            # 39 tests; the integration test needs `uv run playwright install chromium`
+uv run pytest executor            # executor tests; the integration test needs `uv run playwright install chromium`
 ```
 Site state is in memory and `demo/.site-state.json`; `GET /api/state` shows every sent message (verify a send from outside). Excel stays open in the user's Excel; the executor never `activate`s it.
 
@@ -49,7 +49,7 @@ Site state is in memory and `demo/.site-state.json`; `GET /api/state` shows ever
 - **Send and verify:** a node is a send if `risk == "irreversible"` or an `expect` names testid `msg-sent`. Ledger entry `pending` is written before the click; success = a visible `msg-sent` with the draft text and the right `data-conversation`; then `Status = "Sent"` is written by header name and read back. Not verified -> `unknown_ids`, nothing written, ledger `unknown` (never resent; a re-run with the same run_id reconciles it against the conversation first). A failed Status write after a verified send still counts as verified; a re-run writes only the missing cell. Ledger: `executor/.state/ledger.json` (env `PET_LEDGER`).
 - **Progress:** one per step. `screen_point` = Chrome window position (CDP `Browser.getWindowForTarget`) + element box + (outerWidth-innerWidth)/2, outerHeight-innerHeight; checked against the Quartz window list on this Mac. Emitted after the target is located and before the action. The send step is emitted once, after verification, with `verified=True`. Parked rows emit a Progress with a "parked" note.
 - **Cancel / pause:** `pause()` halts between steps, `cancel()` stops; unstarted and interrupted rows -> `skipped_ids`. A verified row always gets its Status write.
-- **Altered selector (L007):** the structured lane fails it honestly (`failed_ids`, note "target not found: message-button button Message"); plug the P1 `/act` lane in through `recovery`.
+- **Altered selector (L007):** the selector lane misses it, the vision lane then finds "Start a chat" with a screenshot + `decide` (see above); `recovery` stays the slot for a P1 `/act` lane.
 
 ### Needed from brain/ for the executor to work
 - Browser nodes: `app_class="browser"`, `target.hints.testid` (sensor already provides it), the first browser node carries `domain="127.0.0.1:8790"`.
@@ -59,11 +59,19 @@ Site state is in memory and `demo/.site-state.json`; `GET /api/state` shows ever
 - `RunPlan.source_id = "excel:leads.xlsx!Leads"` (workbook name; the file is found next to the cwd, in `demo/` or `PET_WORKBOOK_DIR`).
 - When a parked row is resolved by a rule or an answer the executor only emits Progress (note "used your rule" / "you picked this profile"); there is no "question resolved" hook, so close a card when the same record's Progress arrives.
 
+### Lanes and decide() points (Decisions API, model gpt-6-luna)
+Every step runs API -> selector -> vision, observe -> act -> verify (`executor/step_loop.py`, `executor/lanes.py`, `api_lane.py`, `vision_lane.py`). `ai.llm.decide` is used in three places, each with the old behaviour as fallback when decide() fails, refuses, or answers with confidence < 0.6; BRAIN_LLM=off or no OPENAI_API_KEY means no call at all. Page text and lead values always go through `ai.guard.wrap_untrusted` (T0014) with `UNTRUSTED_RULE`.
+1. **Vision element pick** (`VisionLane._pick_decide`): exact label match first (no model); otherwise a page screenshot + the numbered accessibility elements as one `Choice` (`e0..eN` + `none`). A confident pick is clicked (note "vision (decide): ..."), a confident `none` fails the lane, doubt/failure falls back to the old `ask_json` text pick, then fuzzy match. Meant to recover L007 (Sofia Marin, "Start a chat"). `VisionLane(..., decide=...)` injects a stub (tests). A native window has no element list: it needs an injected `ask_image_json` (x/y), otherwise the lane stays out.
+2. **Unexpected dialog** (`VisionLane.detect_popup`, called from `step_loop.run_step`): only after a verify check failed, never on the happy path and never for an irreversible step, one `Predicate` on a screenshot (p >= 0.6). Yes: `UnexpectedScreen` (a `MissingInput` subclass) -> the row is parked with `Question.reason = "unexpected_screen"`, nothing is clicked. The composer dialog of the step is described as expected.
+3. **Profile suggestion** (`executor/suggest.py`, called from `RunImpl._decide`): when a DECIDE parks on `several_matches` and the evidence ticks name no single winner, one `Choice` (profile ids + `none`) over the sheet's Name/Company/Role and the result cards sets `Question.suggested_option_id`. The user still confirms; never auto-picked. `RunImpl(decide=...)` injects a stub; one call per (record, option set) per run.
+Tests: `uv run pytest executor` (decide stubbed; `executor/tests/conftest.py` sets BRAIN_LLM=off). L007 and the poisoned lead note (T0014): the guard may hold the draft back, that stays correct.
+
 ### Probe on the demo Mac (2026-12-12)
 - Excel AppleScript: reading the used range and writing a cell by header name works, ~1.6 s per write incl. save, focus is not stolen (no `activate`). No permission prompt appeared (Automation for Excel was already granted). Gotchas fixed: `repeat with w in workbooks` and `back`/`tab` are reserved inside the Excel tell block.
 - Chrome CDP: `demo/chrome.sh` -> `connect_over_cdp('http://127.0.0.1:9222')` works; a real run of 4 leads (Jan Weber parked, answered + rule, Lena auto-resolved, one altered profile failed) verified 3 sends and wrote 3 Status cells in real Excel.
 
 ## Log
+- 2026-12-12 @NoFunCode (agent): Decisions API wired: vision element pick (Choice + screenshot), popup Predicate after a failed verify (parks as unexpected_screen), profile suggestion; ask_image_json need obsolete
 - 01:29 @NoFunCode (agent): demo/ (mock site, workbooks, chrome.sh, reset.py) and executor/ (RunImpl, drivers, ledger, rules, 39 tests) built and probed on real Chrome + Excel; see For others
 - 02:40 @NoFunCode claimed: build executor/ + demo/: mock networking site, leads.xlsx, typed SOP runner with Playwright + AppleScript lanes, ledger
 - 22:45 aligned unclaimed brief with T0012 v3

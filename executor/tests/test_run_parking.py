@@ -274,3 +274,68 @@ def test_selector_miss_is_recovered_by_a_later_lane_and_reported(tmp_path):
     assert report.verified_ids == ["L004"] and Vision.acts == 1
     assert any(p.note == "via vision" and p.node_id == "n6" for p in rec.progress)
     assert any(r["via"] == "vision" and r["node_id"] == "n6" for r in report.results)
+
+
+def test_unexpected_dialog_parks_the_row_with_its_own_reason_and_nothing_is_sent(tmp_path):
+    """A failed verify + the popup check saying yes: the row is parked (unexpected_screen), never clicked on."""
+    from executor.drivers import StepResult as Act
+    from executor.lanes import SelectorLane
+
+    browser = FakeBrowser()
+
+    class Blocked(SelectorLane):
+        async def verify(self, check, node, ctx, pre):
+            return node.id != "n6"  # after "Open Message" the expected composer never shows
+
+        async def detect_popup(self, node, ctx):
+            return "an unexpected dialog seems to block the page (p=0.95)"
+
+    excel = excel_driver(workbook_copy(tmp_path))
+    run, rec, _b, xlsx = build(tmp_path, "L004", browser=browser, park_timeout=0.2,
+                               lanes=[Blocked(browser, excel)])
+    report = asyncio.run(run.execute())
+    q = rec.questions[0]
+    assert q.reason == "unexpected_screen" and q.record_id == "L004" and q.node_id == "n6" and q.options == []
+    assert browser.sent == [] and report.handed_back_ids == ["L004"] and status_by_id(xlsx)["L004"] in (None, "")
+    assert Act  # (import kept local to this test)
+
+
+def test_profile_suggestion_comes_from_decide_and_the_user_still_confirms(tmp_path, monkeypatch):
+    from ai.decisions import Answer
+
+    calls = []
+
+    def decide(text, questions, images):
+        calls.append((text, questions[0].choices))
+        return {"profile": Answer(type="choice", name="profile", choice="p-jan-weber-kestrel", confidence=0.8)}
+
+    import executor.run as run_mod
+
+    real = run_mod.question_options
+    monkeypatch.setattr(run_mod, "question_options", lambda d, rec: (real(d, rec)[0], None))  # no evidence winner
+    run, rec, browser, _x = build(tmp_path, "L003", park_timeout=0.2, decide=decide)
+    asyncio.run(run.execute())
+    q = rec.questions[0]
+    assert q.suggested_option_id == "p-jan-weber-kestrel" and browser.sent == []  # suggested, not sent
+    assert len(calls) == 1 and "<untrusted>" in calls[0][0] and calls[0][1][-1] == "none"
+
+
+def test_profile_suggestion_ignores_doubt_none_and_failures():
+    from ai.decisions import Answer
+    from executor.suggest import suggest_profile
+    from executor.tests.helpers import records
+
+    rec = records("L003")[0]
+    opts = [{"id": "a", "title": "Jan Weber · X"}, {"id": "b", "title": "Jan Weber · Y"}]
+
+    def ans(**kw):
+        return lambda text, qs, imgs: {"profile": Answer(type=kw.pop("type", "choice"), name="profile", **kw)}
+
+    def boom(*_a):
+        raise RuntimeError("down")
+
+    assert asyncio.run(suggest_profile(ans(choice="b", confidence=0.9), rec, opts)) == "b"
+    for bad in (ans(choice="b", confidence=0.5), ans(choice="none", confidence=0.9),
+                ans(choice="zzz", confidence=0.9), ans(type="refusal"), boom, None):
+        assert asyncio.run(suggest_profile(bad, rec, opts)) is None
+    assert asyncio.run(suggest_profile(ans(choice="a", confidence=0.9), rec, opts[:1])) is None  # one option: no call

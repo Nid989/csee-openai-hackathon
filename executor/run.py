@@ -42,7 +42,8 @@ from executor.lanes import Lane, SelectorLane, default_lanes
 from executor.ledger import Ledger
 from executor.rules import MissingInput, decide, header_value, question_options, subst
 from executor.step_loop import StepResult as LaneResult
-from executor.step_loop import run_step
+from executor.step_loop import UnexpectedScreen, run_step
+from executor.suggest import UNSET, default_decide, suggest_profile
 from sensor.schema import SourceRecord
 
 HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
@@ -123,8 +124,10 @@ class RunImpl:
         pace: float = 0.25,
         park_timeout: float | None = 300.0,
         lanes: list[Lane] | None = None,
+        decide=UNSET,
     ) -> None:
         self.plan = plan
+        self._decide_fn = default_decide() if decide is UNSET else decide  # profile suggestion (Decisions API)
         self.hooks = hooks
         self.sop = plan.sop.model_copy(deep=True)  # learned rules live on this copy
         self.nodes: list[SopNode] = [n for sg in self.sop.subgoals for n in sg.nodes]
@@ -144,6 +147,7 @@ class RunImpl:
         self.park_timeout = park_timeout
         self._stop = _Stop(self)
 
+        self._suggestions: dict[tuple, str | None] = {}
         self.outcomes: dict[str, str] = {}
         self.parked: dict[str, Parked] = {}
         self.results: list[dict] = []
@@ -424,8 +428,9 @@ class RunImpl:
                 self._log(rec, node, res.ok, res.lane or "-", res.note if res.ok else "; ".join(res.attempts))
                 if not res.ok:
                     return _Pending("failed", f"{node.id}: {res.note}")
-            except MissingInput as e:
-                return await self._park(rec, node, "missing_input", f"{name}: {e.what}", [], None)
+            except MissingInput as e:  # incl. UnexpectedScreen: a dialog is in the way, park, never click blindly
+                reason = "unexpected_screen" if isinstance(e, UnexpectedScreen) else "missing_input"
+                return await self._park(rec, node, reason, f"{name}: {e.what}", [], None)
             except DriverUnavailable as e:
                 raise AbortRun(str(e)) from e
         if not ctx.verified:
@@ -544,6 +549,11 @@ class RunImpl:
                             await hook(r)
         else:
             options, suggested = question_options(d, rec)
+            if suggested is None and d.reason == "several_matches":  # the user still confirms
+                key = (rec.id, tuple(o["id"] for o in options))  # a re-check after a new rule: no second call
+                if key not in self._suggestions:
+                    self._suggestions[key] = await suggest_profile(self._decide_fn, rec, options)
+                suggested = self._suggestions[key]
             if d.reason == "no_match" and not options:
                 text = f"I couldn't find a profile for {name}."
                 reason = "no_match"
