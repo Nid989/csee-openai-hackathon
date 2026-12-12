@@ -6,7 +6,9 @@ the detector tick, the LLM steps and the executor run, in one asyncio process.
 Env: PET_TOKEN (require ?token=), PET_PORT (8787), PET_FEEDBACK_PORT (8788, POST /feedback),
 PET_WORKBOOK (leads.xlsx), PET_SHEET, PET_ORIGINS (http://127.0.0.1:8790, comma separated),
 PET_REPLAY (fixture .jsonl instead of the live sensor), PET_FAKE_EXECUTOR=1 (simulated run),
-BRAIN_LLM=off (template fallbacks even with an API key).
+BRAIN_LLM=off (template fallbacks even with an API key), PET_WS_ORIGINS (extra allowed WebSocket
+Origin headers; the pet's file:// page and Origin-less clients always pass, a web page does not),
+PET_COOLDOWN_S / PET_MUTE_S (brain/gate.py), PET_PARK_TIMEOUT_S (executor/run.py).
 """
 
 import asyncio
@@ -234,6 +236,28 @@ def suggestion_trace(
     return sop, plan, llm.current_trace_id()
 
 
+def trace_run(report: RunReport, planned: int) -> None:
+    """Under the run-skill trace: one `record` span per row (outcome, lane, attempts) and the run's
+    code scores (run_success_rate, executor_step_failed)."""
+    trace_id, parent = llm.current_trace_id(), llm.current_observation_id()
+    if not trace_id:
+        return
+    outcome = {}
+    for name, ids in (("verified", report.verified_ids), ("failed", report.failed_ids),
+                      ("unknown", report.unknown_ids), ("skipped", report.skipped_ids),
+                      ("handed_back", report.handed_back_ids)):
+        outcome.update(dict.fromkeys(ids, name))
+    for rid, out in outcome.items():
+        steps = [r for r in report.results if r.get("record_id") == rid]
+        lanes = [r.get("via") for r in steps if r.get("via") in ("api", "selector", "vision")]
+        llm.add_span("record", trace_id, parent, input={"record_id": rid},
+                     output={"outcome": out, "lane": lanes[-1] if lanes else None,
+                             "lanes": sorted(set(lanes)), "attempts": len(steps),
+                             "failed_steps": sum(1 for r in steps if r.get("ok") is False)})
+    for name, value in run_scores(report, planned).items():
+        llm.score(name, value, trace_id)
+
+
 # ---- the brain ----------------------------------------------------------------------------------
 
 
@@ -257,7 +281,7 @@ class Brain:
         self.screen = screen or screen_size()
         self.clients: set[ServerConnection] = set()
         self.watcher = Watcher(skills=self.store.load_all, suppressed=self.store.is_suppressed,
-                               tiebreak=pick_skill)
+                               tiebreak=pick_skill, background_tiebreak=True)
         self.watching = False
         self.session_id = ""
         self.sensor = None
@@ -315,6 +339,7 @@ class Brain:
             "skills:decision": self._skills_decision,
             "review:list": self._review_list,
             "review:decision": self._review_decision,
+            "demo:restart": self._demo_restart,
         }
         fn = handlers.get(kind)
         if fn:
@@ -328,6 +353,25 @@ class Brain:
             await self.start_watching()
         else:
             await self.stop_watching()
+            await self.stop_run("watch off")  # hiding the pet always stops sending
+        await self.send({"type": "watch:state", "watching": self.watching})
+
+    async def stop_run(self, why: str) -> None:
+        """Cancel a running run (its run:done follows from _drive) or drop an open preflight."""
+        run = self.run
+        if not run or run["phase"] not in ("running", "preflight"):
+            return
+        log(f"{why}: cancelling run {run['run_id']} ({run['phase']})")
+        await self._cancel({"runId": run["run_id"]})
+        task = run.get("task")
+        if task is not None:  # wait for run:done, so the pet sees the run end before watch:state
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(asyncio.shield(task), 10)
+
+    async def _demo_restart(self, _msg: dict) -> None:
+        """The pet's demo restart: forget mutes and the offer cooldown (saved "never" stays)."""
+        self.watcher.clear_mutes()
+        log("demo:restart: mutes and cooldown cleared")
         await self.send({"type": "watch:state", "watching": self.watching})
 
     async def start_watching(self) -> None:
@@ -676,7 +720,7 @@ class Brain:
         drafts = {
             d["rowId"]: d["text"] for d in msg.get("drafts") or [] if d.get("rowId") not in skipped
         }
-        held = self._guard_drafts(run, pf, drafts)  # T0014 C6: parked, never sent
+        held = self._guard_drafts(run, drafts)  # T0014 C6: held, never sent
         records = [r for r in run["records"] if r.id in drafts]
         self._score_edits(run, pf, drafts)
         plan = RunPlan(
@@ -701,10 +745,9 @@ class Brain:
         if held:
             await self.send(
                 {
-                    "type": "run:paused",
+                    "type": "run:held",
                     "runId": run["run_id"],
-                    "reason": "guard",
-                    "guard": [{"rowId": rid, "reason": why} for rid, why in held.items()],
+                    "rows": [{"rowId": rid, "reason": why} for rid, why in held.items()],
                 }
             )
         if not records:
@@ -737,6 +780,7 @@ class Brain:
             from types import SimpleNamespace as RunHooks
 
         hooks = RunHooks(on_progress=self._on_progress, on_question=self._on_question)
+        hooks.on_question_cleared = self._on_question_cleared
         try:
             run["runner"] = self.run_factory(plan, hooks)
         except Exception as err:  # executor/run.py not built yet
@@ -753,14 +797,15 @@ class Brain:
             return
         run["task"] = asyncio.create_task(self._drive(run))
 
-    def _guard_drafts(self, run: dict, pf: Preflight, drafts: dict[str, str]) -> dict[str, str]:
-        """T0014 C6: every draft the user did not edit must pass guard.check_draft; a failing row
-        leaves `drafts`, is handed back with the reason and never reaches the executor. (An
-        edited draft is the user's own text.)"""
+    def _guard_drafts(self, run: dict, drafts: dict[str, str]) -> dict[str, str]:
+        """T0014 C6: every approved draft (edited or not: the pet has no editor, so the text is
+        never only the user's) must pass guard.check_draft; a failing row leaves `drafts`, is
+        handed back with the reason and never reaches the executor."""
         by_id = {r.id: r for r in run["records"]}
         held: dict[str, str] = {}
         for rid, text in list(drafts.items()):
-            if rid not in by_id or text != pf.drafts.get(rid):
+            if rid not in by_id:
+                del drafts[rid]  # not a row of this preflight: never sent
                 continue
             ok, why = guard.check_draft(text, by_id[rid], run["sop"].message_template,
                                         run["records"])
@@ -808,7 +853,10 @@ class Brain:
 
         @llm.observe(name="run-skill")
         async def traced():
-            return await run["runner"].execute()
+            report = await run["runner"].execute()
+            with contextlib.suppress(Exception):  # per-record spans + the run's success rate
+                trace_run(report, len(run["plan"].records))
+            return report
 
         # The pet's own clicks and keystrokes must not look like a human repeating the routine.
         sensor = getattr(self, "sensor", None)
@@ -842,6 +890,7 @@ class Brain:
         msg = {
             "type": "run:progress",
             "runId": p.run_id,
+            "rowId": p.record_id,
             "done": len(run["verified"]),
             "total": run["total"],
             "label": f"{p.label} · {p.name}",
@@ -881,6 +930,19 @@ class Brain:
             }
         )
 
+    async def _on_question_cleared(self, question_id: str, row_id: str) -> None:
+        """The executor resolved a parked row without the user (a learned rule, a re-check)."""
+        run = self.run
+        if run and question_id in run["open"]:
+            await self._clear_questions(run, [question_id])
+
+    async def _clear_questions(self, run: dict, ids: list[str]) -> None:
+        for qid in ids:
+            run["open"].discard(qid)
+            q = run["questions"].get(qid)
+            await self.send({"type": "run:question-cleared", "runId": run["run_id"],
+                             "questionId": qid, "rowId": q.record_id if q else None})
+
     async def _answer(self, msg: dict) -> None:
         run = self.run
         if not run or run["phase"] != "running" or msg.get("runId") != run["run_id"]:
@@ -895,13 +957,25 @@ class Brain:
         run["runner"].answer(q.id, pick)
         if msg.get("scope") != "remember":
             return
+        # the rule proposal is an LLM call: never let Stop/Esc wait behind it in this handler
+        task = asyncio.create_task(self._propose_rule(run, q, pick, prior))
+        run.setdefault("bg", set()).add(task)
+        task.add_done_callback(run["bg"].discard)
+
+    async def _propose_rule(self, run: dict, q: Question, pick: str, prior: list) -> None:
         session = self.session_id
 
         def work():
             with llm.trace_context(session_id=session, user_id=USER_ID):
                 return writer.patch(q, pick, prior, run["columns"])
 
-        result = await asyncio.to_thread(work)
+        try:
+            result = await asyncio.to_thread(work)
+        except Exception as err:
+            log(f"rule proposal failed ({err!r})")
+            return
+        if self.run is not run:
+            return  # the run is gone: nobody to ask
         if not result:
             log("no rule proposed (no distinguishing evidence, or replay failed)")
             return
@@ -973,6 +1047,8 @@ class Brain:
         if not run:
             return
         run["phase"] = "done"
+        if run.get("open"):  # parked rows the run ended without: their cards go away
+            await self._clear_questions(run, sorted(run["open"]))
         verified = len(report.verified_ids)
         can_save = run["origin"] == "discover" and verified >= 1
         removed, refused = self._guard_skill(run) if can_save else ([], None)
@@ -1009,6 +1085,8 @@ class Brain:
         self.done = run if can_save or refused else None
         if not can_save:
             self._back_to_watching()
+            # recall runs and runs with nothing to save: the pet leaves "done" for watching
+            await self.send({"type": "watch:state", "watching": self.watching})
 
     def _back_to_watching(self) -> None:
         self.run = None
@@ -1191,6 +1269,23 @@ async def feedback_server(brain: Brain, port: int):
     return await asyncio.start_server(handle, "127.0.0.1", port)
 
 
+def flush_tracing() -> None:
+    """Send buffered Langfuse spans and scores before the process exits."""
+    if not llm.TRACING:
+        return
+    with contextlib.suppress(Exception):
+        from langfuse import get_client
+
+        get_client().flush()
+
+
+def ws_origins() -> list[str | None]:
+    """Allowed Origin headers: none (Node / Python clients), the pet's file:// page ("null" is what
+    some Chromium builds send for it) and PET_WS_ORIGINS. A web page in Chrome is refused."""
+    extra = [o.strip() for o in os.getenv("PET_WS_ORIGINS", "").split(",") if o.strip()]
+    return [None, "file://", "null", *extra]
+
+
 async def main() -> None:
     port = int(os.getenv("PET_PORT", "8787"))
     fb_port = int(os.getenv("PET_FEEDBACK_PORT", "8788"))
@@ -1201,10 +1296,14 @@ async def main() -> None:
     runner = getattr(brain.run_factory, "__name__", None)
     log(f"skills: {[s.id for s in brain.store.load_all()]}, executor: {runner}")
     fb = await feedback_server(brain, fb_port)
-    async with serve(brain.handler, "127.0.0.1", port, process_request=make_process_request(token)):
+    async with serve(brain.handler, "127.0.0.1", port, origins=ws_origins(),
+                     process_request=make_process_request(token)):
         log(
             f"pet WebSocket on ws://127.0.0.1:{port}/pet{' (token required)' if token else ''}, "
             f"POST http://127.0.0.1:{fb_port}/feedback"
         )
-        async with fb:
-            await asyncio.Future()
+        try:
+            async with fb:
+                await asyncio.Future()
+        finally:
+            flush_tracing()

@@ -10,7 +10,9 @@ w.snapshot = source.snapshot()     # latest sheet snapshot (headers, records, st
 d = w.tick(now_ms)                 # Decision(action="offer"|"quiet", reason, candidate, routine)
 """
 
+import os
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from brain.mining import (
@@ -28,9 +30,17 @@ from brain.schema import Candidate, Sop
 from brain.skills import tied_skills
 from sensor.schema import Observation, SourceSnapshot
 
+
+def _env_ms(name: str, default_s: float) -> int:
+    try:
+        return int(float(os.getenv(name, default_s)) * 1000)
+    except ValueError:
+        return int(default_s * 1000)
+
+
 IDLE_MS = 2_000
-COOLDOWN_MS = 5 * 60_000
-MUTE_MS = 10 * 60_000
+COOLDOWN_MS = _env_ms("PET_COOLDOWN_S", 5 * 60)  # after an offer: no second one for 5 min
+MUTE_MS = _env_ms("PET_MUTE_S", 10 * 60)  # "Not now": this routine is quiet for 10 min
 BREAK_KINDS = {"outcome", "submit"}
 SESSION_GAP_MS = 30_000
 MAX_SESSIONS = 8  # mine only the recent past: PrefixSpan stays cheap on every new event
@@ -87,13 +97,17 @@ class Watcher:
         skills: Callable[[], list[Sop]] = list,
         suppressed: Callable[[str], bool] = lambda _k: False,
         tiebreak: Callable[[list[str], list[Sop]], Sop | None] | None = None,
+        background_tiebreak: bool = False,
     ) -> None:
         self.observations: list[Observation] = []
         self.snapshot: SourceSnapshot | None = None
         self.skills = skills
         self.suppressed = suppressed
         self.tiebreak = tiebreak  # 2+ skills tie on the live prefix: one or None (pick_skill)
-        self._ties: dict[tuple, Sop | None] = {}
+        self._ties: dict[tuple, Sop | Future | None] = {}
+        # live brain: the tie-break (a Decisions API call) runs in a worker thread, so tick() never
+        # blocks the event loop; the tie stays quiet until the answer is in
+        self._pool = ThreadPoolExecutor(max_workers=1) if background_tiebreak else None
         self.last_offer_ms: int | None = None
         self.muted_until: dict[str, int] = {}
         self.busy = False  # an offer, preflight or run is open: stay quiet
@@ -107,6 +121,11 @@ class Watcher:
     def reset(self) -> None:
         """Forget the rounds seen so far (after a run or a decision), keep mutes and cooldown."""
         self.observations = []
+
+    def clear_mutes(self) -> None:
+        """demo:restart: forget mutes and the cooldown (not "never", which is saved)."""
+        self.muted_until.clear()
+        self.last_offer_ms = None
 
     def mute(self, key: str, now_ms: int) -> int:
         self.muted_until[key] = now_ms + MUTE_MS
@@ -178,8 +197,20 @@ class Watcher:
             return None, 0
         key = (tuple(s.id for s in tied), tuple(live[-k:]))
         if key not in self._ties:  # also caches "no answer": a tick runs 4x a second
-            self._ties[key] = self.tiebreak(live[-k:], tied)
-        return self._ties[key], k
+            if self._pool is not None:
+                self._ties[key] = self._pool.submit(self.tiebreak, live[-k:], tied)
+            else:
+                self._ties[key] = self.tiebreak(live[-k:], tied)
+        got = self._ties[key]
+        if isinstance(got, Future):
+            if not got.done():
+                return None, 0
+            try:
+                got = got.result()
+            except Exception:
+                got = None
+            self._ties[key] = got
+        return got, k
 
     def _discover(self, sessions, ranked) -> tuple[Candidate, RoutineCandidate] | None:
         if not ranked:

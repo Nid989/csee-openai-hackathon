@@ -10,7 +10,8 @@ def client():
         from langfuse.openai import OpenAI
     else:
         from openai import OpenAI
-    return OpenAI()
+    # 15 s, one retry: a stalled call must not freeze the pet (the demo cache covers the rest)
+    return OpenAI(timeout=15.0, max_retries=1)
 
 
 def request_kwargs(system: str | None, name: str) -> dict:

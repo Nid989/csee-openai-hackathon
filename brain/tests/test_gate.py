@@ -361,3 +361,58 @@ def test_pick_skill_none_doubt_refusal_and_failure_stay_quiet(tmp_path):
                 ans(type="refusal"), boom, None):
         assert pick_skill(live, [sop, twin], bad) is None
     assert pick_skill(live, [sop], ans(choice=sop.id, confidence=0.9)) is None  # not a tie
+
+
+def test_background_tiebreak_never_blocks_tick(tmp_path):
+    import threading
+
+    from ai.decisions import Answer
+    from brain.skills import pick_skill
+
+    store, _sop, twin = _two_skills_with_the_same_start(tmp_path)
+    release = threading.Event()
+
+    def slow_decide(text, questions, images):
+        release.wait(5)
+        return {"skill": Answer(type="choice", name="skill", choice=twin.id, confidence=0.9)}
+
+    obs2, snap2 = load("fresh-sheet-reordered")
+    w = Watcher(skills=store.load_all, suppressed=store.is_suppressed,
+                tiebreak=lambda live, tied: pick_skill(live, tied, slow_decide),
+                background_tiebreak=True)
+    w.snapshot = snap2
+    steps = 0
+    for o in obs2:
+        w.ingest(o)
+        steps += o.kind not in ("focus", "idle", "selection", "navigate")
+        if steps == 3:
+            break
+    now = o.ts + 2_500
+    assert w.tick(now).action == "quiet"  # returns at once while decide() is still thinking
+    release.set()
+    for _ in range(100):
+        d = w.tick(now)
+        if d.action == "offer":
+            break
+        import time
+        time.sleep(0.02)
+    assert d.action == "offer" and d.candidate.matched_skill_id == twin.id
+
+
+def test_cooldown_and_mute_from_env(monkeypatch):
+    import importlib
+
+    import brain.gate as gate
+
+    monkeypatch.setenv("PET_COOLDOWN_S", "20")
+    monkeypatch.setenv("PET_MUTE_S", "30")
+    g = importlib.reload(gate)
+    assert g.COOLDOWN_MS == 20_000 and g.MUTE_MS == 30_000
+    w = g.Watcher()
+    assert w.mute("k", 1_000) == 31_000
+    w.last_offer_ms = 5
+    w.clear_mutes()
+    assert w.muted_until == {} and w.last_offer_ms is None
+    monkeypatch.delenv("PET_COOLDOWN_S")
+    monkeypatch.delenv("PET_MUTE_S")
+    importlib.reload(gate)
