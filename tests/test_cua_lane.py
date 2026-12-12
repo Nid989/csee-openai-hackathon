@@ -235,3 +235,10 @@ def test_unverified_send_is_unknown_not_handed_back(tmp_path, monkeypatch):
     run, _, _ = make(tmp_path, monkeypatch, script, {})
     report = asyncio.run(run.execute())
     assert report.unknown_ids == ["L001"] and report.handed_back_ids == ["L002", "L003"]
+
+
+def test_screen_creates_its_screenshot_folder(tmp_path):
+    from executor.cua_agent import Screen
+    run_dir = tmp_path / "runs" / "r1"
+    Screen(run_dir, "r1", False, {"sheet": "leads", "browser": "network.demo"})
+    assert run_dir.is_dir()

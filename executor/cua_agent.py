@@ -78,6 +78,7 @@ class Screen:
 
     def __init__(self, run_dir: Path, session: str, desktop: bool, titles: dict[str, str]) -> None:
         self.dir, self.session, self.desktop, self.titles = run_dir, session, desktop, titles
+        self.dir.mkdir(parents=True, exist_ok=True)  # cua-driver writes screenshots here; it does not create it
         self.windows: dict[str, dict] = {}  # name -> {pid, window_id}
         self.scale: dict[str, float] = {}
         self.shots = 0
