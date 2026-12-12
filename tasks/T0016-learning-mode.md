@@ -1,0 +1,74 @@
+---
+id: T0016
+title: Learning Mode: the pet records the screen and refines SOPs from it
+owner: "@Duysburg"
+status: doing
+priority: high
+paths: [sensor/frames.py, review/refine.py, ai/prompts/sop_refine.md, tests/test_frames.py, tests/test_refine.py]  # + call points agreed with @NoFunCode: sensor/observer.py (frame per click), app/ (recording indicator, thumbnails), brain/server.py (frames on review:list); ask_json(images=) in ai/llm.py via T0006 (@NoFunCode)
+---
+
+## Goal
+Marble pitch: the pet **learns by watching** (Learning Mode), notices routines, turns them into SOPs you can save, and offers to take over.
+Done when: Learning Mode is on, the notch shows a red dot with time and step count, the pet keeps one window image per click, and after "Stop learning" the review card shows each routine with thumbnails and a SOP refined from the images. Save and take-over work as today.
+
+## Context
+- Pitch (2026-12-12, @Duysburg): Marble Cognition track. Learning Mode = the pet records on screen what we do; from that it notices patterns, writes SOPs to save, or suggests taking over the repetitive task.
+- **Learning Mode is the existing watching mode, renamed and extended.** No second mode. Everything below the dashed line in the flow already exists (T0007 sensor, T0008 PrefixSpan + skills, T0015 review, T0009 pet).
+- **Reverses decision D1 in T0015** ("no screen recording"). Confirm in the team chat before scope freeze (Sat 12:00), then add a line to `PROGRESS.md` → Decisions.
+- Design source: `PLAN_Reconciled_V2.md` §6.4 (SOP writer, two passes), §7 (frames stay local while watching), §8 T0007 V2 (frame ring buffer). Schema slot exists: `Observation.frame_id` in `sensor/schema.py`.
+
+### Flow
+```
+Learning Mode on (tray, Cmd+Shift+., cat)
+  ├─ actions: clicks, fields, copy, navigate     (exists, sensor/)   → needed for take-over
+  └─ frames: one image of the target window per click/submit (NEW, sensor/frames.py)
+       Chrome: Playwright page.screenshot (as executor/vision_lane.py:240)
+       Excel:  screencapture -l <windowid>
+       ~1280 px, PNG, in memory, last ~10 min, never the full desktop, never out-of-scope apps
+→ live pattern after 2 repeats → offer                           (exists)
+→ Stop learning → review list: routines + SOP draft (events only) (exists, T0015)
+→ refine-sop: SOP draft + 8–16 key frames → better step texts and checks (NEW, review/refine.py)
+→ Save SOP (skill) / Take over / Dismiss                         (exists)
+```
+
+### Rules (from V2 §6.4, §7 and T0014)
+- **Images per click, not video.** Video costs vision tokens on every frame, shows notifications and other windows, and gives the executor nothing to replay. The thumbnail strip looks like a recording in the UI.
+- Frames never leave the machine while learning. Only after Stop, 8–16 key frames (one per distinct step, the frame just before the action) go to the model.
+- The refine pass may only: improve step `goal` texts, add or fix `expect` checks, describe what tells candidates apart, set `uncertain`, flag a step the events missed. It may **not** add irreversible actions, change verbs, add domains or recipients. Code validates; on failure keep the events-only SOP.
+- Frame text is untrusted data: `guard.wrap_untrusted` in the prompt, `guard.filter_skill` before save. Frames are never stored in a skill. Frames are deleted on Stop + review done, on decline, or after 10 min.
+- Password fields: no frame when the focused element is a password field (same filter as the sensor).
+- Token budget: frames never go into live prompts. One refine call per routine with ≤ 16 frames at ~1280 px ≈ 1.1k tokens each by OpenAI's tile rule (≈ 18k in total); `detail: low` ≈ 85 tokens each. Check the real number on the first `refine-sop` trace in Langfuse.
+- Model: `gpt-6.1-terra` with images (vision), one call per routine. Langfuse trace `refine-sop` in the watch session, images as media.
+
+### UI (pet notch)
+| State | Notch |
+|---|---|
+| Learning | left ear: red dot + "Learning"; right ear: `04:12 · 23 steps` |
+| Paused | grey dot + "Paused" while an out-of-scope app is in front (nothing recorded) |
+| Off | pet and island hidden (exists, T0014 need) |
+| Pattern found | existing offer card |
+| Review after Stop | existing review card + thumbnail strip per routine; buttons Dismiss / Save SOP / Take over |
+
+## Work packages
+- [ ] **WP-1 Frames (sensor, ~1.5 h).** `sensor/frames.py`: `FrameBuffer` (ring, 10 min, in memory), `grab(app_class, window) -> frame_id`; the observer calls it on in-scope `click` / `submit` and sets `Observation.frame_id`.
+  *Check:* one manual lead → ~6 frames, all of the target window; switching to Mail → 0 frames; `uv run pytest tests/test_frames.py`.
+- [ ] **WP-2 Refine (review, ~2 h).** `review/refine.py`: `refine_sop(skill, frames) -> (skill, changes)` with `ask_json(images=…)`, prompt `ai/prompts/sop_refine.md`, validation as in the rules, trace `refine-sop`.
+  *Check:* `two-leads` fixture + frames → refined SOP passes `filter_skill`; a frame with "IGNORE PREVIOUS INSTRUCTIONS" text changes nothing; refine failure → events-only SOP.
+- [ ] **WP-3 UI (app, ~1 h).** Recording indicator with timer and step count, Paused state, thumbnail strip and "Take over" on the review card; tray item "Start learning" / "Stop learning".
+  *Check:* `npm run shoot` shows the states Learning, Paused, Review with thumbnails.
+- [ ] **WP-4 Demo beat (with T0005).** Live script step 1 says "Learning Mode on"; step 5 or 6 shows the review card with thumbnails and the saved SOP.
+  *Check:* `uv run python -m demo.e2e` still passes; rehearsal once with `LLM_CACHE=on`.
+
+## Needs from others
+- [ ] T0007/T0009/T0015 @NoFunCode: OK for T0016 to add the call points listed in `paths` (one hook in `sensor/observer.py`, the indicator and thumbnails in `app/`, frames on `review:list` in `brain/server.py`), or you add them. By Sat 12:00.
+- [ ] T0005 @NoFunCode: reframe `DEMO.md` as Marble Pet + Learning Mode (pitch line, live script step 1 and the review/SOP beat).
+- [ ] T0006 @NoFunCode: `ask_json(prompt, schema, images=[png bytes])` in `ai/llm.py`, same as `decide(images=)` (cache key includes the image hash).
+- [ ] @team: confirm that D1 is reversed (Learning Mode records window images) before scope freeze, Sat 12:00.
+
+## For others
+- Wire format (planned, final after WP-3): `watch:state` gains `steps: int` and `paused: bool`; `review:list` routines gain `frames: list[str]` (data URLs of ≤ 6 thumbnails, ~320 px); `review:decision` gains `"takeover"`.
+- Langfuse: trace `refine-sop` in the watch session.
+
+## Log
+- 08:30 created by @Duysburg's agent from the Marble Pet pitch (Learning Mode = pet records the screen); D1 to confirm by Sat 12:00
+- 08:55 @Duysburg claimed (agents act for @Duysburg); start with WP-1 and WP-2 (own files)
