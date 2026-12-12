@@ -35,10 +35,14 @@ export interface Home { stats: Stats; routines: SavedRoutine[]; allowlist: Allow
 
 /** T0030: the next steps of the recruiter, forecast several ahead (brain/forecast_live.py). */
 export interface ForecastStep { action: string; label: string; detail: string; app: string; /** others can see it */ needsOk: boolean; /** similar past cases that went on like this */ seen: number; of: number }
+/** What the CV shows for one must-have; evidence is copied from the CV (brain/cv_check.py). */
+export interface CvCheck { need: string; status: 'met' | 'missing' | 'unclear'; evidence: string }
+/** Applicants who have not answered for 5 days or more, the longest first. */
+export interface Quiet { caseId: string; name: string; days: number }
 export interface Forecast {
   caseId: string; name: string; status: 'thinking' | 'ready' | 'acting' | 'ask' | 'finished';
   situation: string; did: string[]; steps: ForecastStep[]; /** why it stops early */ more: string; note: string;
-  ask: { id: string; text: string } | null; target: Target | null;
+  ask: { id: string; text: string } | null; target: Target | null; checks?: CvCheck[];
 }
 
 export type BrainMsg =
@@ -66,6 +70,7 @@ export type BrainMsg =
   // T0021: the notch home (on connect, on home:get, after a save, a run, an allowlist change).
   | ({ type: 'home:state' } & Home)
   | ({ type: 'forecast:state' } & Forecast)
+  | { type: 'forecast:due'; people: Quiet[] }
   | { type: 'forecast:clear' };
 
 export type PetMsg =
@@ -90,6 +95,7 @@ export type PetMsg =
   | { type: 'allowlist:set'; allowlist: Allowlist }
   | { type: 'record:toggle'; recording: boolean }
   // T0030: do the forecast steps; every step others can see needs its own forecast:ok.
+  | { type: 'forecast:followup'; caseId: string }
   | { type: 'forecast:finish' }
   | { type: 'forecast:ok'; askId: string }
   | { type: 'forecast:stop' };

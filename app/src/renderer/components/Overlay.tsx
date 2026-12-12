@@ -10,7 +10,7 @@ import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
 import { host, launch } from '../lib/host';
 import { isParkNote, moodOf, type View } from '../lib/state';
-import { ForecastCard, forecastH } from './ForecastCard'; // T0030
+import { ForecastCard, forecastH, QuietCard, quietH, quietKey } from './ForecastCard'; // T0030
 import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
 import { withFieldEdits, workflowEnds, type End } from '../lib/workflows'; // T0027
 import { EAR as PEEK_EAR, Peek } from './Peek'; // T0020
@@ -65,9 +65,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : view.cua && cuaSeen !== view.cua.runId ? 'cua'
     : phase === 'done' && result?.canSave ? 'save'
     : view.forecast && !acting && phase !== 'off' && fcHidden !== view.forecast.caseId ? 'forecast' // T0030
+    : view.due?.length && !acting && phase !== 'off' && fcHidden !== quietKey(view.due) ? 'quiet'
     : routine && !acting ? 'review'
     : null;
-  const cardH = card === 'forecast' ? forecastH(view.forecast!) : card === 'question' ? 44 + (question!.options.length + 2) * 40
+  const cardH = card === 'forecast' ? forecastH(view.forecast!) : card === 'quiet' ? quietH(view.due!) : card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60
     : card === 'preflight' ? (preflight!.flagged.length ? 76 : 60) + (fillDraft ? 22 + Object.keys(fillDraft.fields!).length * 28 : 0) // T0027: field table
     : card === 'offer' ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0) + (suggestion!.workflowName ? 34 : 0) // T0027: workflow row
@@ -441,6 +442,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
           {card === 'forecast' && view.forecast && (
             <ForecastCard f={view.forecast} pet={pet} top={menuBar} send={send} onHide={() => setFcHidden(view.forecast!.caseId)} />
+          )}
+
+          {card === 'quiet' && view.due && (
+            <QuietCard people={view.due} top={menuBar} send={send} onHide={() => setFcHidden(quietKey(view.due!))} />
           )}
 
           {card === 'save' && result && (

@@ -20,6 +20,7 @@ def actions(fc):
 
 def test_data_uses_known_actions_and_past_cases_hold_no_open_applicant():
     assert all(a in ACTIONS for c in PAST + OPEN for a in c.steps)
+    assert len({c.applicant for c in PAST}) == len(PAST)
     assert not {c.applicant for c in PAST} & {c.applicant for c in OPEN}
 
 
@@ -77,3 +78,10 @@ def test_slot_must_be_a_free_one():
     steps = ("check_calendar", "create_invite")
     assert check(raw(*steps, slot="Tue 15 Dec 10:00", **plan), case, [], PAST).slot
     assert not check(raw(*steps, slot="Sun 20 Dec 23:00", **plan), case, [], PAST).slot
+
+
+def test_a_long_cv_reaches_the_model_whole_and_bookkeeping_does_not():
+    cv = "word " * 200 + "LAST-LINE"
+    case = CASE.model_copy(update={"cv": cv, "turn": 7})
+    prompt = build_prompt(case, ["open_cv"], PAST)
+    assert "LAST-LINE" in prompt and "cv_read" not in prompt and '"turn"' not in prompt

@@ -122,6 +122,8 @@ async def main(dist: Path, shots: Path) -> int:
             await human("cv-A13")
             check("Simon: CV changes the forecast",
                   await until(lambda: "ask_hiring_manager" in steps()))
+            check("Simon: every must-have is checked, none is met", await until(
+                lambda: [c["status"] != "met" for c in live.shown_checks()] == [True] * 3))
             await shot("3-simon-after-cv")
 
             # 3. Finish this one, from the notch
@@ -149,6 +151,83 @@ async def main(dist: Path, shots: Path) -> int:
             await ui.get_by_text("do it myself").click()
             check("Robert: declined, nothing sent", await until(lambda: not live.running)
                   and not site.done("A06", "reply_email"))
+
+            # 5. Nonsense: Marble says that it does not know
+            site.apply({"applicant": "Joe Public", "role": "R1", "message": "pizza pizza pizza"})
+            await human("nav-mail")
+            await human("open-N01")
+            check("Joe: no invented steps", await until(lambda: bool(live.note)) and not steps())
+            await shot("7-joe-unknown")
+            site.reset()
+            await until(lambda: live.case is None)
+
+            # 6. Malik has not answered for 8 days: a nudge, after the OK
+            await human("nav-mail")
+            nudge = ui.get_by_text("Draft a nudge for Malik")
+            await nudge.wait_for()
+            await page.screenshot(path=shots / "7-mail-quiet.png")
+            await shot("7-quiet")
+            await nudge.click()
+            check("Malik: waits for an OK", await until(lambda: live.ask is not None))
+            check("Malik: nothing sent before the OK", not site.done("A15", "reply_email"))
+            print("      nudge:", live.ask and live.ask["text"])
+            await shot("7-nudge-ok")
+            await ui.get_by_text("OK, send").click()
+            check("Malik: nudged", await until(
+                lambda: any(e["case"] == "A15" and e["action"] == "reply_email"
+                            for e in site._log)))
+            check("Malik: answers", await until(lambda: site.BY_ID["A15"]["turn"] == 1))
+            print("      Malik:", site.BY_ID["A15"]["message"])
+            await until(lambda: not live.running)
+            site.reset()
+            await until(lambda: live.case is None)
+
+            # 7. Someone applies now, and answers
+            public = await browser.contexts[0].new_page()
+            await public.goto(f"{ORIGIN}/apply")
+            await public.get_by_test_id("apply-name").fill("Mila Sandberg")
+            await public.get_by_test_id("apply-message").fill(
+                "Hi, I would love to join as a Data Engineer. "
+                "Mondays and Tuesdays are hard for me.")
+            await public.get_by_test_id("apply-cv").fill(
+                "Hafenlicht GmbH, Data Engineer, 2020-now\nBuilt 40 production pipelines in Python "
+                "and SQL, Airflow on call\n" + "Various internal reporting projects. " * 12)
+            await public.screenshot(path=shots / "7-apply.png")
+            await public.get_by_test_id("apply-send").click()
+            await public.get_by_text("Thank you!").wait_for()
+            await human("nav-mail")
+            await page.screenshot(path=shots / "8-inbox.png")
+            await human("open-N01")
+            check("Mila: a new person is forecast", await until(lambda: ready("N01")))
+            await human("cv-N01")
+            check("Mila: the CV leads to a reply", await until(lambda: "reply_email" in steps()))
+            print("      steps:", steps())
+
+            async def finish() -> None:
+                await ui.get_by_text("Finish this one").click()
+                while await until(lambda: live.ask or not live.running, 60) and live.ask:
+                    print(f"      OK for {live.ask['action']}: {live.ask['text']}")
+                    old = live.ask
+                    await ui.get_by_text("OK, send").click()
+                    await until(lambda old=old: live.ask is not old)
+
+            await finish()
+            check("Mila: first round done", not live.steps and not live.note)
+            check("Mila: answers", await until(lambda: site.BY_ID["N01"]["turn"] == 1))
+            print("      Mila:", site.BY_ID["N01"]["message"])
+            check("Mila: the answer is forecast",
+                  await until(lambda: live.case.turn == 1 and ready("N01")))
+            print("      steps:", steps())
+            check("Mila: an invite is next", "create_invite" in steps())
+            await human("nav-mail")
+            await human("open-N01")
+            await page.screenshot(path=shots / "9-conversation.png")
+            await shot("10-second-round")
+            await finish()
+            check("Mila: invited", any(e["action"] == "create_invite" and e["case"] == "N01"
+                                       for e in site._log))
+            await asyncio.sleep(12)
+            check("Mila: the conversation rests", site.BY_ID["N01"]["turn"] == 1)
             await ui_browser.close()
             await brain.stop_watching()
     finally:

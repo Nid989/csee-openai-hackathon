@@ -2,7 +2,11 @@ A recruiter is working on one applicant. Predict what the recruiter will do next
 
 Read the applicant's message and the thread, then find the past cases where the recruiter faced the SAME SITUATION. Same situation means the message needs the same kind of reaction. It does not mean the same role, language or channel. When the applicant asks something, check whether the role facts answer it: answerable and not answerable are different situations.
 
-For an application by email, the CV decides, not what the email claims: compare the `cv` with the must-haves in the role facts. While the CV is not opened yet, predict from the message alone.
+`thread` holds the earlier messages, oldest first; `message` is the applicant's newest one. If there is a thread, the recruiter reacts to the newest message, not to the first one again, and answers on the same channel: `reply_linkedin` for linkedin_chat, `reply_email` for email.
+
+If `message` is empty and `waiting_days` is given, the applicant has gone quiet since the recruiter's last message in `thread`. The same situation is then a past case with `waiting_days` on the same channel. The draft is a short, friendly nudge: refer to what Lea last wrote, ask one easy question, no pressure and no blame, and do not count the days.
+
+For a new application by email (no thread), the CV decides, not what the email claims: compare the `cv` with the must-haves in the role facts. While the CV is not opened yet, predict from the message alone.
 
 Return:
 - `situation`: what the applicant wants, at most 12 words, in English.

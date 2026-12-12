@@ -11,11 +11,12 @@ steps other people can see are marked `needs_ok`. Nothing here acts; it only pre
 
 import argparse
 import json
+import textwrap
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from ai.guard import UNTRUSTED_RULE, check_draft, wrap_untrusted
+from ai.guard import MAX_VALUE, UNTRUSTED_RULE, check_draft, wrap_untrusted
 from ai.llm import ask_json, observe
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +25,7 @@ PROMPT = ROOT / "ai" / "prompts" / "forecast.md"
 MIN_SUPPORT = 0.5  # shown only if more than half of the similar cases went this way
 CV_CLOSED = "(attached, not opened yet)"
 MAX_STEPS = 6
+FOLLOW_UP_DAYS = 5  # no answer for this long: time for a friendly nudge
 
 # action -> (label, app, visible to others)
 ACTIONS: dict[str, tuple[str, str, bool]] = {
@@ -54,6 +56,12 @@ class Case(BaseModel):
     thread: list[str] = Field(default_factory=list)
     cv: str = ""
     steps: list[str] = Field(default_factory=list)  # what the recruiter really did
+    turn: int = 0  # how often the applicant has answered since the case started
+    cv_read: bool = False  # the recruiter opened the CV in an earlier turn
+    waiting_days: int = 0  # days since the recruiter wrote last, without an answer
+
+
+NOT_FOR_MODEL = {"turn", "cv_read"}
 
 
 class RawStep(BaseModel):
@@ -113,14 +121,26 @@ def support(path: list[str], similar: list[Case]) -> int:
 
 
 def cv_unread(case: Case, done: list[str]) -> bool:
-    return bool(case.cv) and "open_cv" not in done
+    return bool(case.cv) and "open_cv" not in done and not case.cv_read
+
+
+def for_model(case: Case) -> dict:
+    out = case.model_dump(exclude=NOT_FOR_MODEL)
+    if not case.waiting_days:
+        del out["waiting_days"]
+    return out
+
+
+def whole(text: str) -> str | list[str]:
+    """Long text (a pasted CV) in pieces: the guard cuts every single value at MAX_VALUE."""
+    return text if len(text) <= MAX_VALUE else textwrap.wrap(text, MAX_VALUE - 20)
 
 
 def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Forecast:
     """Code's verdict on the model's prediction."""
     by_id = {c.id: c for c in past}
     similar = [by_id[i] for i in dict.fromkeys(raw.similar_cases) if i in by_id][:3]
-    unread = cv_unread(case, done)
+    unread = cv_unread(case, done) and not case.thread  # later the conversation decides
     if unread:  # nobody knows yet what the CV says: count every application, whatever came of it
         similar = [c for c in past if c.cv]
     steps: list[Step] = []
@@ -157,14 +177,17 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
 def build_prompt(case: Case, done: list[str], past: list[Case]) -> str:
     info = company()
     # never `case.steps`: for an open case that is the answer
-    current = {**case.model_dump(exclude={"steps"}), "done_steps": done}
+    current = {**for_model(case), "done_steps": done}
+    del current["steps"]
+    current["message"] = whole(case.message)
+    current["cv"] = whole(case.cv)
     if cv_unread(case, done):
         current["cv"] = CV_CLOSED  # the model sees the CV only after the recruiter opened it
     values = {
         "actions": ", ".join(ACTIONS),
         "slots": ", ".join(info["free_slots"]),
         "role": json.dumps(info["roles"][case.role], ensure_ascii=False),
-        "past": wrap_untrusted([c.model_dump() for c in past]),
+        "past": wrap_untrusted([for_model(c) for c in past]),
         "case": wrap_untrusted(current),
     }
     text = PROMPT.read_text()

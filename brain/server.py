@@ -562,6 +562,7 @@ class Brain:
             "record:toggle": self._record_toggle,
             "forecast:finish": self.forecast.finish,  # T0030
             "forecast:ok": self.forecast.ok,
+            "forecast:followup": self.forecast.follow_up,
             "forecast:stop": self.forecast.stop,
         }
         fn = handlers.get(kind)

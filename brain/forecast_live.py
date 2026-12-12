@@ -2,22 +2,36 @@
 steps, and, when asked, does them in Chrome.
 
 Wire: brain -> pet `forecast:state {...}` (see state()) and `forecast:clear`.
-      pet -> brain `forecast:finish`, `forecast:ok {askId}`, `forecast:stop`.
+      `forecast:due {people}`: applicants who have not answered for FOLLOW_UP_DAYS.
+      pet -> brain `forecast:followup {caseId}`, `forecast:finish`, `forecast:ok {askId}`,
+      `forecast:stop`.
 
 Safety lives here, not in the pet: a step others can see runs only after `forecast:ok` carries the
 id of exactly the question that is open, and sends the text held here, never one from the wire.
+The site tells which applicants there are (`/api/cases`): new applications and answers arrive while
+we watch. An answer starts a new turn: the steps done before it no longer count.
 Stop takes effect between two steps: a click already made is verified, never cut in half.
 """
 
 import asyncio
+import json
 import os
 import re
+import urllib.request
 import uuid
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
+from brain import cv_check
 from brain import forecast as fc
-from brain.forecast import ACTIONS, WRITES_TO_APPLICANT, Case, Forecast, Step
+from brain.forecast import (
+    ACTIONS,
+    FOLLOW_UP_DAYS,
+    WRITES_TO_APPLICANT,
+    Case,
+    Forecast,
+    Step,
+)
 from sensor.schema import Observation
 
 ORIGIN = os.getenv("DEMO_HR_ORIGIN", "http://127.0.0.1:8793")
@@ -31,6 +45,12 @@ CLICKS = {
     ("calendar", "reminder-save"): "set_reminder",
 }
 PREFETCH = 4  # forecasts computed at once
+POLL_S = 1.0
+
+
+def fetch_cases() -> dict:
+    with urllib.request.urlopen(f"{ORIGIN}/api/cases", timeout=1.5) as r:
+        return json.load(r)
 
 
 def read_step(obs: Observation) -> tuple[str, str] | None:
@@ -71,16 +91,25 @@ class LiveForecast:
         driver=None,
         agent_active: Callable[[bool], None] = lambda _on: None,
         log: Callable[[str], None] = print,
+        fetch: Callable[[], dict] = fetch_cases,
+        check_cv: Callable[[Case], list[cv_check.Finding]] = cv_check.check_cv,
     ) -> None:
         self.send, self.predict, self.log = send, predict, log
         self.driver = driver or WorkspaceDriver()
         self.agent_active = agent_active
-        self.cases = {c.id: c for c in fc.load("open_cases")}
+        self.fetch, self.check_cv = fetch, check_cv
+        # (case id, CV) -> what it shows for each must-have
+        self.checks: dict[tuple[str, str], list[cv_check.Finding]] = {}
+        self.cases = {c.id: c for c in fc.load("open_cases")}  # until the site answers
+        self.site_run = ""  # changes when the site is reset
+        self.poller: asyncio.Task | None = None
+        self.cv_read: set[str] = set()
         self.cache: dict[tuple, asyncio.Task] = {}
         self.slots = asyncio.Semaphore(PREFETCH)
         self.tasks: set[asyncio.Task] = set()
         self.runner: asyncio.Task | None = None
-        self.history: dict[str, list[str]] = {}  # case id -> steps done, kept when you come back
+        # (case id, turn) -> steps done, kept when you come back
+        self.history: dict[tuple[str, int], list[str]] = {}
         self.clear_state()
 
     def clear_state(self) -> None:
@@ -110,12 +139,59 @@ class LiveForecast:
         seen = read_step(obs)
         if seen:
             self.spawn(self.handle(*seen))
+            if self.poller is None or self.poller.done():
+                self.poller = asyncio.ensure_future(self._poll())
+
+    async def _poll(self) -> None:
+        while True:
+            await asyncio.sleep(POLL_S)
+            try:
+                await self.sync()
+                await self.follow_answer()
+            except Exception as err:
+                self.log(f"forecast: {err!r}")
+
+    async def sync(self) -> None:
+        """Who is in the inboxes now. Without the site we keep what we know."""
+        try:
+            got = await asyncio.to_thread(self.fetch)
+            run, cases = got["run"], [Case.model_validate(c) for c in got["cases"]]
+        except Exception:
+            return
+        if self.site_run and run != self.site_run:  # site reset: nothing has been done yet
+            await self.reset(keep_polling=True)
+            self.history.clear()
+            self.cv_read.clear()
+            self.cache.clear()
+            known = None
+        else:
+            known = self.cases if self.site_run else None
+        self.site_run, self.cases = run, {c.id: c for c in cases}
+        for c in cases if known is not None else ():
+            if c.id not in known or known[c.id].turn != c.turn:
+                self.ahead(self.current(c), [])  # new mail: ready before it is opened
+
+    def current(self, case: Case) -> Case:
+        return case.model_copy(update={"cv_read": case.id in self.cv_read and case.turn > 0})
+
+    async def follow_answer(self) -> None:
+        """The applicant we look at has answered: forecast again from the new message."""
+        new = self.cases.get(self.case.id) if self.case else None
+        if not new or not self.case or new.turn <= self.case.turn:
+            return
+        if self.ask:  # the text waiting for an OK was written before this answer
+            await self.stop()
+        if not self.running:  # else: let the open step list end first
+            await self.open(new)
 
     async def handle(self, what: str, value: str) -> None:
+        if what in ("inbox", "open"):
+            await self.sync()
         if what == "inbox":  # the list is on screen: read ahead, so opening one is instant
             for case in self.cases.values():
-                if case.channel == value:
-                    self.ahead(case, [])
+                if case.channel == value and (not case.waiting_days or self.is_due(case)):
+                    self.ahead(self.current(case), [])
+            await self.remind()
         elif what == "open":
             if value in self.cases and not (self.case and self.case.id == value):
                 await self.open(self.cases[value])
@@ -125,11 +201,56 @@ class LiveForecast:
                 value = nxt[0] if nxt else "update_tracker"
             await self.advance(value)
 
+    def is_due(self, case: Case) -> bool:
+        return case.waiting_days >= FOLLOW_UP_DAYS
+
+    async def remind(self) -> None:
+        """An inbox is on screen and nothing else is going on: who has gone quiet?"""
+        due = sorted(filter(self.is_due, self.cases.values()), key=lambda c: -c.waiting_days)
+        if not due or self.running or self.thinking or self.steps:
+            return
+        self.clear_state()
+        await self.send({"type": "forecast:due", "people": [
+            {"caseId": c.id, "name": c.applicant, "days": c.waiting_days} for c in due]})
+
+    async def follow_up(self, msg: dict) -> None:
+        """"Draft a nudge" in the notch: forecast this one and go on to the question for the OK."""
+        self.spawn(self._follow_up(msg))  # the socket stays free, so Stop gets through
+
+    async def _follow_up(self, msg: dict) -> None:
+        case = self.cases.get(str(msg.get("caseId")))
+        if case and self.is_due(case) and not self.running:
+            await self.open(case)
+            if self.case and self.case.id == case.id:
+                await self.finish()
+
+    async def read_cv(self, case: Case) -> None:
+        """The recruiter opened the CV: look for every must-have, beside the forecast."""
+        key = (case.id, case.cv)
+        if not case.cv or key in self.checks:
+            return
+        self.checks[key] = []  # on its way
+        try:
+            self.checks[key] = await asyncio.to_thread(self.check_cv, case)
+        except Exception as err:
+            self.log(f"cv check failed: {err!r}")
+            del self.checks[key]
+            return
+        if self.case and self.case.id == case.id:
+            await self.push()
+
+    def shown_checks(self) -> list[dict]:
+        """Only while the application itself is the question, not in the later conversation."""
+        c = self.case
+        if not c or c.turn or c.id not in self.cv_read:
+            return []
+        return [f.model_dump() for f in self.checks.get((c.id, c.cv), [])]
+
     async def open(self, case: Case) -> None:
         await self.stop()
         self.clear_state()
-        self.case = case
-        self.did = self.history.setdefault(case.id, [])
+        self.case = self.current(case)
+        self.did = self.history.setdefault((case.id, case.turn), [])
         await self.refresh()
 
     async def advance(self, action: str) -> None:
@@ -137,6 +258,9 @@ class LiveForecast:
         if action in self.did:
             return  # looking at the calendar twice is not a new step
         self.did.append(action)
+        if action == "open_cv" and self.case:
+            self.cv_read.add(self.case.id)
+            self.spawn(self.read_cv(self.case))
         self.note = ""
         expected = bool(self.steps) and self.steps[0].action == action
         if self.ask:  # the human did something while we waited for an OK: look again
@@ -151,7 +275,7 @@ class LiveForecast:
             await self.push()
 
     def ahead(self, case: Case, did: list[str]) -> asyncio.Task:
-        key = (case.id, tuple(did))
+        key = (case.model_dump_json(), tuple(did))
         task = self.cache.get(key)
         if task is None or (task.done() and (task.cancelled() or task.exception())):
 
@@ -167,6 +291,11 @@ class LiveForecast:
         case, did = self.case, list(self.did)
         if not case:
             return
+        if case.waiting_days and not self.is_due(case):  # nothing to read: too early for a nudge
+            days = case.waiting_days
+            self.forecast, self.steps, self.thinking = None, [], False
+            self.note = f"Waiting for an answer, {days} day{'s' if days > 1 else ''} so far"
+            return await self.push()
         self.thinking = True
         await self.push()
         try:
@@ -180,6 +309,8 @@ class LiveForecast:
         self.forecast = found
         self.steps = list(found.steps) if found else []
         self.note = "" if found else "No forecast right now"
+        if found and not found.steps and (found.cut or not did):  # unknown is not "finished"
+            self.note = "I have not seen a case like this before"
         await self.push()
 
     # ---- wire ----
@@ -196,6 +327,7 @@ class LiveForecast:
             "steps": [{"action": s.action, "label": s.label, "detail": s.detail, "app": s.app,
                        "needsOk": s.needs_ok, "seen": s.seen, "of": s.of} for s in self.steps],
             "more": f.more if f and self.steps else "", "note": self.note,
+            "checks": self.shown_checks(),
             "ask": self.ask and {"id": self.ask["id"], "text": self.ask["text"]},
             "target": self.point and {"fx": self.point[0], "fy": self.point[1]},
         }
@@ -204,7 +336,10 @@ class LiveForecast:
         if self.case:
             await self.send(self.state())
 
-    async def reset(self) -> None:
+    async def reset(self, keep_polling: bool = False) -> None:
+        if self.poller and not keep_polling:
+            self.poller.cancel()
+            self.poller = None
         await self.stop()
         self.clear_state()
         await self.send({"type": "forecast:clear"})
@@ -306,7 +441,8 @@ class WorkspaceDriver:
 
         async with async_playwright() as pw:
             browser = await pw.chromium.connect_over_cdp(self.cdp_url, timeout=3000)
-            pages = [p for c in browser.contexts for p in c.pages if p.url.startswith(ORIGIN)]
+            pages = [p for c in browser.contexts for p in c.pages
+                     if p.url.startswith(ORIGIN) and urlsplit(p.url).path != "/apply"]
             if not pages:
                 raise RuntimeError("the recruiting workspace is not open in the demo Chrome")
             page = pages[0]

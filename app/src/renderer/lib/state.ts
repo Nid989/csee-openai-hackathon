@@ -1,5 +1,5 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Phase, PlanStep, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
 import type { Tab } from '../../shared/settings';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
@@ -38,6 +38,8 @@ export interface View {
   home?: Home;
   /** T0030: the recruiter's next steps; kept across phases until watching goes off. */
   forecast?: Forecast;
+  /** T0030: applicants who have gone quiet; gone as soon as a forecast is shown. */
+  due?: Quiet[];
 }
 
 export const initialView: View = { phase: 'off' };
@@ -48,14 +50,15 @@ export function reduce(view: View, msg: BrainMsg): View {
     const { type: _type, ...home } = msg;
     return { ...view, home };
   }
-  if (msg.type === 'forecast:clear') return { ...view, forecast: undefined };
+  if (msg.type === 'forecast:clear') return { ...view, forecast: undefined, due: undefined };
+  if (msg.type === 'forecast:due') return { ...view, forecast: undefined, due: msg.people };
   if (msg.type === 'forecast:state') {
     const { type: _type, ...forecast } = msg;
-    return { ...view, forecast };
+    return { ...view, forecast, due: undefined };
   }
   const next = step(view, msg);
   const home = next.home || !view.home ? next : { ...next, home: view.home };
-  const kept = home.phase === 'off' ? { ...home, forecast: undefined } : home.forecast || !view.forecast ? home : { ...home, forecast: view.forecast };
+  const kept = home.phase === 'off' ? { ...home, forecast: undefined, due: undefined } : { ...home, forecast: home.forecast ?? view.forecast, due: home.due ?? view.due };
   return kept.phase === 'off' || kept.learning ? kept : { ...kept, learning: view.learning };
 }
 

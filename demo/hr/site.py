@@ -5,7 +5,11 @@
     curl -X POST http://127.0.0.1:8793/__reset
 
 /messages (LinkedIn-style chat), /mail (+ CV), /chat (team), /calendar, /applicants, /roles, /people.
-State is in memory only. GET /api/state -> {"log": [{"case", "action", "text"}], "tracker": {...}}.
+/apply is the public careers page: anyone can apply there, and it lands in Lea's mail.
+A model plays the applicants: they answer what Lea sends after a few seconds (DEMO_HR_REPLIES=off
+turns that off). Each answer starts a new `turn` of the case.
+State is in memory only. GET /api/state -> {"log": [{"case", "action", "text", "turn"}], "tracker"}.
+GET /api/cases -> {"run", "cases"}: what is in the inboxes now; `run` changes with every reset.
 Every link and button has a stable data-testid; after an action the page shows
 [data-testid="done-<action>-<case id>"], so the brain can verify it.
 """
@@ -17,6 +21,9 @@ import html
 import json
 import os
 import threading
+import time
+import uuid
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -26,11 +33,15 @@ PORT = int(os.environ.get("DEMO_HR_PORT", "8793"))
 DATA = Path(__file__).parent
 INFO = json.loads((DATA / "company.json").read_text())
 # `steps` is the held-out answer of the forecast eval: never on a page
-CASES = [
+START = [
     {k: v for k, v in json.loads(line).items() if k != "steps"}
     for line in (DATA / "open_cases.jsonl").read_text().splitlines() if line
 ]
-BY_ID = {c["id"]: c for c in CASES}
+REPLIES = os.environ.get("DEMO_HR_REPLIES", "on") != "off"
+REPLY_DELAY = 4.0  # seconds at least: the brain first sees its own message delivered
+MAX_TURNS = 5  # answers per applicant
+MAX_CASES = 200
+LIMITS = {"applicant": 60, "current_company": 60, "message": 1000, "cv": 4000}
 CHANNEL = {"messages": "linkedin_chat", "mail": "email", "chat": "team_chat"}
 NAV = [("messages", "LinkedIn messages"), ("mail", "Mail"), ("chat", "Team chat"), ("calendar", "Calendar"),
        ("applicants", "Applicants"), ("roles", "Roles"), ("people", "People")]
@@ -42,19 +53,40 @@ esc = html.escape
 _lock = threading.Lock()
 _log: list[dict] = []
 _tracker: dict[str, str] = {}
-_last = {"case": CASES[0]["id"]}
+_last = {"case": START[0]["id"]}
+_run = {"id": ""}
+_typing: dict[str, str] = {}  # case id -> token of the answer being written; the latest one counts
+BY_ID: dict[str, dict] = {}
+
+
+def ask_applicant(case: dict, sent: list[str]) -> str:
+    from demo.hr.applicant import answer  # the site starts without a model
+
+    return answer(case, sent)
+
+
+answer_fn: Callable[[dict, list[str]], str] = ask_applicant
+
+
+def cases() -> list[dict]:
+    """Every applicant, the latest message first."""
+    with _lock:
+        return sorted((dict(c) for c in BY_ID.values()), key=lambda c: -c["at"])
 
 
 def reset() -> None:
     with _lock:
         _log.clear()
         _tracker.clear()
+        _typing.clear()
+        BY_ID.clear()
+        BY_ID.update({c["id"]: {**c, "thread": list(c["thread"]), "turn": 0, "unread": False,
+                                "at": -n} for n, c in enumerate(START)})
+        _run["id"] = uuid.uuid4().hex[:8]
         # people Lea already talks to are in the sheet; new applications and tips are not
-        _tracker.update({c["id"]: "Contacted" for c in CASES if c["channel"] == "linkedin_chat"})
-        _last["case"] = CASES[0]["id"]
-
-
-reset()
+        _tracker.update({c["id"]: "Contacted" for c in START
+                         if c["channel"] == "linkedin_chat" or c["thread"]})
+        _last["case"] = START[0]["id"]
 
 
 def act(case_id: str, action: str, text: str) -> bool:
@@ -62,16 +94,73 @@ def act(case_id: str, action: str, text: str) -> bool:
     if case_id not in BY_ID or action not in ACTIONS or (action in NEEDS_TEXT and not text):
         return False
     with _lock:
-        _log.append({"case": case_id, "action": action, "text": text})
+        case = BY_ID[case_id]
+        _log.append({"case": case_id, "action": action, "text": text, "turn": case["turn"]})
+        if action in ("reply_linkedin", "reply_email"):
+            case["waiting_days"] = 0  # the waiting starts again today
         if action in ("add_to_tracker", "update_tracker"):
             _tracker[case_id] = text or "New"
+        answers = REPLIES and action in ("reply_linkedin", "reply_email") and case["turn"] < MAX_TURNS
+        if answers:
+            token = _typing[case_id] = uuid.uuid4().hex
+    if answers:
+        threading.Thread(target=_answer, args=(case_id, token), daemon=True).start()
     return True
 
 
-def done(case_id: str, *actions: str) -> list[dict]:
+def _answer(case_id: str, token: str) -> None:
+    """The applicant writes back. Dropped if Lea wrote again meanwhile, or after a reset."""
+    start = time.monotonic()
     with _lock:
-        return [e for e in _log if e["case"] == case_id and e["action"] in actions]
+        if _typing.get(case_id) != token:
+            return
+        case = dict(BY_ID[case_id])
+    text = ""
+    try:
+        text = answer_fn(case, [e["text"] for e in done(case_id, "reply_linkedin", "reply_email")])
+    except Exception as err:
+        print(f"no answer from {case_id}: {err!r}")
+    time.sleep(max(0.0, REPLY_DELAY - (time.monotonic() - start)))
+    receive(case_id, text, token)
 
+
+def receive(case_id: str, text: str, token: str) -> None:
+    """A new message from the applicant: what was said so far becomes the thread."""
+    with _lock:
+        if _typing.get(case_id) != token:
+            return
+        del _typing[case_id]
+        if not text:
+            return
+        c = BY_ID[case_id]
+        sent = [f"Lea: {e['text']}" for e in _log if e["case"] == case_id and e["turn"] == c["turn"]
+                and e["action"] in ("reply_linkedin", "reply_email")]
+        said = [f"{c['applicant'].split()[0]}: {c['message']}"] if c["message"] else []
+        c.update(thread=[*c["thread"], *said, *sent], message=text, waiting_days=0, turn=c["turn"] + 1, unread=True, at=time.time())
+
+
+def apply(d: dict) -> str:
+    """A new application from the careers page. Returns the case id, or "" if it is not valid."""
+    new = {k: str(d.get(k) or "").strip()[:n] for k, n in LIMITS.items()}
+    if not new["applicant"] or not new["message"] or d.get("role") not in INFO["roles"]:
+        return ""
+    with _lock:
+        if len(BY_ID) >= MAX_CASES:
+            return ""
+        case_id = f"N{len(BY_ID) - len(START) + 1:02}"
+        BY_ID[case_id] = {"id": case_id, **new, "role": d["role"], "channel": "email", "thread": [],
+                          "turn": 0, "unread": True, "at": time.time()}
+    return case_id
+
+
+def done(case_id: str, *actions: str) -> list[dict]:
+    """What Lea did since the applicant's latest message."""
+    with _lock:
+        turn = BY_ID[case_id]["turn"]
+        return [e for e in _log if e["case"] == case_id and e["turn"] == turn and e["action"] in actions]
+
+
+reset()
 
 # ---------- rendering ----------
 
@@ -89,6 +178,9 @@ textarea,input,select{font:inherit;padding:10px 12px;border:1px solid #cfd5e3;bo
 button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 18px;background:var(--brand);color:#fff;cursor:pointer}button:disabled{opacity:.4;cursor:default}
 .ok{color:#176b3a;background:#e7f6ec;border-radius:9px;padding:7px 12px;font-weight:600;margin:8px 0}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid var(--line)}
 .tag{font-size:12px;font-weight:700;background:var(--soft);color:var(--brand);border-radius:99px;padding:3px 10px}
+.wait{font-size:12px;font-weight:700;background:#fff3dc;color:#8a5a00;border-radius:99px;padding:3px 10px}
+.dot{width:9px;height:9px;border-radius:99px;background:var(--brand);display:inline-block}.n{float:right;background:var(--brand);color:#fff;border-radius:99px;padding:0 8px;font-size:12px;line-height:20px}
+.pre{white-space:pre-wrap}body.public{display:block}body.public main{margin:0 auto;max-width:640px}label{display:block;font-weight:600;margin:14px 0 5px}label span{font-weight:400}
 """
 JS = """
 for(const f of document.querySelectorAll('form[data-action]')){
@@ -98,15 +190,27 @@ for(const f of document.querySelectorAll('form[data-action]')){
     const d=new FormData(f);await fetch('/api/act',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({case:d.get('case'),action:f.dataset.action,text:d.get('text')||''})});
     setTimeout(()=>location.reload(),150)})}
+// new mail and answers appear by themselves; forms are never touched, so nothing typed is lost
+if(document.querySelector('[data-live]'))setInterval(async()=>{try{
+  const r=await fetch(location.href,{headers:{'X-Poll':'1'}});if(!r.ok)return;
+  const d=new DOMParser().parseFromString(await r.text(),'text/html');
+  for(const el of document.querySelectorAll('[data-live]')){
+    const n=d.querySelector('[data-live="'+el.dataset.live+'"]');if(n&&n.innerHTML!==el.innerHTML)el.innerHTML=n.innerHTML}
+}catch(e){}},1500);
 """
+
+
+def badge(section: str) -> str:
+    n = sum(c["unread"] for c in cases() if c["channel"] == CHANNEL.get(section))
+    return f'<span class="n">{n}</span>' if n else ""
 
 
 def page(section: str, title: str, body: str) -> str:
     nav = "".join(
-        f'<a class="nav{" on" if k == section else ""}" data-testid="nav-{k}" href="/{k}">{label}</a>' for k, label in NAV
+        f'<a class="nav{" on" if k == section else ""}" data-testid="nav-{k}" href="/{k}">{label}{badge(k)}</a>' for k, label in NAV
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(title)} · recruit.demo</title><style>{CSS}</style></head>
-<body><aside><div class="brand">recruit.demo</div><div class="who">{esc(INFO["recruiter"])}, Recruiting</div>{nav}</aside><main>{body}</main><script>{JS}</script></body></html>"""
+<body><aside><div class="brand">recruit.demo</div><div class="who">{esc(INFO["recruiter"])}, Recruiting</div><nav data-live="nav">{nav}</nav></aside><main>{body}</main><script>{JS}</script></body></html>"""
 
 
 def form(action: str, case_id: str, button: str, testid: str, inner: str) -> str:
@@ -123,20 +227,27 @@ def role_of(c: dict) -> str:
     return INFO["roles"][c["role"]]["title"]
 
 
+def waiting(c: dict) -> str:
+    days = c.get("waiting_days")
+    return f'<span class="wait">No reply for {days} days</span>' if days else ""
+
+
 def inbox(section: str) -> str:
     items = "".join(
-        f'<a class="card" data-testid="open-{c["id"]}" href="/{section}/{c["id"]}"><div class="row"><b>{esc(c["applicant"])}</b>'
-        f'<span class="muted">{esc(c["current_company"])}</span><span class="tag">{esc(role_of(c))}</span></div><div class="prev">{esc(c["message"])}</div></a>'
-        for c in CASES if c["channel"] == CHANNEL[section]
+        f'<a class="card" data-testid="open-{c["id"]}" href="/{section}/{c["id"]}"><div class="row">{'<span class="dot" title="New"></span>' if c["unread"] else ""}<b>{esc(c["applicant"])}</b>'
+        f'<span class="muted">{esc(c["current_company"])}</span><span class="tag">{esc(role_of(c))}</span>{waiting(c)}</div><div class="prev">{esc(c["message"] or "You: " + c["thread"][-1].removeprefix("Lea: "))}</div></a>'
+        for c in cases() if c["channel"] == CHANNEL[section]
     )
     title = dict(NAV)[section]
-    return page(section, title, f"<h1>{title}</h1>{items}")
+    return page(section, title, f"<h1>{title}</h1><div data-live='list'>{items}</div>")
 
 
 def bubbles(c: dict, *sent: str) -> str:
-    out = "".join(f'<div class="b me">{esc(t.removeprefix("Lea: "))}</div>' for t in c["thread"])
-    out += f'<div class="b">{esc(c["message"])}</div>'
-    return out + "".join(f'<div class="b me" data-testid="sent">{esc(e["text"])}</div>' for e in done(c["id"], *sent))
+    first = c["applicant"].split()[0]
+    out = "".join(f'<div class="b{" me" if t.startswith("Lea: ") else ""}">{esc(t.removeprefix("Lea: ").removeprefix(f"{first}: "))}</div>' for t in c["thread"])
+    out += f'<div class="b">{esc(c["message"])}</div>' if c["message"] else waiting(c)
+    out += "".join(f'<div class="b me" data-testid="sent">{esc(e["text"])}</div>' for e in done(c["id"], *sent))
+    return out + (f'<div class="muted" data-testid="typing">{esc(first)} is writing…</div>' if c["id"] in _typing else "")
 
 
 def head(c: dict) -> str:
@@ -152,7 +263,7 @@ def conversation(section: str, c: dict) -> str:
     action, label = ("reply_email", "Reply by email") if section == "mail" else ("reply_linkedin", "Write a message")
     cv = f'<a class="card" data-testid="cv-{i}" href="/mail/{i}/cv">📎 <b>CV {esc(c["applicant"])}.pdf</b></a>' if c.get("cv") else ""
     box = form(action, i, "Send", "reply-send", f'<textarea data-testid="reply-input" data-required name="text" aria-label="{label}" placeholder="{label}"></textarea>')
-    return page(section, c["applicant"], f'<div class="card">{head(c)}{bubbles(c, action)}{ticks(i, **{action: "Delivered"})}</div>{cv}<div class="card">{box}</div>')
+    return page(section, c["applicant"], f'<div class="card" data-live="talk">{head(c)}{bubbles(c, action)}{ticks(i, **{action: "Delivered"})}</div>{cv}<div class="card">{box}</div>')
 
 
 def ask_form(c: dict, manager: str) -> str:
@@ -167,12 +278,12 @@ def team_chat() -> str:
     c = BY_ID[_last["case"]]
     manager = next(e["name"] for e in INFO["employees"] if f"manager {c['role']}" in e["role"])
     tips = "".join(f'<a class="card" data-testid="open-{x["id"]}" href="/chat/{x["id"]}"><div class="prev">{esc(x["message"])}</div></a>'
-                   for x in CASES if x["channel"] == "team_chat")
+                   for x in cases() if x["channel"] == "team_chat")
     return page("chat", "Team chat", f'<h1>Team chat</h1>{tips}<p class="muted">About {esc(c["applicant"])}, {esc(role_of(c))}</p>{ask_form(c, manager)}')
 
 
 def pick(prefix: str) -> str:
-    opts = "".join(f'<option value="{c["id"]}"{" selected" if c["id"] == _last["case"] else ""}>{esc(c["applicant"])}</option>' for c in CASES)
+    opts = "".join(f'<option value="{c["id"]}"{" selected" if c["id"] == _last["case"] else ""}>{esc(c["applicant"])}</option>' for c in cases())
     return f'<select data-testid="{prefix}-applicant" name="case" aria-label="Applicant">{opts}</select>'
 
 
@@ -192,7 +303,7 @@ def calendar() -> str:
 
 def applicants() -> str:
     with _lock:
-        rows = "".join(f'<tr><td><b>{esc(BY_ID[i]["applicant"])}</b></td><td>{esc(role_of(BY_ID[i]))}</td><td>{esc(s)}</td></tr>' for i, s in _tracker.items())
+        rows = "".join(f'<tr><td><b>{esc(BY_ID[i]["applicant"])}</b></td><td>{esc(role_of(BY_ID[i]))}</td><td>{esc(s)} {waiting(BY_ID[i])}</td></tr>' for i, s in _tracker.items())
     c = BY_ID[_last["case"]]
     known = c["id"] in _tracker
     action, button = ("update_tracker", "Save") if known else ("add_to_tracker", "Add applicant")
@@ -215,7 +326,7 @@ def role(k: str) -> str:
 
 def people(q: str) -> str:
     words = q.lower().split()
-    hits = [c for c in CASES if words and all(w in c["applicant"].lower() for w in words)]
+    hits = [c for c in cases() if words and all(w in c["applicant"].lower() for w in words)]
     items = "".join(f'<a class="card" data-testid="person-{c["id"]}" href="/people/{c["id"]}"><b>{esc(c["applicant"])}</b> <span class="muted">{esc(c["current_company"])}</span></a>' for c in hits)
     body = (f'<h1>People</h1><form class="card row" action="/people"><input class="grow" style="width:auto" name="q" value="{esc(q)}" data-testid="people-search" aria-label="Search people" placeholder="Search by name">'
             f'<button data-testid="people-search-submit">Search</button></form>{items}')
@@ -228,15 +339,37 @@ def person(c: dict) -> str:
 
 
 def cv(c: dict) -> str:
-    return page("mail", "CV", f'<div class="card">{head(c)}<h2 style="margin-top:16px">CV</h2><p data-testid="cv-text">{esc(c["cv"])}</p><a class="tag" href="/mail/{c["id"]}" data-testid="open-{c["id"]}">Back to the email</a></div>')
+    return page("mail", "CV", f'<div class="card">{head(c)}<h2 style="margin-top:16px">CV</h2><p class="pre" data-testid="cv-text">{esc(c["cv"])}</p><a class="tag" href="/mail/{c["id"]}" data-testid="open-{c["id"]}">Back to the email</a></div>')
 
 
-def route(path: str, qs: dict) -> str | None:
+def careers() -> str:
+    """The public page: no recruiter navigation, nothing about other applicants."""
+    opts = "".join(f'<option value="{k}">{esc(r["title"])} · {esc(r["location"])}</option>' for k, r in INFO["roles"].items())
+    body = f"""<h1>Work with us</h1><p class="muted">{esc(INFO["company"])}. Demo page: please use an invented person.</p>
+<form class="card" id="apply"><label for="a">Name</label><input id="a" name="applicant" maxlength="{LIMITS["applicant"]}" required data-testid="apply-name">
+<label for="r">Role</label><select id="r" name="role" data-testid="apply-role">{opts}</select>
+<label for="o">Current company</label><input id="o" name="current_company" maxlength="{LIMITS["current_company"]}" data-testid="apply-company">
+<label for="m">Your message</label><textarea id="m" name="message" maxlength="{LIMITS["message"]}" required data-testid="apply-message"></textarea>
+<label for="v">CV <span class="muted">(paste the text)</span></label><textarea id="v" name="cv" maxlength="{LIMITS["cv"]}" style="min-height:170px" data-testid="apply-cv"></textarea>
+<div class="row" style="margin-top:14px"><button data-testid="apply-send">Apply</button><span id="res" role="status" data-testid="apply-result"></span></div></form>"""
+    js = """const f=document.getElementById('apply'),res=document.getElementById('res');
+f.addEventListener('submit',async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;res.textContent='';
+  let ok=false;try{ok=(await fetch('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(f)))})).ok}catch(e){}
+  b.disabled=false;res.textContent=ok?'Thank you! We have your application.':'That did not work. Please check your name and message.';if(ok)f.reset()})"""
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Careers · Alpenblick Software</title><style>{CSS}</style></head>
+<body class="public"><main>{body}</main><script>{js}</script></body></html>"""
+
+
+def route(path: str, qs: dict, poll: bool = False) -> str | None:
     parts = [p for p in path.split("/") if p] or ["messages"]
     s, i = parts[0], parts[1] if len(parts) > 1 else ""
     c = BY_ID.get(i)
-    if c and s in (*CHANNEL, "people"):
+    if s == "apply":
+        return careers()
+    if c and s in (*CHANNEL, "people") and not poll:
         _last["case"] = i
+    if c and s in CHANNEL:  # on screen: read
+        c["unread"] = False
     if s in CHANNEL:
         if c and c["channel"] == CHANNEL[s]:
             return cv(c) if parts[2:] == ["cv"] and c.get("cv") else conversation(s, c)
@@ -272,7 +405,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/state":
             with _lock:
                 return self._send(200, json.dumps({"log": _log, "tracker": _tracker}), "application/json")
-        body = route(u.path, parse_qs(u.query))
+        if u.path == "/api/cases":
+            return self._send(200, json.dumps({"run": _run["id"], "cases": cases()}), "application/json")
+        body = route(u.path, parse_qs(u.query), poll="X-Poll" in self.headers)
         self._send(200 if body else 404, body or "not found")
 
     def do_POST(self) -> None:
@@ -282,10 +417,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, '{"ok": true}', "application/json")
         ok = False
         # JSON only: a plain cross-site form post cannot act here
-        if self.path == "/api/act" and "application/json" in (self.headers.get("Content-Type") or ""):
+        if self.path in ("/api/act", "/api/apply") and "application/json" in (self.headers.get("Content-Type") or ""):
             with contextlib.suppress(ValueError, AttributeError):
                 d = json.loads(raw)
-                ok = act(str(d.get("case")), str(d.get("action")), str(d.get("text") or ""))
+                if self.path == "/api/apply":
+                    ok = bool(apply(d))
+                else:
+                    ok = act(str(d.get("case")), str(d.get("action")), str(d.get("text") or ""))
         self._send(200 if ok else 400, json.dumps({"ok": ok}), "application/json")
 
 
