@@ -22,7 +22,7 @@ h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-0.01em}
 .card{background:#FFF;border:1px solid #E7E6E1;border-radius:14px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
 .stat{padding:18px}.stat .v{font-size:22px;font-weight:600}
-.lbl{display:block;font-size:13px;font-weight:500;color:#5E5D59;margin:0 0 6px}
+.lbl{display:block;font-size:13px;font-weight:500;color:#5E5D59;margin:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lbl small{font-weight:400;color:#A3A29C;font-size:13px}
 .in{width:100%;height:36px;padding:0 10px;font:inherit;font-size:13px;color:#141413;background:#FFF;border:1px solid #DCDBD5;border-radius:8px;outline:none}
 .in:focus{border-color:#141413;box-shadow:0 0 0 3px #E7E6E1}
@@ -31,7 +31,7 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:poin
 select.in option{background:#FFF;color:#141413}
 @supports (appearance:base-select){
 select.in,select.in::picker(select){appearance:base-select}
-select.in{display:flex;align-items:center}
+select.in{display:flex;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 select.in::picker-icon{display:none}
 select.in::picker(select){background:#FFF;color:#141413;border:1px solid #DCDBD5;border-radius:10px;padding:4px;margin-top:4px;box-shadow:0 10px 28px rgba(20,20,19,.10)}
 select.in option{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;font-size:13px;cursor:pointer}
@@ -57,7 +57,7 @@ form.card{padding:28px;display:flex;flex-direction:column;gap:20px;max-width:820
 .sec h2{margin:0;font-size:13px;font-weight:600;color:#73726C;text-transform:uppercase;letter-spacing:.06em}
 .g{display:grid;gap:14px}.g2{grid-template-columns:2fr 1fr}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .hint{margin:6px 0 0;font-size:13px;color:#92400e}
-.checks p{margin:-6px 0 0;font-size:13px}.ok{color:#15803d}.no{color:#b91c1c}
+.checks{display:flex;flex-direction:column;gap:4px;margin-top:-4px}.checks p{margin:0;font-size:13px;line-height:1.4}.ok{color:#15803d}.no{color:#b91c1c}
 .drop{display:flex;align-items:center;justify-content:center;gap:8px;padding:16px;border:1px dashed #DCDBD5;border-radius:8px;color:#73726C;cursor:pointer;background:#F4F4F1}
 .drop u{color:#141413;font-weight:500}
 .file{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #E7E6E1;border-radius:8px}

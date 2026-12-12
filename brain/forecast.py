@@ -38,7 +38,6 @@ ACTIONS: dict[str, tuple[str, str, bool]] = {
     "reply_linkedin": ("Reply on LinkedIn", "linkedin", True),
     "reply_email": ("Reply by email", "mail", True),
     "create_invite": ("Send the calendar invite", "calendar", True),
-    "ask_hiring_manager": ("Ask the hiring manager", "chat", True),
     "add_to_tracker": ("Add to the applicant sheet", "sheet", False),
     "update_tracker": ("Update the applicant sheet", "sheet", False),
     "set_reminder": ("Set a reminder", "calendar", False),
@@ -66,9 +65,10 @@ class Case(BaseModel):
     notes: str = ""  # the recruiter's own notes from Excel
     status: str = ""  # as in the applicant sheet
     contacted: str = ""  # someone from Excel: the action they were first contacted with
+    busy: list[str] = Field(default_factory=list)  # calendar slots that other applicants have
 
 
-NOT_FOR_MODEL = {"turn", "cv_read", "new", "notes", "contacted", "status"}
+NOT_FOR_MODEL = {"turn", "cv_read", "new", "notes", "contacted", "status", "busy"}
 
 
 class RawStep(BaseModel):
@@ -81,7 +81,6 @@ class RawForecast(BaseModel):  # what the model returns
     similar_cases: list[str]
     steps: list[RawStep]
     draft: str
-    manager_note: str
     slot: str
     opening: str  # last: written first, it made the choice of similar cases worse
 
@@ -106,7 +105,6 @@ class Forecast(BaseModel):
     cut: list[str] = Field(default_factory=list)  # predicted, but too weak to show
     draft: str = ""
     draft_problem: str = ""  # why the draft was withheld
-    manager_note: str = ""  # the question for the hiring manager
     slot: str = ""  # the calendar slot the applicant picked
     more: str = ""  # why the forecast stops early
 
@@ -139,8 +137,6 @@ def offer(actions: list[str], nudge: bool = False) -> str:
         return "Shall I open the CV first?"
     if "create_invite" in actions:
         return "Shall I set it up?"
-    if "ask_hiring_manager" in actions:
-        return "Shall I check with the hiring manager?"
     write = next((i for i, a in enumerate(actions) if a in WRITES_TO_APPLICANT), None)
     if write is not None:
         if nudge:
@@ -163,6 +159,23 @@ def for_model(case: Case) -> dict:
     return out
 
 
+def free_slots(case: Case) -> list[str]:
+    return [s for s in company()["free_slots"] if s not in case.busy]
+
+
+def slots_for(case: Case) -> str:
+    """The slots for the prompt. Same text until one is booked: cached answers stay valid."""
+    free = free_slots(case)
+    taken = [s for s in company()["free_slots"] if s not in free]
+    if not taken:
+        return ", ".join(free)
+    say = "offer the free slots instead" if free else "say that Lea will send new times"
+    return (f"{', '.join(free) or 'none'}\nAlready booked by someone else: {', '.join(taken)}. "
+            "Never offer or confirm a booked slot. If the applicant picks a booked one, say it "
+            f"has just been taken and {say}: no calendar invite, and the same situation is then a "
+            "past case where the applicant wants a call and Lea offers times.")
+
+
 def whole(text: str) -> str | list[str]:
     """Long text (a pasted CV) in pieces: the guard cuts every single value at MAX_VALUE."""
     return text if len(text) <= MAX_VALUE else textwrap.wrap(text, MAX_VALUE - 20)
@@ -178,13 +191,22 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
     unread = cv_unread(case, done) and not case.thread  # later the conversation decides
     if unread:  # nobody knows yet what the CV says: count every application, whatever came of it
         similar, like = [c for c in past if c.cv], ""
+    if case.busy and all(s.action != "create_invite" for s in raw.steps):
+        # the slot they want may be gone: then it goes like the past cases, only without the invite,
+        # and the answer goes out on this applicant's channel
+        reply = "reply_email" if case.channel == "email" else "reply_linkedin"
+        similar = [c.model_copy(update={"steps": [reply if a in WRITES_TO_APPLICANT else a
+                                                  for a in c.steps if a != "create_invite"]})
+                   for c in similar]
     steps: list[Step] = []
     cut: list[str] = []
     path = list(done)
     for s in raw.steps[:MAX_STEPS]:
         path.append(s.action)
         seen = support(path, similar)
-        if cut or s.action not in ACTIONS or not similar or seen / len(similar) <= MIN_SUPPORT:
+        no_slot = s.action == "create_invite" and case.busy and raw.slot not in free_slots(case)
+        weak = not similar or seen / len(similar) <= MIN_SUPPORT
+        if cut or no_slot or weak or s.action not in ACTIONS:
             cut.append(s.action)
             continue
         label, app, visible = ACTIONS[s.action]
@@ -195,10 +217,7 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
         fields = {"Name": case.applicant, "Company": case.current_company}
         ok, problem = check_draft(raw.draft, fields)
         draft = raw.draft if ok else ""
-    note = raw.manager_note.strip()
-    if not any(s.action == "ask_hiring_manager" for s in steps) or not check_draft(note, {})[0]:
-        note = ""
-    slot = raw.slot if raw.slot in company()["free_slots"] else ""
+    slot = raw.slot if raw.slot in free_slots(case) else ""
     if not any(s.action == "create_invite" for s in steps):
         slot = ""
     more = ""
@@ -210,7 +229,7 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
     return Forecast(case_id=case.id, situation=raw.situation[:120], opening=opening,
                     like=like if steps else "",
                     similar_cases=[c.id for c in similar], steps=steps, cut=cut,
-                    draft=draft, draft_problem=problem, manager_note=note, slot=slot, more=more)
+                    draft=draft, draft_problem=problem, slot=slot, more=more)
 
 
 def build_prompt(case: Case, done: list[str], past: list[Case]) -> str:
@@ -224,7 +243,7 @@ def build_prompt(case: Case, done: list[str], past: list[Case]) -> str:
         current["cv"] = CV_CLOSED  # the model sees the CV only after the recruiter opened it
     values = {
         "actions": ", ".join(ACTIONS),
-        "slots": ", ".join(info["free_slots"]),
+        "slots": slots_for(case),
         "role": json.dumps(info["roles"][case.role], ensure_ascii=False),
         "past": (OWN_WAY if any(c.id.startswith(LEARNED) for c in past) else "")
         + wrap_untrusted([for_model(c) for c in past]),

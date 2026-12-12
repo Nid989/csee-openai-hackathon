@@ -1,6 +1,6 @@
-// Fixed states for the stage's preview buttons and for screenshots (npm run shoot).
+// Fixed states for screenshots (npm run shoot) and ?preview=<name>.
 import { CRM_SCENARIO, SCENARIO } from '../../shared/scenario.js'; // T0027: CRM_SCENARIO
-import type { Forecast, Home } from '../../shared/protocol';
+import type { Candidate, Forecast, Home } from '../../shared/protocol';
 import type { View } from './state';
 
 const steps = [
@@ -26,17 +26,23 @@ const home: Home = {
 };
 // T0030: an applicant of demo/hr, as brain/forecast_live.py sends it
 const forecast: Forecast = {
-  caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', opening: 'Simon’s CV shows no production work yet.', offer: 'Shall I check with the hiring manager?', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
+  caseId: 'A13', name: 'Simon Falk', status: 'ready', situation: 'Applies for Data Engineer; CV does not show the experience', opening: 'Simon’s CV shows no production work yet.', offer: 'Shall I take care of the rest?', did: ['Open the CV'], more: '', note: '', ask: null, target: null,
   steps: [
     { action: 'open_role', label: 'Check the role facts', detail: 'Compare Simon’s CV with Python, SQL and production pipelines', app: 'sheet', needsOk: false, seen: 3, of: 3 },
     { action: 'add_to_tracker', label: 'Add to the applicant sheet', detail: 'New, CV shows no production work', app: 'sheet', needsOk: false, seen: 3, of: 3 },
-    { action: 'ask_hiring_manager', label: 'Ask the hiring manager', detail: 'Ask whether to proceed given the gaps', app: 'chat', needsOk: true, seen: 3, of: 3 },
   ],
 };
 
 // T0031: the recorded CRM workflow (use cases/crm/workflow/steps, cut from the cua-driver video), loaded from disk next to dist/
 const recorded = { steps: [{ label: "Copy company name", app: 'browser' as const }, { label: "Copy the city", app: 'browser' as const }, { label: "Copy the industry", app: 'browser' as const }, { label: "Copy the domain", app: 'browser' as const }, { label: "Copy the headcount", app: 'browser' as const }, { label: "Copy the phone", app: 'browser' as const }, { label: "Save the company", app: 'browser' as const }, { label: "Copy contact name", app: 'browser' as const }, { label: "Copy the e-mail", app: 'browser' as const }, { label: "Copy the job title", app: 'browser' as const }, { label: "Save the contacts", app: 'browser' as const }],
   frames: ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg", "06.jpg", "07.jpg", "08.jpg", "09.jpg", "10.jpg", "11.jpg"].map((f) => `../../../use%20cases/crm/workflow/steps/${f}`) };
+
+// T0035: unsure which process it is (the stored workflows of recipes/workflows, as workflow_watch.py names them)
+const candidates: Candidate[] = [
+  { key: 'invoice_to_erp', name: 'Invoice into the ERP', p: 0.54, apps: ['pdf', 'browser'] },
+  { key: 'credit_note_to_erp', name: 'Credit note into the ERP', p: 0.22, apps: ['pdf', 'browser'] },
+  { key: 'pay_invoice_bank', name: 'Pay an invoice', p: 0.11, apps: ['pdf', 'browser'] },
+];
 
 export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Watching', view: { phase: 'watching' } },
@@ -51,6 +57,12 @@ export const PREVIEWS: { label: string; view: View }[] = [
     estimate: { byHandMin: 10, petMin: 1 } } } },
   { label: 'Offer recorded', view: { phase: 'offer', suggestion: { id: 'preview', message: 'You built 2 CRM records from 4 sources. Do the next account?', eligible: 3, workflowName: 'Sources → CRM',
     ...recorded, estimate: { byHandMin: 10, petMin: 1 } } } }, // T0031
+  { label: 'Maybe', view: { phase: 'watching', learning, candidates } }, // T0035
+  { label: 'Maybe open', view: { phase: 'watching', learning, candidates, maybeOpen: true } },
+  { label: 'Maybe search', view: { phase: 'watching', learning, candidates, searchText: 'add a new lead to the crm', search: { query: 'add a new lead to the crm', hits: [
+    { key: 'lead_to_crm', name: 'Lead into the CRM', p: 0.92, apps: ['sheet', 'browser'] },
+    { key: 'add-a-contact', name: 'Add a contact', p: 0.61, apps: ['sheet', 'browser'] },
+  ] } } },
   { label: 'Preflight CRM', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: CRM_SCENARIO.drafts, flagged: CRM_SCENARIO.flagged } } },
   { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
   { label: 'Preflight', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: SCENARIO.drafts, flagged: SCENARIO.flagged } } },

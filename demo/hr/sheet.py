@@ -32,7 +32,7 @@ from executor.rules import norm
 
 PATH = Path(__file__).resolve().parent.parent / "applicants.xlsx"
 SHEET = "Applicants"
-COLUMNS = {"ID": 8, "Name": 22, "Company": 22, "Role": 20, "Channel": 12, "Status": 40,
+COLUMNS = {"ID": 8, "Name": 22, "Role": 20, "Channel": 12, "Status": 40,
            "Last contact": 20, "Notes": 34}
 NEEDED = ("ID", "Name", "Role", "Status")  # the others may be missing
 TYPED = re.compile(r"E\d+$")  # ids of people who came from Excel
@@ -144,7 +144,7 @@ class Sync:
                     row = blank.pop(0)
                 else:
                     row = end = end + 1
-                new = {"ID": i, "Name": p["name"], "Company": p["company"], "Role": p["role"],
+                new = {"ID": i, "Name": p["name"], "Role": p["role"],
                        "Channel": CHANNELS.get(p["channel"], p["channel"]),
                        "Status": status, "Last contact": p["contact"]}
                 for name, v in new.items():
@@ -225,7 +225,7 @@ class Sync:
                 self.problems.append(f"row {r}: {name} is already an applicant")
                 continue
             if not i:
-                row = (name, cell(r, "Company"), role, cell(r, "Channel"), cell(r, "Notes"))
+                row = (name, role, cell(r, "Channel"), cell(r, "Notes"))
                 seen.add(row)
                 if row not in self.seen:
                     continue  # maybe still being typed: take it at the next look
@@ -241,7 +241,7 @@ class Sync:
             if not cell(r, "Channel"):
                 note(r, "Channel", CHANNELS["linkedin_chat"])
             self.first.setdefault(i, cell(r, "Status"))
-            self.site.lead(i, {"applicant": name, "current_company": cell(r, "Company"),
+            self.site.lead(i, {"applicant": name,
                                "notes": cell(r, "Notes"), "role": role,
                                "channel": "email" if mail else "linkedin_chat"}, cell(r, "Status"))
         self.seen = seen

@@ -29,6 +29,7 @@ export function createEngine({
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(/** @type {any} */ (id)),
   now = () => Date.now(),
+  maybeHoldMs = 0, // T0035: how long the guesses stay before the sure offer (fake brain --maybe)
 }) {
   /** @type {Set<unknown>} */
   const timers = new Set();
@@ -111,31 +112,52 @@ export function createEngine({
     if (!fired) timers.add(id);
   };
 
+  // T0035: what the demo might be doing before it is sure: the scenario's own workflow and two that look alike.
+  const ownKey = scenario.workflowKey ?? 'message-a-lead';
+  const ownName = scenario.workflowName ?? 'Message a lead';
+  /** @type {Array<{ key: string, name: string, apps: Array<'sheet' | 'pdf' | 'browser'>, words: string }>} */
+  const processes = [
+    { key: ownKey, name: ownName, apps: ['sheet', 'browser'], words: `${ownName} lead leads sheet excel ${scenario.workflowName ? 'crm contact form add' : 'message linkedin greeting send outreach'}` },
+    { key: 'lead_to_crm', name: 'Lead into the CRM', apps: ['sheet', 'browser'], words: 'lead crm contact add new customer form' },
+    { key: 'invoice_to_erp', name: 'Invoice into the ERP', apps: ['pdf', 'browser'], words: 'invoice erp book booking supplier pdf' },
+    { key: 'hr_update_status', name: 'Update an applicant’s status', apps: ['sheet', 'browser'], words: 'applicant candidate status hr recruiting' },
+  ].filter((p, i, all) => all.findIndex((q) => q.key === p.key) === i);
+  const MAYBE = [0.48, 0.21, 0.12];
+
+  const offer = () => {
+    const suggestionId = nextId('s');
+    activeSuggestionId = suggestionId;
+    phase = 'offer';
+    send({
+      type: 'pet:suggest',
+      suggestionId,
+      origin: 'discovery',
+      skillId: null,
+      sopReady: true,
+      message: scenario.message,
+      eligibleCount: scenario.drafts.length,
+      traceId: null,
+      choices: ['accept', 'not_now', 'never'],
+      ...(scenario.workflowName ? { workflowName: scenario.workflowName } : {}), // T0027
+      ...(scenario.workflowKey ? { workflowKey: scenario.workflowKey } : {}), // T0027
+    });
+  };
+
   const start = () => {
     resetState();
     phase = 'watching';
     send({ type: 'watch:state', watching: true });
     if (neverSuppressed) return;
 
+    schedule(() => { // T0035: not sure yet, three guesses
+      if (phase !== 'watching' || neverSuppressed) return;
+      send({ type: 'pet:candidates', candidates: processes.slice(0, 3).map((p, i) => ({ key: p.key, name: p.name, apps: p.apps, p: MAYBE[i] })) });
+    }, Math.round(scenario.offerAfterMs / 2));
     schedule(() => {
       if (phase !== 'watching' || neverSuppressed) return;
-      const suggestionId = nextId('s');
-      activeSuggestionId = suggestionId;
-      phase = 'offer';
-      send({
-        type: 'pet:suggest',
-        suggestionId,
-        origin: 'discovery',
-        skillId: null,
-        sopReady: true,
-        message: scenario.message,
-        eligibleCount: scenario.drafts.length,
-        traceId: null,
-        choices: ['accept', 'not_now', 'never'],
-        ...(scenario.workflowName ? { workflowName: scenario.workflowName } : {}), // T0027
-        ...(scenario.workflowKey ? { workflowKey: scenario.workflowKey } : {}), // T0027
-      });
-    }, scenario.offerAfterMs);
+      send({ type: 'pet:candidates', candidates: [] }); // T0035: sure now
+      offer();
+    }, scenario.offerAfterMs + maybeHoldMs);
   };
 
   const stop = () => {
@@ -290,7 +312,7 @@ export function createEngine({
     if (phase === 'running' && activeRunId && !currentLead) advanceQueue(activeRunId);
   };
 
-  // T0021: the notch home, faked so stage mode and previews show it without a brain.
+  // T0021: the notch home, faked so previews show it without a brain.
   /** @type {import('./protocol.ts').Home} */
   const home = {
     stats: { runs: 3, rowsDone: 21, secondsSaved: 47 * 60, since: now() - 3 * 86_400_000 },
@@ -334,6 +356,25 @@ export function createEngine({
         return;
 
       case 'pet:shown':
+        return;
+
+      case 'search:query': { // T0035: plain word overlap, enough for the demo
+        const words = petMsg.query.toLowerCase().split(/[^a-z0-9äöüß]+/).filter((w) => w.length > 2);
+        const hits = processes
+          .map((p) => ({ p, n: words.filter((w) => p.words.toLowerCase().includes(w)).length }))
+          .filter((h) => h.n > 0)
+          .sort((a, b) => b.n - a.n)
+          .slice(0, 4)
+          .map(({ p, n }) => ({ key: p.key, name: p.name, apps: p.apps, p: Math.min(0.95, n / Math.max(words.length, 1)) }));
+        send({ type: 'search:result', query: petMsg.query, hits });
+        return;
+      }
+
+      case 'pet:pick': // T0035: the demo only knows how to do its own scenario; any pick offers that
+        if (phase !== 'watching') return;
+        clearTimers();
+        send({ type: 'pet:candidates', candidates: [] });
+        offer();
         return;
 
       case 'pet:choice': {

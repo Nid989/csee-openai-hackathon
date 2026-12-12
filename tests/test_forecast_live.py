@@ -51,8 +51,7 @@ class World:
         like = LIKE.get(case.id) or (["H32", "H33", "H34"] if case.thread else [])
         raw = RawForecast(situation="x", opening="News.", similar_cases=like, slot="",
                           steps=[RawStep(action=a, detail="detail") for a in rest],
-                          draft=f"Hi {case.applicant.split()[0]}, hello.",
-                          manager_note="Can we do this?")
+                          draft=f"Hi {case.applicant.split()[0]}, hello.")
         return check(raw, case, did, PAST)
 
     def check_cv(self, case):
@@ -111,7 +110,7 @@ def test_the_cv_changes_the_forecast():
         await w.human(obs("/mail/A13"))
         assert w.steps() == ["open_cv", "open_role"] and "CV" in w.last["more"]
         await w.human(obs("/mail/A13/cv"))
-        assert w.steps() == ["open_role", "add_to_tracker", "ask_hiring_manager"]
+        assert w.steps() == ["open_role", "add_to_tracker"]
     asyncio.run(go())
 
 
@@ -376,7 +375,6 @@ def test_the_whole_chat_goes_on_by_itself_but_only_for_this_person_and_only_answ
         await w.until(lambda: not w.live.running)
         assert [a for a, _ in w.acted[before:]] == ["check_calendar", "reply_linkedin"]
         g, case = w.live.grant, w.live.case
-        assert not g.covers(case, "ask_hiring_manager", "x")
         assert not g.covers(case, "send_connection", "x")
         assert not g.covers(OPEN["A04"], "reply_linkedin", "x")
         assert not g.covers(case.model_copy(update={"turn": 9}), "reply_linkedin", "x")
@@ -407,11 +405,11 @@ def test_marble_learns_a_case_the_recruiter_did_another_way():
         w = World()
         w.inbox["N01"] = OPEN["A01"].model_copy(
             update={"id": "N01", "applicant": "Mia Lund", "message": "A dog?", "thread": []})
-        await w.human(obs("/messages/N01"), obs("/roles/R1"), obs("/chat", "ask-send"),
+        await w.human(obs("/messages/N01"), obs("/roles/R1"), obs("/calendar", "reminder-save"),
                       obs("/applicants", "tracker-save"), obs("/messages"))
         learned = list(w.live.learned.values())
         assert [(c.id, c.applicant, c.steps) for c in learned] == [
-            ("L01", "Mia Lund", ["open_role", "ask_hiring_manager", "update_tracker"])]
+            ("L01", "Mia Lund", ["open_role", "set_reminder", "update_tracker"])]
         await w.human(obs("/messages/A03"))
         assert "L01" in [c.id for c in w.past]
         w.run = "r2"  # the site is reset
@@ -841,4 +839,21 @@ def test_the_open_question_follows_what_she_types_in_excel():
         w.pending = []
         await w.live.sync()
         assert w.last["type"] == "forecast:clear" and not w.allowed
+    asyncio.run(go())
+
+
+def test_a_slot_taken_meanwhile_is_planned_again_and_never_sent():
+    async def go():
+        w = World()
+        await w.human(obs("/messages/A01"))
+        took = w.inbox["A01"].model_copy(update={"busy": ["Tue 15 Dec 10:00"]})
+        w.live.cases["A01"] = w.inbox["A01"] = took  # booked for someone else after the forecast
+        before = len(w.calls)
+        await finish(w)
+        await w.until(lambda: not w.live.running)
+        assert [a for a, _ in w.acted] == ["check_calendar"]
+        await w.live.sync()
+        await w.until(lambda: len(w.calls) > before and not w.live.thinking)
+        assert w.live.case.busy == ["Tue 15 Dec 10:00"] and w.steps()
+        await w.live.reset()
     asyncio.run(go())

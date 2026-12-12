@@ -1,0 +1,116 @@
+{
+  "id": "erp_acme",
+  "name": "ACME Finanzen (mock ERP, demo/erp)",
+  "bundle": "com.google.Chrome",
+  "host": "127.0.0.1:8792",
+  "title_suffix": "ACME Finanzen",
+  "screens": [
+    {
+      "id": "erp_invoice_new",
+      "url_re": "/invoices/new",
+      "title_re": "Neue Rechnung",
+      "heading_re": "Neue Eingangsrechnung",
+      "coverage": 0.9,
+      "labels": [
+        {
+          "label": "Lieferant",
+          "shape": "choice"
+        },
+        {
+          "label": "Rechnungsnummer",
+          "shape": "code"
+        },
+        {
+          "label": "Rechnungsdatum",
+          "shape": "date"
+        },
+        {
+          "label": "Fälligkeitsdatum",
+          "shape": "date"
+        },
+        {
+          "label": "Beschreibung",
+          "shape": "text"
+        },
+        {
+          "label": "Währung",
+          "shape": "choice"
+        },
+        {
+          "label": "Nettobetrag",
+          "shape": "money"
+        },
+        {
+          "label": "Steuersatz",
+          "shape": "choice"
+        },
+        {
+          "label": "Steuerbetrag",
+          "shape": "money"
+        },
+        {
+          "label": "Gesamtbetrag (brutto)",
+          "shape": "money"
+        },
+        {
+          "label": "Zahlungsart",
+          "shape": "choice"
+        },
+        {
+          "label": "Zahlungsbedingungen",
+          "shape": "choice"
+        },
+        {
+          "label": "Kundennr.",
+          "shape": "code"
+        },
+        {
+          "label": "IBAN",
+          "shape": "iban"
+        },
+        {
+          "label": "BIC",
+          "shape": "code"
+        },
+        {
+          "label": "Sachkonto",
+          "shape": "choice"
+        }
+      ]
+    },
+    {
+      "id": "erp_invoice_list",
+      "url_re": "/invoices/?$",
+      "title_re": "Rechnungen",
+      "heading_re": "Eingangsrechnungen",
+      "coverage": 0.3,
+      "labels": [
+        {
+          "label": "Suchen",
+          "shape": "code"
+        }
+      ]
+    },
+    {
+      "id": "erp_vendors",
+      "url_re": "/vendors",
+      "title_re": "Lieferanten",
+      "heading_re": "Lieferanten",
+      "coverage": 0.2,
+      "labels": [
+        {
+          "label": "Name",
+          "shape": "name"
+        },
+        {
+          "label": "IBAN",
+          "shape": "iban"
+        },
+        {
+          "label": "BIC",
+          "shape": "code"
+        }
+      ]
+    }
+  ]
+}

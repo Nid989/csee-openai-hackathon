@@ -2,11 +2,10 @@
 // Top left: the mascot with the apps the workflow touches around it. Under the notch: what it
 // found and how long it takes by hand. Below: every step as a card with a screenshot from the
 // recording, scrollable. Then discard (X) or "Do for me".
-import { useRef, type ReactNode, type WheelEvent } from 'react';
+import { useRef, useState, type ReactNode, type WheelEvent } from 'react';
 import type { Chip, PetKind } from '../../shared/protocol';
 import type { View } from '../lib/state';
 import { workflowEnds, type End } from '../lib/workflows';
-import { PET_BOX, Pet } from '../pets/Pet';
 import { useBoop } from '../pets/boop';
 import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
@@ -44,7 +43,8 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
     <div className="offer" style={{ animationDelay: '0.05s' }}>
       <div className="offer-hero" style={{ height: HERO_H }} aria-hidden="true">
         <svg className="offer-orbit" width="120" height="104" viewBox="0 0 120 104"><ellipse cx="60" cy="54" rx="50" ry="40" /></svg>
-        <div className="offer-pet" onClick={boop}><span className="offer-pet-in"><span className="boop" ref={petRef}><Pet kind={pet} mood={preparing ? 'working' : 'attentive'} height={Math.round(menuBar * PET_BOX[pet].scale)} /></span></span></div>
+        {/* T0036: the pet itself waits outside the card; its marble sits in the middle of the apps */}
+        <div className="offer-pet" onClick={boop}><span className="offer-pet-in"><span className="boop" ref={petRef}><Marble size={30} theme={pet} spinning={!!preparing} /></span></span></div>
         {apps.map((a, i) => (
           <span key={a} className={`app-tile app-${a}`} style={{ ...ORBIT[i % ORBIT.length], animationDelay: `${i * 0.35}s` }}><AppGlyph app={a} /></span>
         ))}
@@ -73,7 +73,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
             {steps.map((c, i) => (
               <div key={`${i}-${c.label}`} className="offer-step" role="listitem">
                 <div className="offer-shot">
-                  {s.frames?.[i] ? <img src={s.frames[i]} alt="" /> : <MockShot app={c.app} i={i} />}
+                  <Shot src={s.frames?.[i]} app={c.app} i={i} />
                   <span className="offer-n">{i + 1}</span>
                 </div>
                 <span className="offer-step-label"><AppGlyph app={c.app} />{c.label}</span>
@@ -110,8 +110,14 @@ function appsOf(steps: Chip[], workflowName?: string): End[] {
   return out.slice(0, 4);
 }
 
+/** T0035: a frame, or the stand-in when there is none or it does not load (a step pack missing on this Mac). */
+export function Shot({ src, app, i }: { src?: string; app: End; i: number }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  return src && broken !== src ? <img src={src} alt="" onError={() => setBroken(src)} /> : <MockShot app={app} i={i} />;
+}
+
 /** A stand-in screenshot when the recording sent no frame: a sheet, a web form or a PDF page. */
-function MockShot({ app, i }: { app: End; i: number }) {
+export function MockShot({ app, i }: { app: End; i: number }) {
   const row = 1 + (i % 4);
   let body: ReactNode;
   if (app === 'sheet') {

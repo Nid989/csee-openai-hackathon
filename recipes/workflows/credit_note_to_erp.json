@@ -1,0 +1,97 @@
+{
+  "id": "credit_note_to_erp",
+  "name": "Credit note into the ERP",
+  "status": "live",
+  "kind": "dummy: same form as the invoice, different document",
+  "per_week": 4,
+  "typical_s": 100,
+  "apps": [
+    {
+      "role": "source",
+      "app": "documents",
+      "what": "where the information is read: Documents in Preview",
+      "screens": {
+        "doc_credit": 0.6,
+        "doc_any": 0.4
+      }
+    },
+    {
+      "role": "target",
+      "app": "erp_acme",
+      "what": "where it is entered: ACME Finanzen (mock ERP, demo/erp)",
+      "screens": {
+        "erp_invoice_new": 1.0
+      }
+    }
+  ],
+  "fields": {
+    "erp_invoice_new": [
+      {
+        "concept": "supplier",
+        "label": "Lieferant",
+        "shape": "choice"
+      },
+      {
+        "concept": "number",
+        "label": "Rechnungsnummer",
+        "shape": "code"
+      },
+      {
+        "concept": "date",
+        "label": "Rechnungsdatum",
+        "shape": "date"
+      },
+      {
+        "concept": "description",
+        "label": "Beschreibung",
+        "shape": "text"
+      },
+      {
+        "concept": "net",
+        "label": "Nettobetrag",
+        "shape": "money"
+      },
+      {
+        "concept": "tax",
+        "label": "Steuerbetrag",
+        "shape": "money"
+      },
+      {
+        "concept": "total",
+        "label": "Gesamtbetrag (brutto)",
+        "shape": "money"
+      },
+      {
+        "concept": "gl",
+        "label": "Sachkonto",
+        "shape": "choice"
+      }
+    ]
+  },
+  "finish": {
+    "erp_invoice_new": "Rechnung buchen"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Open the credit note PDF"
+    },
+    {
+      "id": "open_form",
+      "label": "Open 'Neue Rechnung' in the ERP"
+    },
+    {
+      "id": "fill",
+      "label": "Fill the fields"
+    },
+    {
+      "id": "book",
+      "label": "Book the credit note",
+      "irreversible": true
+    },
+    {
+      "id": "confirm",
+      "label": "Check the confirmation"
+    }
+  ]
+}

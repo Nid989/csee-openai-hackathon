@@ -28,8 +28,8 @@ export function Nav({ count, vendors }: { count: number; vendors: number }) {
         </Link>
       ))}
       <div className="me">
-        <div className="avatar">NB</div>
-        <div>Nidhir B.<div className="muted small">Kreditorenbuchhaltung</div></div>
+        <div className="avatar">KW</div>
+        <div>Klaus Weber<div className="muted small">Kreditorenbuchhaltung</div></div>
       </div>
     </nav>
   );

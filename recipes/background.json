@@ -1,0 +1,21 @@
+{
+ "measured": true,
+ "revisit": 0.4875,
+ "n_new": 40,
+ "new_class": {
+  "other": 40
+ },
+ "n_text": 62,
+ "shape": {
+  "text": 61,
+  "name": 1
+ },
+ "n_paste": 8,
+ "paste_src": {
+  "nocopy": 7,
+  "elsewhere": 1
+ },
+ "tab": 0,
+ "enter": 29,
+ "tokens_per_hour": 138.8165432197203
+}

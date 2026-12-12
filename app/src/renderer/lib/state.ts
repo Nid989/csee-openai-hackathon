@@ -1,5 +1,5 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Pattern, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Candidate, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Pattern, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
 import type { Tab } from '../../shared/settings';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
@@ -11,7 +11,7 @@ export interface View {
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
   run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; message?: string; lead?: number; steps?: PlanStep[]; stepId?: string };
-  /** Names whose Send step ran, for the stage's mock sheet. */
+  /** Names whose Send step ran. */
   sent?: string[];
   question?: Question;
   /** Parked questions waiting behind the one on the card, oldest first. */
@@ -48,6 +48,14 @@ export interface View {
   due?: Quiet[];
   /** With `due`: the steps the recruiter repeated for new people; the card offers to do the rest. */
   pattern?: Pattern;
+  /** T0035: likely processes below the offer threshold; kept across phases until an offer or watching off. */
+  candidates?: Candidate[];
+  /** T0035: the brain's last search answer; the list shows it only while its query is the one typed last. */
+  search?: { query: string; hits: Candidate[] };
+  /** T0035: previews only: the text in the search field. */
+  searchText?: string;
+  /** T0035: previews only: the maybe list is open. */
+  maybeOpen?: boolean;
 }
 
 export const initialView: View = { phase: 'off' };
@@ -58,6 +66,8 @@ export function reduce(view: View, msg: BrainMsg): View {
     const { type: _type, ...home } = msg;
     return { ...view, home };
   }
+  if (msg.type === 'pet:candidates') return { ...view, candidates: msg.candidates.length ? msg.candidates : undefined }; // T0035
+  if (msg.type === 'search:result') return { ...view, search: { query: msg.query, hits: msg.hits } };
   if (msg.type === 'forecast:clear') return { ...view, forecast: undefined, due: undefined };
   if (msg.type === 'forecast:due') return { ...view, forecast: undefined, due: msg.people, pattern: msg.pattern };
   if (msg.type === 'forecast:state') {
@@ -66,7 +76,9 @@ export function reduce(view: View, msg: BrainMsg): View {
   }
   const next = step(view, msg);
   const home = next.home || !view.home ? next : { ...next, home: view.home };
-  const kept = home.phase === 'off' ? { ...home, forecast: undefined, due: undefined } : { ...home, forecast: home.forecast ?? view.forecast, due: home.due ?? view.due, pattern: home.pattern ?? view.pattern };
+  const kept = home.phase === 'off' ? { ...home, forecast: undefined, due: undefined } : { ...home, forecast: home.forecast ?? view.forecast, due: home.due ?? view.due, pattern: home.pattern ?? view.pattern,
+    // T0035: an offer replaces the guesses; otherwise they stay until the brain clears them
+    ...(home.phase === 'offer' || home.phase === 'muted' ? {} : { candidates: home.candidates ?? view.candidates, search: home.search ?? view.search }) };
   return kept.phase === 'off' || kept.learning ? kept : { ...kept, learning: view.learning };
 }
 

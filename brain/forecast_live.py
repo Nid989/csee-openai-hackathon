@@ -53,11 +53,10 @@ from brain.routines import Round, Routines
 from sensor.schema import Observation
 
 ORIGIN = os.getenv("DEMO_HR_ORIGIN", "http://127.0.0.1:8793")
-CHANNEL = {"messages": "linkedin_chat", "mail": "email", "chat": "team_chat"}
+CHANNEL = {"messages": "linkedin_chat", "mail": "email"}
 CLICKS = {
     ("messages", "reply-send"): "reply_linkedin",
     ("mail", "reply-send"): "reply_email",
-    ("chat", "ask-send"): "ask_hiring_manager",
     ("people", "connect-button"): "send_connection",
     ("calendar", "invite-send"): "create_invite",
     ("calendar", "reminder-save"): "set_reminder",
@@ -390,6 +389,11 @@ class LiveForecast:
         for c in cases if known is not None else ():
             if c.message and (c.id not in known or known[c.id].turn != c.turn):
                 self.ahead(self.current(c), [])  # new mail: ready before it is opened
+        mine = self.cases.get(self.case.id) if self.case else None
+        if mine and self.case and mine.busy != self.case.busy and not self.running:
+            self.case = self.case.model_copy(update={"busy": mine.busy})
+            if self.steps or self.thinking:  # someone else took a slot: plan again without it
+                self.spawn(self.refresh())
         self.excel = got.get("excel") or {}
         self.watch_routine()
         done = len(self.by_hand())
@@ -1039,7 +1043,6 @@ class LiveForecast:
         if step.action in WRITES_TO_APPLICANT:
             return f.draft
         return {
-            "ask_hiring_manager": f.manager_note,
             "create_invite": f.slot,
             "send_connection": bare_request(case),
         }.get(step.action, step.detail)
@@ -1087,6 +1090,9 @@ class LiveForecast:
                         break
                     if self.answered(case):
                         break  # written before the newest message: read that first
+                    if case.id in self.cases and self.cases[case.id].busy != case.busy:
+                        self.note = "Someone else just took a slot. Let me plan again."
+                        break  # the next sync forecasts with the slots that are left
                     if not (self.grant and self.grant.covers(case, step.action, text)):
                         before = len(self.did)
                         if not await self._approved() and len(self.did) == before:
@@ -1248,10 +1254,6 @@ class WorkspaceDriver:
             await go("mail" if action == "reply_email" else "messages", f"open-{i}")
             await fill("reply-input", text)
             button = "reply-send"
-        elif action == "ask_hiring_manager":
-            await go("chat")
-            await fill("ask-input", text)
-            button = "ask-send"
         elif action in ("create_invite", "set_reminder"):
             await go("calendar")
             if action == "create_invite":

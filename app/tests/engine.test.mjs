@@ -67,9 +67,13 @@ describe('createEngine', () => {
     assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
 
     timers.advance(SCENARIO.offerAfterMs - 1);
-    assert.equal(sent.length, 0);
+    // T0035: halfway it is not sure yet: three guesses
+    const maybe = sent.splice(0);
+    assert.deepEqual(maybe.map((m) => m.type), ['pet:candidates']);
+    assert.equal(maybe[0].candidates.length, 3);
 
     timers.advance(1);
+    assert.deepEqual(sent.shift(), { type: 'pet:candidates', candidates: [] }); // sure now: the guesses go
     assert.equal(sent.length, 1);
     const suggest = sent.shift();
     assert.equal(suggest.type, 'pet:suggest');
@@ -96,8 +100,29 @@ describe('createEngine', () => {
     engine.receive({ type: 'watch:toggle', watching: true });
     assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
     timers.advance(SCENARIO.offerAfterMs);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
+    assert.deepEqual(sent.map((m) => m.type), ['pet:candidates', 'pet:candidates', 'pet:suggest']); // T0035
+  });
+
+  it('T0035: answers a search and offers on a pick before it is sure', () => {
+    const { engine, sent, timers } = setup();
+    engine.start();
+    sent.length = 0;
+    timers.advance(SCENARIO.offerAfterMs / 2);
+    assert.equal(sent.shift().type, 'pet:candidates');
+
+    engine.receive({ type: 'search:query', query: 'send a linkedin message' });
+    const res = sent.shift();
+    assert.equal(res.type, 'search:result');
+    assert.equal(res.query, 'send a linkedin message');
+    assert.equal(res.hits[0].name, 'Message a lead');
+    engine.receive({ type: 'search:query', query: 'zzz qqq' });
+    assert.deepEqual(sent.shift(), { type: 'search:result', query: 'zzz qqq', hits: [] });
+
+    engine.receive({ type: 'pet:pick', key: res.hits[0].key, from: 'search' });
+    assert.deepEqual(sent.map((m) => m.type), ['pet:candidates', 'pet:suggest']);
+    sent.length = 0;
+    timers.advance(SCENARIO.offerAfterMs * 2);
+    assert.equal(sent.length, 0); // the timed offer does not come a second time
   });
 
   it('mutes on not_now, then restarts after muteMs', () => {
@@ -126,11 +151,10 @@ describe('createEngine', () => {
     assert.deepEqual(sent.splice(0), [{ type: 'watch:state', watching: true }]);
 
     timers.advance(SCENARIO.offerAfterMs - 1);
-    assert.equal(sent.length, 0);
+    assert.deepEqual(sent.splice(0).map((m) => m.type), ['pet:candidates']); // T0035
 
     timers.advance(1);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].type, 'pet:suggest');
+    assert.deepEqual(sent.map((m) => m.type), ['pet:candidates', 'pet:suggest']);
     assert.notEqual(sent[0].suggestionId, suggest.suggestionId);
   });
 

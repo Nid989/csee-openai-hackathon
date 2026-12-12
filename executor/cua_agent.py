@@ -412,7 +412,7 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer, syste
         prune(history)
         resp = client.responses.create(
             model=MODEL, instructions=system + sop, input=history, tools=toolset,
-            reasoning={"effort": args.effort}, parallel_tool_calls=False,
+            reasoning={"effort": args.effort}, parallel_tool_calls=bool(getattr(args, "batch", False)),
             **({"name": f"cua-step-{step}"} if tracing.TRACING else {}),
         )
         history += [o.model_dump(exclude_none=True) for o in resp.output]
@@ -427,7 +427,9 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer, syste
     def act(state: CuaState) -> dict:
         history, queue = list(state["history"]), list(state.get("queue") or [])
         summary, finish_call, rounds, batch_n = state.get("summary"), None, state.get("rounds", 0), 0
-        for c in state["pending"]:
+        pending, failed = state["pending"], None  # batch mode (args.batch): several calls per turn, one screenshot after the last
+        ui = [i for i, c in enumerate(pending) if c["name"] not in ("ask_human", "finish")]
+        for i, c in enumerate(pending):
             check_stop()  # never act after the human said stop
             a = json.loads(c["arguments"] or "{}")
             print(f"[{state['step']}] {c['name']} {json.dumps(a)[:160]}")
@@ -440,19 +442,28 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer, syste
                 continue  # its output is the answers, written by the ask node
             elif c["name"] == "finish":
                 summary, output = a.get("summary", ""), "ok"
+            elif failed:
+                output = f"not done: {failed} failed earlier in this batch; look at the screenshot and send it again if still needed"
             else:
+                last_ui = not ui or i == ui[-1]
                 saved = f" · {len(queue)} question{'s' * (len(queue) != 1)} for the end" if queue else ""
                 point = getattr(screen, "point_for", lambda *_: None)(c["name"], a)
                 island.progress(state["step"], args.max_steps, c["name"].replace("_", " ") + (f" {a['app']}" if a.get("app") else "") + saved, len(queue), row=a.get("row"),
                                 call=(c["name"], a), **({"point": point} if point else {}))
-                if point:
+                if point and (last_ui or not getattr(args, "batch", False)):
                     island.stop.wait(MARBLE_S)  # the marble glides there first, so the human sees what comes next
                     check_stop()
                 res = {} if c["name"] == "screenshot" else screen.act(c["name"], a)
-                time.sleep(0.6)
-                which = a.get("app", "browser") if c["name"] != "screenshot" or a.get("app") else "all"
                 note = json.dumps({k: res.get(k) for k in ("ok", "effect", "route", "error", "hint") if k in res})
-                output = [{"type": "input_text", "text": f"result: {note}"}, *image_items(screen.look(which))]
+                if res.get("ok") is False or res.get("error"):
+                    failed = c["name"]
+                if getattr(args, "batch", False) and not last_ui and not failed:
+                    time.sleep(0.15)
+                    output = f"result: {note} (no screenshot: more actions follow in this batch)"
+                else:
+                    time.sleep(0.6)
+                    which = a.get("app", "browser") if c["name"] != "screenshot" or a.get("app") else "all"
+                    output = [{"type": "input_text", "text": f"result: {note}"}, *image_items(screen.look(which))]
             history.append({"type": "function_call_output", "call_id": c["call_id"], "output": output})
         return {"history": history, "pending": [], "queue": queue, "summary": summary, "finish_call": finish_call, "rounds": rounds, "batch_n": batch_n}
 

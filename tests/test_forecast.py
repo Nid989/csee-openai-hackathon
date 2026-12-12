@@ -8,10 +8,10 @@ CASE = OPEN[0]  # Clara wants a call; past cases H01-H03
 
 
 def raw(*actions, similar=("H01", "H02", "H03"), draft="Hi Clara, does Tuesday suit you?",
-        note="", slot="", opening="Clara would like a call."):
+        slot="", opening="Clara would like a call."):
     return RawForecast(situation="wants a call", opening=opening, similar_cases=list(similar),
                        steps=[RawStep(action=a, detail="x") for a in actions], draft=draft,
-                       manager_note=note, slot=slot)
+                       slot=slot)
 
 
 def actions(fc):
@@ -59,7 +59,7 @@ def test_draft_with_a_foreign_address_is_withheld():
 
 
 def test_baseline_continues_like_the_channel():
-    case = next(c for c in OPEN if c.channel == "team_chat")
+    case = next(c for c in PAST if c.channel == "team_chat")  # a referral
     assert baseline(case, [], PAST) == case.steps
 
 
@@ -105,9 +105,34 @@ def test_an_opening_with_a_foreign_address_is_dropped():
 
 def test_what_the_recruiter_did_today_wins_over_old_cases():
     own = PAST[0].model_copy(update={"id": "L01", "applicant": "Mia Lund",
-                                     "steps": ["open_role", "ask_hiring_manager"]})
-    fc = check(raw("open_role", "ask_hiring_manager", similar=("H01", "L01"), note="Dogs?"),
+                                     "steps": ["open_role", "set_reminder"]})
+    fc = check(raw("open_role", "set_reminder", similar=("H01", "L01")),
                CASE, [], [*PAST, own])
-    assert actions(fc) == ["open_role", "ask_hiring_manager"] and fc.like == "Mia Lund"
+    assert actions(fc) == ["open_role", "set_reminder"] and fc.like == "Mia Lund"
     assert "did today" in build_prompt(CASE, [], [*PAST, own])
     assert "did today" not in build_prompt(CASE, [], PAST)
+
+
+def test_a_slot_someone_else_has_is_neither_offered_nor_booked():
+    case = next(c for c in OPEN if c.id == "A02")
+    taken = case.model_copy(update={"busy": ["Tue 15 Dec 10:00"]})
+    prompt = build_prompt(taken, [], PAST)
+    assert "Free calendar slots: Wed 16 Dec 14:00, Thu 17 Dec 16:30\n" in prompt
+    assert "booked by someone else" not in build_prompt(case, [], PAST)  # cached answers stay valid
+    plan = raw("check_calendar", "create_invite", slot="Tue 15 Dec 10:00",
+               similar=("H04", "H05", "H06"))
+    assert actions(check(plan, case, [], PAST)) == ["check_calendar", "create_invite"]
+    fc = check(plan, taken, [], PAST)
+    assert actions(fc) == ["check_calendar"] and not fc.slot
+
+
+def test_when_the_picked_slot_is_gone_the_answer_still_goes_out():
+    case = next(c for c in OPEN if c.id == "A02").model_copy(update={"busy": ["Tue 15 Dec 10:00"]})
+    plan = raw("check_calendar", "reply_linkedin", similar=("H04", "H05", "H06"),
+               draft="Hallo Jonas, Dienstag ist leider weg. Passt Mi 14:00?")
+    fc = check(plan, case, [], PAST)
+    assert actions(fc) == ["check_calendar", "reply_linkedin"] and fc.draft
+    by_mail = raw("check_calendar", "reply_linkedin", similar=("H35", "H36"))
+    assert actions(check(by_mail, case, [], PAST)) == ["check_calendar", "reply_linkedin"]
+    free = case.model_copy(update={"busy": []})
+    assert actions(check(plan, free, [], PAST)) == ["check_calendar"]

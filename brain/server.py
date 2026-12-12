@@ -44,6 +44,7 @@ from brain.home import routines as saved_routines
 from brain.mining import RoutineCandidate, Session, token_app
 from brain.mining_trace import MiningTrace
 from brain.plan import RoutinePlan, build_plan, sop_to_plan
+from brain.recipe_live import RecipeWatch
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
 from brain.skills import SkillStore, add_rule_to_sop, pick_skill
 from brain.step_shots import offer_shots  # T0031
@@ -448,6 +449,9 @@ def offer_estimate(mean_duration_s: float | None, n: int) -> dict | None:
     }
 
 
+# T0032: learned-routine offers; off by default (pattern recognition of stored recipes only).
+LEARNING = os.getenv("PET_LEARNING", "0") == "1"
+
 class Brain:
     def __init__(
         self,
@@ -497,6 +501,11 @@ class Brain:
         self.workbooks = self.allowlist.workbooks()
         self.forecast = LiveForecast(self.send, agent_active=self._agent_active, log=log,  # T0030
                                      connect_run=connect_run_factory(), screen=self.screen)
+        if os.getenv("PET_RECOGNISER") == "model":  # T0034: see workflow_watch.py
+            from brain.workflow_watch import WorkflowWatch
+            self.recipe = WorkflowWatch(self.send, agent_active=self._agent_active)
+        else:
+            self.recipe = RecipeWatch(self.send, agent_active=self._agent_active)  # T0032
         # sensor stream as capture-stream traces (T0021: + screenshots, mouse, dataset; live only)
         # (restored: merge 008d1f4 dropped these lines)
         live = sensor_factory is default_sensor
@@ -581,6 +590,8 @@ class Brain:
             "review:list": self._review_list,
             "review:decision": self._review_decision,
             "demo:restart": self._demo_restart,
+            "search:query": self.recipe.search,  # T0035
+            "pet:pick": self.recipe.pick,
             "home:get": self._home_get,  # T0021
             "allowlist:set": self._allowlist_set,
             "record:toggle": self._record_toggle,
@@ -658,6 +669,7 @@ class Brain:
             self.tasks.append(asyncio.create_task(self.mouse.run()))
         if self._ax_live and not self.replay:
             self._start_ax(loop)
+        self.recipe.start()  # T0032: recognise the stored invoice workflow
         log(f"watching, session {self.session_id}, scope {self.scope.model_dump()}")
 
     def _agent_active(self, on: bool) -> None:
@@ -666,6 +678,7 @@ class Brain:
 
     async def stop_watching(self) -> None:
         await self.forecast.reset()  # T0030: not watching = no forecast, and nothing keeps acting
+        await self.recipe.stop()  # T0032
         self.watching = False
         for t in self.tasks:
             t.cancel()
@@ -857,7 +870,7 @@ class Brain:
         if cand and not self.watcher.busy:
             self._ensure_draft(decision)
         self._trace_gate(decision)
-        if decision.action == "offer":
+        if decision.action == "offer" and LEARNING:  # T0032: off = pattern recognition only
             await self._offer(decision)
 
     def _trace_gate(self, d: Decision) -> None:
@@ -1024,6 +1037,9 @@ class Brain:
         log(f"suggestion {msg.get('suggestionId')} shown")
 
     async def _choice(self, msg: dict) -> None:
+        if self.recipe.owns(msg.get("suggestionId")):  # T0032: an offer of recipe mode
+            await self.recipe.choice(msg)
+            return
         offer = self.offer
         if not offer or msg.get("suggestionId") != offer.get("suggestion_id"):
             return
@@ -1528,6 +1544,8 @@ class Brain:
             log(f"rule {rule.id} saved to skill {run['skill_id']}")
 
     async def _pause(self, msg: dict) -> None:
+        if await self.recipe.cancel_run("pause"):  # T0032: the takeover has no pause: it stops
+            return
         run = self.run
         if run and run["phase"] == "running" and msg.get("runId") == run["run_id"]:
             run["runner"].pause()
@@ -1545,6 +1563,8 @@ class Brain:
             run["runner"].resume()
 
     async def _cancel(self, msg: dict) -> None:
+        if await self.recipe.cancel_run("cancel"):  # T0032
+            return
         run = self.run
         if not run or msg.get("runId") != run["run_id"]:
             return

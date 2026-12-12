@@ -1,0 +1,62 @@
+{
+  "id": "hr_invite_interview",
+  "name": "Invite an applicant to an interview",
+  "status": "live",
+  "kind": "HR demo",
+  "per_week": 15,
+  "typical_s": 45,
+  "apps": [
+    {
+      "role": "source",
+      "app": "hr_recruit",
+      "what": "where the information is read: recruit.demo (HR demo, demo/hr)",
+      "screens": {
+        "hr_conversation": 1.0
+      }
+    },
+    {
+      "role": "target",
+      "app": "hr_recruit",
+      "what": "where it is entered: recruit.demo (HR demo, demo/hr)",
+      "screens": {
+        "hr_calendar": 1.0
+      }
+    }
+  ],
+  "fields": {
+    "hr_calendar": [
+      {
+        "concept": "applicant",
+        "label": "Applicant",
+        "shape": "choice"
+      },
+      {
+        "concept": "slot",
+        "label": "Slot",
+        "shape": "choice"
+      }
+    ]
+  },
+  "finish": {
+    "hr_calendar": "Send invite"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Read the applicant's message"
+    },
+    {
+      "id": "open_form",
+      "label": "Open the calendar"
+    },
+    {
+      "id": "fill",
+      "label": "Pick applicant and slot"
+    },
+    {
+      "id": "send",
+      "label": "Send the invite",
+      "irreversible": true
+    }
+  ]
+}

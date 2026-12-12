@@ -1,0 +1,357 @@
+# ruff: noqa: E501  (T0032 first cut; wrap later)
+"""Recipe mode with the workflow model (T0032): watch real work, print the probabilities, offer through the pet.
+
+Switch it on with PET_RECOGNISER=model (the default stays brain/recipe_live.py's item scorer):
+
+    PET_RECOGNISER=model demo/start_invoice_demo.sh
+
+It reads the frontmost app (Quartz), Preview's front document (AppleScript) and the front Chrome page over CDP
+(URL, title, heading, field labels and values, button clicks), feeds brain/workflow_model.py and
+
+  - prints every observation with the probabilities of the stored workflows (recipes/workflows/*.json),
+  - prints the candidates once a stored workflow is likely, and the definitive one at 90 %,
+  - sends ONE `pet:suggest` when a workflow is definitive and its steps happened in order.
+  - T0035: before that, while it is unsure, sends `pet:candidates` (the notch shows a marble ×N and, on hover,
+    the list). `pet:pick` from that list (or its search) offers that workflow at once.
+
+Env: PET_DECIDE=0 turns the decision model off (gpt-6-luna, asked once per unknown document or screen).
+     WATCH_FRONT_FILE: a JSON file {"bundle", "title"} read instead of asking macOS (scripted checks only).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+import time
+import uuid
+from pathlib import Path
+
+from brain import workflow_model as wm
+from brain.recipe_live import CDP, MUTE_S, ROOT, RecipeWatch
+
+POLL_S, SETTLE_S = 0.5, 1.2
+CHROME, PREVIEW = "com.google.Chrome", "com.apple.Preview"
+DOC_DIRS = [Path(os.getenv("INVOICES_DIR", Path.home() / "Desktop" / "Invoices")), ROOT / "demo" / "invoices"]
+FRONT_FILE = os.getenv("WATCH_FRONT_FILE")
+
+READ_PAGE = """() => {
+  if (!window.__wf) {
+    window.__wf = {clicks: []};
+    document.addEventListener('click', e => {
+      const b = e.target.closest('button,[role=button],input[type=submit]');
+      if (b) window.__wf.clicks.push((b.innerText || b.value || '').trim().slice(0, 60));
+    }, true);
+  }
+  const lab = el => {
+    const l = el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+    let t = '';
+    if (l) t = [...l.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').trim() || l.innerText.trim();
+    return t || el.getAttribute('aria-label') || el.placeholder || el.name || '';
+  };
+  const els = [...document.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=submit]),select,textarea')].filter(e => e.offsetParent !== null);
+  const fields = els.map(e => ({
+    label: lab(e),
+    value: e.tagName === 'SELECT' ? ((e.selectedOptions[0] && e.value !== '') ? e.selectedOptions[0].text : '') : e.value,
+    kind: e.tagName === 'SELECT' ? 'choice' : (e.type === 'date' ? 'date' : 'text'),
+    focus: document.activeElement === e,
+  }));
+  return {url: location.href.split('?')[0], title: document.title, visible: document.visibilityState === 'visible', focused: document.hasFocus(),
+          heading: (document.querySelector('h1') || {}).innerText || '', fields, clicks: window.__wf.clicks.splice(0)};
+}"""
+
+
+def say(msg: str = "") -> None:
+    print(f"[wf] {msg}" if msg else "", flush=True)
+
+
+def front_app() -> tuple[str, str]:
+    if FRONT_FILE:
+        try:
+            d = json.loads(Path(FRONT_FILE).read_text())
+            return d.get("bundle", ""), d.get("title", "")
+        except (OSError, ValueError):
+            return "", ""
+    import Quartz
+    from AppKit import NSRunningApplication
+    wins = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID)
+    for w in wins or []:
+        if w.get("kCGWindowLayer") == 0:
+            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(w["kCGWindowOwnerPID"])
+            return (app.bundleIdentifier() if app else "") or "", w.get("kCGWindowOwnerName", "")
+    return "", ""
+
+
+def preview_doc() -> str:
+    if FRONT_FILE:
+        return front_app()[1]
+    out = subprocess.run(["osascript", "-e", 'tell application "Preview" to get name of front document'], capture_output=True, text=True, timeout=3)
+    return out.stdout.strip()
+
+
+def doc_text(name: str) -> str | None:
+    """First page of the open document, for the decision model's "what kind of document is this?"."""
+    for d in DOC_DIRS:
+        f = d / name
+        if f.exists() and f.suffix.lower() == ".pdf":
+            try:
+                from pypdf import PdfReader
+                return " · ".join((PdfReader(f).pages[0].extract_text() or "").split("\n"))[:700] or None
+            except Exception:  # an unreadable PDF: no question is asked
+                return None
+    return None
+
+
+class SafeDecider:
+    """The decision model, but a failed call (no key, timeout) never stops the watching."""
+
+    def __init__(self, M: wm.Model) -> None:
+        self.inner = wm.RealDecider(M)
+
+    def doc(self, e: dict, M: wm.Model) -> dict:
+        try:
+            dist = self.inner.doc(e, M)
+            say(f"   asked the decision model: what kind of document is '{e.get('title')}'? -> " + ", ".join(f"{k} {v:.0%}" for k, v in sorted(dist.items(), key=lambda x: -x[1])[:2]))
+            return dist
+        except Exception as err:
+            say(f"   decision model failed (document): {err!r:.120}")
+            return {}
+
+    def screen(self, e: dict, tree: dict, M: wm.Model) -> tuple[dict, dict]:
+        try:
+            dist, lmap = self.inner.screen(e, tree, M)
+            say("   asked the decision model: which stored screen is this? -> " + ", ".join(f"{k} {v:.0%}" for k, v in sorted(dist.items(), key=lambda x: -x[1])[:2]))
+            return dist, lmap
+        except Exception as err:
+            say(f"   decision model failed (screen): {err!r:.120}")
+            return {"none": 1.0}, {}
+
+
+AGENT_FOR = "invoice_to_erp"  # the one workflow with an agent today (recipe_live's takeover)
+
+
+class WorkflowWatch(RecipeWatch):
+    def __init__(self, send, agent_active=lambda _on: None) -> None:
+        super().__init__(send, agent_active)
+        spec = wm.load_spec(ROOT / "recipes")
+        bg_file = ROOT / "recipes" / "background.json"  # rates measured once from a real recording (numbers only)
+        bg = json.loads(bg_file.read_text()) if bg_file.exists() else wm.BG_DEFAULT
+        self.M = wm.Model(wm.open_db(bg, spec))
+        self.decide = os.getenv("PET_DECIDE", "1") != "0"
+        self.items = {i.key: i for i in self.search_items()}  # T0035: name and apps per workflow, for the pet
+        self.sent_cands: tuple = ()  # T0035: what the pet shows now, so an unchanged list is not sent again
+        self._fresh()
+        say(f"{len(self.M.wfs)} stored workflows: " + ", ".join(self.M.wfs))
+        say(f"background rates: {'measured' if bg.get('measured') else 'defaults'} · decision model: {'on' if self.decide else 'off'} · "
+            f"candidates from {self.M.par['show_at']:.0%}, definitive at {self.M.par['offer_at']:.0%} · accept starts the agent for the invoice workflow")
+
+    def _fresh(self) -> None:
+        self.live = wm.Live(self.M, seq_gate=True, decider=SafeDecider(self.M) if self.decide else None)
+        self.t0 = time.time()
+        self.key: tuple | None = None
+        self.base: dict[str, dict[str, str]] = {}   # url -> {label: value} as last seen
+        self.pending: dict[tuple, tuple] = {}       # (url, label) -> (value, kind, since)
+        self.page_sig: dict[str, tuple[str, float]] = {}  # url -> (what the page showed, when that last changed)
+        self.printed = 0
+        self.stage = "quiet"
+        self.answered: set[str] = set()             # workflows the human already answered an offer for, this session
+        self.reset_at = 0.0
+
+    # ---- one look at the screen (runs in a thread: Quartz, AppleScript and the decision model may block) ----
+
+    def _feed(self, **e) -> None:
+        e["t"] = time.time() - self.t0
+        self.live.feed(e)
+
+    def _tick(self, pages: list[dict]) -> None:
+        bundle, app = front_app()
+        page = None
+        if bundle == CHROME:
+            page = self._front_page(pages)
+            key = (bundle, page["title"], page["url"]) if page else (bundle, app, None)
+        elif bundle == PREVIEW:
+            key = (bundle, preview_doc() or app, None)
+        else:
+            key = (bundle, app, None)
+        if key != self.key:
+            self.key = key
+            self._feed(kind="window", bundle=key[0], title=key[1], url=key[2], doc_text=doc_text(key[1]) if bundle == PREVIEW else None)
+            if page and page["fields"]:
+                self._feed(kind="ax_tree", heading=page["heading"], labels=[f["label"] for f in page["fields"]])
+                self.base.setdefault(page["url"], {f["label"]: f["value"] for f in page["fields"]})  # what was there before we watched is no evidence
+            else:
+                self.live.flush()
+        if page:
+            self._fields(page)
+            for label in page["clicks"]:
+                self._feed(kind="ax_click", label=label)
+
+    def _front_page(self, pages: list[dict]) -> dict | None:
+        """The Chrome page the person is on: the focused one, else the visible one that changed last (several windows)."""
+        now = time.time()
+        for p in pages:
+            sig = json.dumps([p["title"], p["fields"], p["clicks"]], sort_keys=True)
+            if self.page_sig.get(p["url"], ("", 0.0))[0] != sig:
+                self.page_sig[p["url"]] = (sig, now)
+        visible = [p for p in pages if p["visible"]]
+        focused = [p for p in visible if p["focused"]]
+        return (focused or sorted(visible, key=lambda p: -self.page_sig[p["url"]][1]) or [None])[0]
+
+    def _fields(self, page: dict) -> None:
+        url, now = page["url"], time.time()
+        base = self.base.setdefault(url, {f["label"]: f["value"] for f in page["fields"]})
+        changed = [f for f in page["fields"] if f["value"] != base.get(f["label"], "")]
+        if len(changed) > 1 and not any((url, f["label"]) in self.pending for f in changed):
+            # several fields changed at once: one pick filled the others (the supplier fills the bank details). Count the pick only.
+            lead = next((f for f in changed if f["focus"]), None) or next((f for f in changed if f["kind"] == "choice"), changed[0])
+            for f in changed:
+                if f is not lead:
+                    base[f["label"]] = f["value"]
+            changed = [lead]
+        for f in changed:
+            k = (url, f["label"])
+            if not f["value"]:
+                base[f["label"]] = ""
+                self.pending.pop(k, None)
+                continue
+            old = self.pending.get(k)
+            if old is None or old[0] != f["value"]:
+                old = self.pending[k] = (f["value"], f["kind"], now)
+            if f["kind"] != "text" or not f["focus"] or now - old[2] >= SETTLE_S:  # typed text counts once the person pauses or leaves the field
+                self._feed(kind="ax_value", label=f["label"], shape=f["kind"] if f["kind"] != "text" else wm.shape(f["value"]), value=None)
+                base[f["label"]] = f["value"]
+                self.pending.pop(k, None)
+
+    # ---- what the terminal shows ----
+
+    def _print(self) -> None:
+        lv, M = self.live, self.M
+        for t, what, ranked, p_none, p_other in lv.trace[self.printed:]:
+            say()
+            say(f"{t:6.1f}s  {what}")
+            for p, w in ranked:
+                if p >= 0.01:
+                    n = round(p * 24)
+                    say(f"         {M.wfs[w]['name'][:42]:42} {'█' * n}{'░' * (24 - n)} {p:4.0%}")
+            say(f"         (form work that is not stored {p_other:.0%} · nothing {p_none:.0%})")
+        self.printed = len(lv.trace)
+        stage, detail = self._stage()
+        if (stage, detail) != self.stage:
+            self.stage = (stage, detail)
+            if stage != "quiet":
+                say(f"   >>> {stage.upper()}: {detail}")
+
+    def _stage(self) -> tuple[str, str]:
+        lv, M = self.live, self.M
+        ranked = sorted(((lv.p[w], w) for w in M.wfs), reverse=True)
+        top_p, top = ranked[0]
+        if top_p >= M.par["offer_at"]:
+            hold = "the document has not been opened" if "source" not in lv.seen[top] else "no field filled yet" if lv.ready[top] < 1 else ""
+            return "definitive", f"{M.wfs[top]['name']} ({top_p:.0%}) · {lv.pet_line(top)} · " + (f"offer held: {hold}" if hold else "would offer now")
+        if sum(p for p, _ in ranked) >= M.par["show_at"]:
+            return "candidates", "  |  ".join(f"{M.wfs[w]['name']} {lv.p[w]:.0%}" for w in lv.candidates())
+        return "quiet", ""
+
+    # ---- the loop ----
+
+    async def _loop(self) -> None:
+        from playwright.async_api import async_playwright
+        self._fresh()
+        async with async_playwright() as pw:
+            browser = None
+            while True:
+                await asyncio.sleep(POLL_S)
+                if self.run:  # the agent is working: its clicks are not the person's
+                    continue
+                pages = []
+                try:
+                    if browser is None or not browser.is_connected():
+                        browser = await pw.chromium.connect_over_cdp(CDP)
+                    for ctx in browser.contexts:
+                        for p in ctx.pages:
+                            if p.url.startswith("http"):
+                                pages.append(await p.evaluate(READ_PAGE))
+                except Exception as err:  # Chrome not up yet, or a page navigated while we read it
+                    if "navigat" not in repr(err) and "context" not in repr(err):
+                        say(f"cannot read Chrome yet: {err!r:.120}")
+                        browser = None
+                        await asyncio.sleep(3)
+                    continue
+                try:
+                    await asyncio.to_thread(self._tick, pages)
+                except Exception as err:
+                    say(f"could not read the screen: {err!r:.160}")
+                    continue
+                self._print()
+                await self._candidates()  # T0035
+                lv = self.live
+                if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until):
+                    await self._offer(lv.offered[1])
+                if lv.finished and not self.reset_at:
+                    self.reset_at = time.time() + 4
+                if self.reset_at and time.time() >= self.reset_at and not self.offer:
+                    say("   the workflow was finished by hand: starting a fresh session")
+                    self._fresh()
+
+    async def _candidates(self) -> None:
+        """T0035: the likely workflows while it is not sure (stage 'candidates'), at most 4; [] clears them."""
+        lv, M = self.live, self.M
+        quiet = self.run or self.offer or self.off or time.monotonic() < self.muted_until
+        keys = [] if quiet or self._stage()[0] != "candidates" else lv.candidates()[:4]
+        sig = tuple((w, round(lv.p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
+        if sig == self.sent_cands:
+            return
+        self.sent_cands = sig
+        await self.send({"type": "pet:candidates", "candidates": [
+            {"key": w, "name": M.wfs[w]["name"], "p": round(lv.p[w], 2), "apps": self.items[w].apps if w in self.items else ["browser"]} for w in keys]})
+
+    async def pick(self, msg: dict) -> None:
+        """T0035: the user picked a workflow in the maybe list or its search: offer it now, even if muted."""
+        w = msg.get("key")
+        if w not in self.M.wfs or self.run or self.offer:
+            say(f"   >>> PICK {w!r} ignored" + (" (not a stored workflow)" if w not in self.M.wfs else " (busy)"))
+            return
+        say(f"   >>> PICKED from the {msg.get('from', 'list')}: {self.M.wfs[w]['name']}")
+        self.answered.discard(w)
+        self.muted_until = 0.0
+        await self._offer(w)
+
+    async def _offer(self, w: str) -> None:
+        if self.sent_cands:  # T0035: sure now (or picked): the guesses go
+            self.sent_cands = ()
+            await self.send({"type": "pet:candidates", "candidates": []})
+        d, lv = self.M.wfs[w], self.live
+        self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w}
+        msg = f"This looks like: {d['name']}. {lv.pet_line(w).capitalize()}. Shall I finish it?"
+        say(f"   >>> OFFER to the pet: {msg}")
+        await self.send({
+            "type": "pet:suggest", "suggestionId": self.offer["id"], "origin": "recall", "skillId": w, "sopReady": True, "message": msg,
+            "eligibleCount": 1, "traceId": None, "choices": ["accept", "not_now", "never"], "workflowName": d["name"], "workflowKey": w,
+            "steps": [{"label": label, "app": "sheet" if i == 0 else "browser"} for i, (_sid, label, _irr) in enumerate(d["steps"])],
+        })
+
+    async def _run(self) -> None:
+        await super()._run()  # the takeover of recipe_live: the CUA agent books the open invoices
+        say("   the agent is done: starting a fresh session")
+        self._fresh()
+
+    async def choice(self, msg: dict) -> None:
+        if not self.offer or msg.get("suggestionId") != self.offer["id"]:
+            return
+        choice, w, self.offer = msg.get("choice"), self.offer["item"], None
+        self.answered.add(w)
+        if choice == "accept" and w == AGENT_FOR:
+            say("   >>> ACCEPTED: the agent takes over. Watching pauses until it is done.")
+            self.run = {"id": "starting"}  # no second offer while it starts
+            self.run_task = asyncio.create_task(self._run())  # never block the pet's socket: Stop must get through
+            return
+        if choice == "accept":
+            say("   >>> ACCEPTED, but no agent exists for this workflow yet. Carry on by hand.")
+        elif choice == "never":
+            self.off = True
+            say("   >>> NEVER: no more offers in this session")
+        else:
+            self.muted_until = time.monotonic() + MUTE_S
+            say(f"   >>> {choice}: quiet for {MUTE_S // 60} minutes")
+        await self.send({"type": "watch:state", "watching": True})

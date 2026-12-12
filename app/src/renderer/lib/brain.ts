@@ -1,5 +1,5 @@
-// Talks to the brain at ws://127.0.0.1:8787/pet and reconnects until it answers. Stage mode and ?brain=off
-// play the scripted demo locally with the same engine the fake brain uses.
+// Talks to the brain at ws://127.0.0.1:8787/pet and reconnects until it answers. ?brain=off
+// plays the scripted demo locally with the same engine the fake brain uses.
 import type { BrainMsg, PetMsg } from '../../shared/protocol';
 import { createEngine } from '../../shared/engine.js';
 

@@ -44,6 +44,8 @@ export interface Quiet { caseId: string; name: string; days: number; /** set: ad
  *  `action` is empty if Marble knows the steps but cannot do them. */
 export interface Pattern { count: number; steps: string[]; action: string; again: boolean; like?: string; now?: string }
 export interface Send { action: string; label: string; text: string }
+/** T0035: a process the model thinks likely but is not sure of (or a search hit). p = 0..1. thumb = data URL or path. */
+export interface Candidate { key: string; name: string; p: number; apps: Array<'sheet' | 'pdf' | 'browser'>; thumb?: string }
 export interface Forecast {
   /** First messages to several new people: the brain words the card (`opening`, `offer`), there are no steps. */ batch?: boolean;
   caseId: string; name: string; status: 'thinking' | 'ready' | 'acting' | 'ask' | 'finished';
@@ -82,7 +84,10 @@ export type BrainMsg =
   | ({ type: 'home:state' } & Home)
   | ({ type: 'forecast:state' } & Forecast)
   | { type: 'forecast:due'; people: Quiet[]; pattern?: Pattern }
-  | { type: 'forecast:clear' };
+  | { type: 'forecast:clear' }
+  // T0035: likely processes below the offer threshold (empty = clear), and the answer to a search
+  | { type: 'pet:candidates'; candidates: Candidate[] }
+  | { type: 'search:result'; query: string; hits: Candidate[] };
 
 export type PetMsg =
   | { type: 'watch:toggle'; watching: boolean }
@@ -111,4 +116,7 @@ export type PetMsg =
   | { type: 'forecast:dismiss' }
   | { type: 'forecast:finish'; planId?: string; scope?: 'plan' | 'conversation' }
   | { type: 'forecast:ok'; askId: string }
-  | { type: 'forecast:stop' };
+  | { type: 'forecast:stop' }
+  // T0035: open the offer for one likely process or search hit; search the stored processes in plain words
+  | { type: 'pet:pick'; key: string; from: 'candidate' | 'search' }
+  | { type: 'search:query'; query: string };
