@@ -261,6 +261,51 @@ def trace_run(report: RunReport, planned: int) -> None:
 # ---- the brain ----------------------------------------------------------------------------------
 
 
+def step_chips(tokens: list[str], limit: int = 3) -> list[dict]:
+    """The routine's key steps as short chips for the offer card (Copy name -> Paste -> Send).
+    Only steps a person would name; clicks into fields and outcome markers are left out."""
+    out: list[dict] = []
+    for tok in tokens:
+        parts = tok.split("|", 2)
+        if len(parts) != 3:
+            continue
+        app, act, el = parts
+        kind, _, name = el.partition(":")
+        name = name.strip("<>")
+        if act == "copy":
+            label = f"Copy {name}" if name and not name.startswith("param") else "Copy"
+        elif act == "paste":
+            label = "Paste"
+        elif act == "text_commit" and app == "spreadsheet":
+            label = f"Mark {name}" if name and not name.startswith("param") else "Update sheet"
+        elif act == "text_commit" and "message" in name:
+            label = "Write message"
+        elif act == "click" and kind == "button" and "send" in name:
+            label = "Send"
+        else:
+            continue
+        chip = {"label": label, "app": "sheet" if app == "spreadsheet" else "browser"}
+        if chip not in out:
+            out.append(chip)
+    # Room for three on the card: the hand-offs (copy, paste, send) say the most about the routine.
+    keep = [c for c in out if c["label"].split()[0] in ("Copy", "Paste", "Send")]
+    rest = [c for c in out if c not in keep]
+    return (keep + rest)[:limit]
+
+
+PET_SECONDS_PER_ROW = 6  # measured: the live e2e run does 8 leads in ~45 s
+
+
+def offer_estimate(mean_duration_s: float | None, n: int) -> dict | None:
+    """Minutes by hand (the user's own mean per lead) vs. the pet's measured pace, for n rows."""
+    if not mean_duration_s or n <= 0:
+        return None
+    return {
+        "byHandMin": max(1, round(mean_duration_s * n / 60)),
+        "petMin": max(1, round(PET_SECONDS_PER_ROW * n / 60)),
+    }
+
+
 class Brain:
     def __init__(
         self,
@@ -603,6 +648,8 @@ class Brain:
                 "eligibleCount": n,
                 "traceId": trace_id,
                 "choices": ["accept", "not_now", "never"],
+                "steps": step_chips(list(getattr(d.routine, "tokens", None) or cand.signature)),
+                "estimate": offer_estimate(getattr(d.routine, "mean_duration_s", None), n),
             }
         )
         log(f"offer {origin}: {cand.id} score {cand.confidence} remaining {n}")

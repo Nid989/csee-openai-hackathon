@@ -17,6 +17,8 @@ const petArg = process.argv.find((a) => a.startsWith('--pet='))?.slice(6);
 type PetKind = 'felix' | 'marble-cat';
 let pet: PetKind = petArg === 'marble-cat' ? 'marble-cat' : 'felix';
 let watching = true;
+// --cards=detailed: the design's full cards (chips, time saved, "What I did"); tray toggle.
+let detailed = process.argv.includes('--cards=detailed');
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let escRegistered = false;
@@ -25,7 +27,7 @@ function createWindow() {
   const display = screen.getPrimaryDisplay();
   const { bounds, workArea } = display;
   const menuBar = Math.max(24, workArea.y - bounds.y);
-  const query: Record<string, string> = { mode, pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}), ...(tokenArg ? { token: tokenArg } : {}) };
+  const query: Record<string, string> = { mode, pet, menuBar: String(menuBar), ...(notchArg ? { notch: notchArg } : {}), ...(tokenArg ? { token: tokenArg } : {}), ...(detailed ? { cards: 'detailed' } : {}) };
 
   if (mode === 'stage') {
     win = new BrowserWindow({
@@ -97,6 +99,7 @@ function buildTray() {
     { label: 'Felix', type: 'radio', checked: pet === 'felix', click: () => setPet('felix') },
     { label: 'Marble cat', type: 'radio', checked: pet === 'marble-cat', click: () => setPet('marble-cat') },
     { type: 'separator' },
+    { label: 'Detailed cards', type: 'checkbox', checked: detailed, click: () => { detailed = !detailed; send('cards:detailed', detailed); buildTray(); } },
     { label: 'Review routines', enabled: watching, click: () => send('review:open') },
     { label: 'Restart demo', click: () => send('demo:restart') },
     { label: 'Quit Pet', role: 'quit' },

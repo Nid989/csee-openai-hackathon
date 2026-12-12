@@ -11,6 +11,8 @@ import { moodOf, type View } from '../lib/state';
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
+  /** The design's full cards (step chips, time saved, "What I did"); off = the minimal cards. */
+  detailed?: boolean;
   send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review') => void;
 }
 
@@ -18,7 +20,7 @@ const NOTCH = launch.notch; // the idle island hides inside the hardware notch
 const EAR = 84;              // visible black beside the notch, room for two controls
 const PANEL = 400;
 
-export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered }: Props) {
+export function Overlay({ view, pet, width, height, menuBar, detailed = false, send, onWatch, onAnswered }: Props) {
   const { phase, run, question, rule, result, suggestion, preflight, review } = view;
   const routine = review?.[0];
   const [laterId, setLaterId] = useState<string | null>(null); // a parked question the user put aside
@@ -35,7 +37,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : routine && !acting ? 'review'
     : null;
   const cardH = card === 'question' ? 44 + (question!.options.length + 2) * 40
-    : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76 : card ? 60 : 0;
+    : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76
+    : card === 'offer' && detailed ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0)
+    : card === 'save' && detailed && view.did?.length ? 60 + 16 + view.did.length * 20
+    : card ? 60 : 0;
 
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
   // (T0014). Watching comes back from the tray or Cmd+Shift+.
@@ -91,7 +96,23 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           </div>
 
           {card === 'offer' && suggestion && (
-            <Card>
+            <Card top={detailed && (
+              <>
+                {!!suggestion.steps?.length && (
+                  <div className="chips">
+                    {suggestion.steps.map((c, i) => (
+                      <span key={c.label} className="chip-wrap">
+                        {i > 0 && <Arrow />}
+                        <span className="chip glass-pill"><AppGlyph app={c.app} />{c.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {suggestion.estimate && (
+                  <div className="estimate"><span>{suggestion.eligible} left</span><span>About {suggestion.estimate.byHandMin} min by hand, {suggestion.estimate.petMin} min for me</span></div>
+                )}
+              </>
+            )}>
               <Line title={suggestion.message} />
               <Actions
                 no={{ label: 'Not now', onClick: () => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }) }}
@@ -142,7 +163,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
 
           {card === 'save' && result && (
-            <Card>
+            <Card top={detailed && !!view.did?.length && (
+              <div className="did">
+                <span className="did-title">What I did</span>
+                {view.did.map((d, i) => <span key={d} className="did-row"><span className="did-n">{i + 1}</span>{d}</span>)}
+              </div>
+            )}>
               <Line
                 title="Save as skill?"
                 sub={result.removed?.length ? <><span className="warn">!</span>removed: {result.removed.join(', ')}</>
@@ -196,8 +222,19 @@ function GlassFilter() {
   );
 }
 
-function Card({ children }: { children: ReactNode }) {
-  return <div className="panel"><div className="panel-foot">{children}</div></div>;
+function Card({ children, top }: { children: ReactNode; top?: ReactNode }) {
+  return <div className="panel">{top}<div className="panel-foot">{children}</div></div>;
+}
+
+function Arrow() {
+  return <svg className="chip-arrow" width="12" height="10" viewBox="0 0 12 10" aria-hidden="true"><path d="M1 5h9M6.5 1.5 10 5 6.5 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+/** Neutral app marks (no brand logos): a grid for the sheet, a globe for the browser. */
+function AppGlyph({ app }: { app: 'sheet' | 'browser' }) {
+  return app === 'sheet'
+    ? <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M1.5 5.5h11M1.5 9h11M5.5 5.5v7" stroke="currentColor" strokeWidth="1.2" /></svg>
+    : <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M1.5 7h11M7 1.5c-2.4 3-2.4 8 0 11M7 1.5c2.4 3 2.4 8 0 11" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg>;
 }
 
 function Line({ title, sub, small }: { title: string; sub?: ReactNode; small?: boolean }) {

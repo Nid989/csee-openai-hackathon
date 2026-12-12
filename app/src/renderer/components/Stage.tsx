@@ -6,6 +6,7 @@ import { Marble } from '../pets/Marble';
 import type { View } from '../lib/state';
 import { PREVIEWS } from '../lib/previews';
 import type { Source } from '../lib/brain';
+import { launch } from '../lib/host';
 
 const W = 1440, H = 900, MENU = 34;
 
@@ -91,7 +92,7 @@ export function Stage({ view, pet, source, send, onWatch, onAnswered, onPet, onR
           <Marble size={52} theme={pet} />
         </div>
 
-        <Overlay view={view} pet={pet} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} onAnswered={onAnswered} />
+        <Overlay view={view} pet={pet} detailed={launch.detailed} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} onAnswered={onAnswered} />
       </div>
 
       <div className="controls">

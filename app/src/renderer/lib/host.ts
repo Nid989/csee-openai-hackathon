@@ -12,12 +12,13 @@ export interface PetHost {
   onEscape(fn: () => void): Off;
   onRestart(fn: () => void): Off;
   onReview(fn: () => void): Off;
+  onDetailed(fn: (on: boolean) => void): Off;
 }
 
 const noop = () => () => {};
 export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
   setHit() {}, setRects() {}, setRunActive() {}, setPet() {}, watchChanged() {},
-  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop, onReview: noop,
+  onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop, onReview: noop, onDetailed: noop,
 };
 
 const params = new URLSearchParams(location.search);
@@ -29,4 +30,6 @@ export const launch = {
   notch: Number(params.get('notch')) || 200,
   useBrain: params.get('brain') !== 'off',
   preview: params.get('preview'),
+  /** The design's full cards (chips, time saved, "What I did"); tray: Detailed cards. */
+  detailed: params.get('cards') === 'detailed',
 };

@@ -11,12 +11,15 @@ export interface Target { fx: number; fy: number }
 export interface Draft { rowId: string; name: string; text: string }
 export interface Flag { rowId: string; issue: string }
 export interface Option { id: string; label: string; evidence: string[] }
+/** A key step of the offered routine, shown as a chip on the detailed offer card. */
+export interface Chip { label: string; app: 'sheet' | 'browser' }
+export interface Estimate { byHandMin: number; petMin: number }
 /** A routine the after-review found in the watch session (T0015). */
 export interface Routine { id: string; name: string; summary: string; count: number; totalS: number; offeredLive: boolean }
 
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
-  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'> }
+  | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'>; steps?: Chip[]; estimate?: Estimate | null }
   | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
   | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; rowId?: string }
   | { type: 'run:question'; runId: string; questionId: string; rowId: string; prompt: string; options: Option[] }

@@ -16,6 +16,7 @@ export function App() {
   const [view, dispatch] = useReducer(reducer, initialView);
   const [pet, setPet] = useState<PetKind>(launch.pet);
   const [source, setSource] = useState<Source>('demo');
+  const [detailed, setDetailed] = useState(launch.detailed);
   const [size, setSize] = useState({ w: innerWidth, h: innerHeight });
   const brain = useRef<Brain | null>(null);
   const viewRef = useRef(view);
@@ -41,6 +42,7 @@ export function App() {
       host.onEscape(cancel),
       host.onRestart(() => b.restart()),
       host.onReview(() => b.send({ type: 'review:list' })),
+      host.onDetailed(setDetailed),
     ];
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
     const onResize = () => setSize({ w: innerWidth, h: innerHeight });
@@ -66,5 +68,5 @@ export function App() {
         onRestart={() => brain.current?.restart()} onPreview={(v) => dispatch({ kind: 'set', view: v })} />
     );
   }
-  return <Overlay view={view} pet={pet} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} />;
+  return <Overlay view={view} pet={pet} detailed={detailed} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} />;
 }

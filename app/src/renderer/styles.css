@@ -211,3 +211,14 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .ctl-primary { background: #2f6bff; border-color: #2f6bff; color: #fff; }
 .ctl-sep { width: 1px; height: 28px; background: #3a3d52; margin: 0 6px; }
 .source { margin-left: auto; font-size: 12px; color: #a7aac0; }
+
+/* Detailed cards (tray: Detailed cards): the design's step chips, time saved and "What I did". */
+.chips { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; overflow: hidden; }
+.chip-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.chip { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.chip-arrow { color: #8e8e93; }
+.estimate { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #c7c7cc; }
+.did { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; }
+.did-title { font-size: 12px; font-weight: 600; color: #c7c7cc; margin-bottom: 2px; }
+.did-row { display: flex; align-items: center; gap: 8px; }
+.did-n { width: 18px; height: 18px; flex: none; border-radius: 50%; background: rgba(255, 255, 255, 0.22); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }

@@ -1,11 +1,13 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Draft, Flag, Mood, Option, Phase, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Chip, Draft, Flag, Estimate, Mood, Option, Phase, Routine, Target } from '../../shared/protocol';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
 
 export interface View {
   phase: Phase;
-  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number };
+  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null };
+  /** Distinct actions of the current run, in order, for the detailed save card ("What I did"). */
+  did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
   run?: { id: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string };
   /** Names whose Send step ran, for the stage's mock sheet. */
@@ -28,7 +30,7 @@ export function reduce(view: View, msg: BrainMsg): View {
     case 'watch:state':
       return { phase: msg.watching ? 'watching' : 'off' };
     case 'pet:suggest':
-      return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount } };
+      return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount, steps: msg.steps, estimate: msg.estimate } };
     case 'run:preflight':
       return { phase: 'preflight', preflight: { runId: msg.runId, draftVersion: msg.draftVersion, drafts: msg.drafts, flagged: msg.flagged } };
     case 'run:progress': {
@@ -42,6 +44,7 @@ export function reduce(view: View, msg: BrainMsg): View {
         phase: view.phase === 'paused' ? 'paused' : 'working',
         run: { id: msg.runId, done: msg.done, total: msg.total, label: msg.label, target: msg.target ?? view.run?.target, parked: msg.parked, note: msg.note },
         sent: msg.label.startsWith('Send') && name && !sent.includes(name) ? [...sent, name] : sent,
+        did: addAction(view.did, msg.label.split(' · ')[0]),
       };
     }
     case 'run:question': {
@@ -81,6 +84,11 @@ export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resum
   if (what === 'question') return dropQuestions(view, (q) => q.id === view.question?.id);
   if (what === 'rule') return { ...view, rule: undefined };
   return view.result ? { ...view, phase: 'watching', result: { ...view.result, canSave: false } } : view;
+}
+
+function addAction(did: string[] | undefined, action: string): string[] {
+  const list = did ?? [];
+  return !action || list.includes(action) ? list : [...list, action];
 }
 
 /** Removes matching questions; the next queued one moves onto the card. */
