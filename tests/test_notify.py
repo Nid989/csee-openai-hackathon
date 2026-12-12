@@ -63,7 +63,7 @@ def test_message_is_one_work_package_with_bold_handles():
     assert "🔥" not in text
 
 
-def run_push(tmp_path, monkeypatch, versions):
+def run_push(tmp_path, monkeypatch, versions, actor=""):
     """Commit each task version in turn and run notify.py on every step; returns stdout chunks."""
 
     def git(*args):
@@ -74,6 +74,10 @@ def run_push(tmp_path, monkeypatch, versions):
     (tmp_path / "tasks").mkdir()
     path = tmp_path / "tasks" / "T0007-upload.md"
     monkeypatch.chdir(tmp_path)
+    if actor:
+        monkeypatch.setenv("GITHUB_ACTOR", actor)
+    else:
+        monkeypatch.delenv("GITHUB_ACTOR", raising=False)  # CI sets it
     before = notify.EMPTY_TREE
     for text in versions:
         path.write_text(text)
@@ -94,6 +98,13 @@ def test_push_prints_changes_without_webhook(tmp_path, monkeypatch, capsys):
         in out
     )
     assert "doing" not in out
+
+
+def test_message_names_the_github_user_who_pushed(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
+    run_push(tmp_path, monkeypatch, [task("doing", "- [ ] T0002 @ben: API")], actor="octocat")
+    out = capsys.readouterr().out
+    assert "**T0007 · Upload flow** · **@ana** · pushed by octocat · run git pull" in out
 
 
 def test_ticked_need_leaves_its_message_and_empty_message_goes(tmp_path, monkeypatch):

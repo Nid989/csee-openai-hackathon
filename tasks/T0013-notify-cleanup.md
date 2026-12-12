@@ -2,7 +2,7 @@
 id: T0013
 title: Notify bot groups by work package and deletes stale lines
 owner: "@Duysburg"
-status: doing
+status: done
 priority: medium
 paths: [notify.py, tests/test_notify.py, .github/workflows/notify.yml, .gitignore]
 ---
@@ -16,8 +16,10 @@ Webhook only, no bot account. The webhook cannot read the channel, so `notify.py
 
 ## For others
 - Nothing to do. A claimed task (owner changed) is posted again under the new handle, the `@unassigned` lines go.
+- Each message header says `pushed by <github-login>`: the user whose push triggered it (`GITHUB_ACTOR`). Edits keep the original pusher.
 
 ## Log
 - 22:30 created
 - 22:45 done: one message per task, no 🔥, stale lines edited out, empty messages deleted. 7 offline tests. Docs in README, BRIEFING, AGENTS updated.
 - 00:30 every bot message starts with @everyone (allowed_mentions everyone), so the whole team gets pinged. Edits do not ping again.
+- 02:45 header names the GitHub user who pushed (`pushed by <login>`, from GITHUB_ACTOR). 8 notify tests.
