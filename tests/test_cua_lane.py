@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-import executor.prototype_cua_graph as graph_mod
+import executor.cua_agent as graph_mod
 from brain.schema import RunPlan, Sop, SopNode, Subgoal
 from executor.api import RunHooks
 from executor.cua_lane import HAND_BACK_TEXT, CuaRun, run_plan_text, sheet_title

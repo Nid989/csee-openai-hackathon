@@ -9,7 +9,7 @@ step lanes (API -> selector -> vision, executor/run.py).
 How it maps onto the brain's run contract:
   * Scope: only `plan.records` that have an approved draft are handled, and the agent is told to send exactly
     `plan.drafts[id]`. Every other row is handed back untouched.
-  * The agent is the graph from executor/prototype_cua_graph.py (agent -> act -> ask). Unsure rows are parked
+  * The agent is the graph from executor/cua_agent.py (agent -> act -> ask). Unsure rows are parked
     and their questions asked one by one after the agent finishes everything else. Each LangGraph `interrupt()`
     becomes `hooks.on_question(Question(node_id="cua"))`; the brain shows it as the island's `cua:ask` card
     (options and/or a typed reply) and `answer(question_id, pick)` resumes the graph with `Command(resume=...)`.
@@ -38,10 +38,8 @@ from langgraph.types import Command
 from ai import tracing
 from brain.schema import Progress, Question, RunPlan, RunReport
 from executor.api import RunHooks
+from executor.cua_agent import Screen, Stopped, build_graph, image_items
 from executor.excel import ExcelBook
-from executor.prototype_cua_graph import build_graph
-from executor.prototype_cua_hitl import Stopped
-from executor.prototype_cua_lane import Screen, image_items
 
 HERE = Path(__file__).resolve().parent
 DB = HERE / ".cua" / "checkpoints.sqlite"

@@ -2,3 +2,6 @@
 __pycache__/
 .prototype-cua/
 .cua/
+# Throwaway CUA prototypes (local only; the lane uses executor/cua_agent.py)
+prototype_cua_*.py
+prototype_cua_sop.md
