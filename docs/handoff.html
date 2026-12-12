@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pet: learnings and hypotheses</title>
-<meta name="claude:search" content="A hackathon handoff for the Marble Cognition track, in Marble's cobalt blue and orange with glossy marbles. The start view shows eight marbles; each opens a sub-page: the flow as two animated GIFs, the agent and tool workflow diagram, Langfuse trace excerpts, workflow decisions, six hypotheses, real versus mocked parts, privacy and next steps. Like a product brief or pitch deck as a web page.">
+<meta name="claude:search" content="A hackathon handoff for the Marble Cognition track, in Marble's cobalt blue and orange with glossy marbles. The start view shows eight marbles; each opens a sub-page: the flow as two animated GIFs, the agent and tool workflow diagram (also raised on the start view), Langfuse trace excerpts, workflow decisions, six hypotheses, real versus mocked parts, privacy and next steps. Like a product brief or pitch deck as a web page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet">
 <style>
@@ -101,7 +101,16 @@ section{padding:44px 0}
 ol.num{list-style:none;counter-reset:n;padding:0;margin:12px 0 0;display:grid;gap:8px}
 ol.num li{counter-increment:n;display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;font-size:16px}
 ol.num li::before{content:counter(n);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--card);color:var(--acc);font-weight:700;font-size:14px}
-figure{margin:0}figure.plain img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line)}
+figure{margin:0}
+/* the diagram card that pops out */
+.pop{display:block;background:#fff;border-radius:22px;padding:clamp(8px,1.4vw,16px);box-shadow:0 34px 70px -24px rgba(14,26,51,.55),0 0 0 1px rgba(14,26,51,.06);transition:transform .25s,box-shadow .25s}
+.pop img{display:block;width:100%;height:auto}
+a.pop:hover,a.pop:focus-visible{transform:translateY(-6px);box-shadow:0 44px 80px -24px rgba(14,26,51,.6),0 0 0 1px rgba(14,26,51,.06)}
+a.pop:focus-visible{outline:3px solid var(--or);outline-offset:4px}
+.pop-sec{background:linear-gradient(180deg,var(--deep) 0 46%,transparent 46%);padding-top:40px}
+.pop-sec .lab{color:#ffb08f}.pop-sec h2{color:#fff;max-width:28ch}
+.lift{padding-top:0;margin-top:-58px;position:relative;z-index:2}
+@media(prefers-reduced-motion:reduce){.pop{transition:none}}
 pre{background:#0b1f55;color:#e9eefb;border-radius:14px;padding:14px 16px;font-size:13px;line-height:1.5;margin:8px 0 18px;overflow-x:auto}
 pre .c{color:#a8b4d0}pre .m{color:#ff8a5c;font-weight:700}
 table{border-collapse:collapse;width:100%;font-size:15px}
@@ -155,6 +164,13 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
    <div><b>The hard part is UX, not detection</b><span class="big">≤ 2 options</span><p>A suggestion must come fast, without interruption, and the user must take part in building the routine data set.</p></div>
    <div class="x"><b>Traces beat claims</b><span class="big">1 of 62</span><p>steps of our first "agent" used a model, although our coding agent called it heavily agentic. Every big change after that came from a trace.</p></div>
   </div>
+ </div></section>
+
+ <section class="pop-sec"><div class="w">
+  <p class="lab">How it works</p>
+  <h2>Model calls sit at the edges. Recognition in the middle is code.</h2>
+  <a class="pop" href="#agent" aria-label="Open the agent and tools page"><img src="handoff-assets/agent-workflow.svg" alt="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain computes P(workflow) from the User Routine database in code and calls a model only for free-text search, steering and new screens. The pet shows at most two options or one offer. On Do for me the CUA agent loops: gpt-6.2-sol reads a screenshot and calls a tool, cua-driver acts in the user's windows, questions wait for the end. Show me once adds a User Routine. Every part is traced in Langfuse."></a>
+  <p class="cap">Magenta marks a model call. Everything else is code, so recognition is fast, cheap and testable; the model works where the user's words come in and where the agent's hands act. <a href="#agent">More on the agent and its tools →</a></p>
  </div></section>
 
  <section class="band"><div class="w">
@@ -258,9 +274,9 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
    <i class="mb m-bl"></i>
   </div>
  </div></header>
- <section><div class="w">
-  <figure class="plain"><img src="handoff-assets/agent-workflow.svg" alt="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain computes P(workflow) from the User Routine database in code and calls a model only for free-text search, steering and new screens. The pet shows at most two options or one offer. On Do for me the CUA agent loops: gpt-6.2-sol reads a screenshot and calls a tool, cua-driver acts in the user's windows, questions wait for the end. Show me once adds a User Routine. Every part is traced in Langfuse."></figure>
-  <p class="cap">Orange marks a model call. Everything else is code: fast, cheap, testable.</p>
+ <section class="lift"><div class="w">
+  <figure class="pop"><img src="handoff-assets/agent-workflow.svg" alt="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain computes P(workflow) from the User Routine database in code and calls a model only for free-text search, steering and new screens. The pet shows at most two options or one offer. On Do for me the CUA agent loops: gpt-6.2-sol reads a screenshot and calls a tool, cua-driver acts in the user's windows, questions wait for the end. Show me once adds a User Routine. Every part is traced in Langfuse."></figure>
+  <p class="cap">Magenta marks a model call. Everything else is code: fast, cheap, testable.</p>
  </div></section>
  <section class="band"><div class="w">
   <div class="steps">
@@ -542,7 +558,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
  <section class="band"><div class="w pager"><a href="#privacy"><i class="mb m-pe"></i>← Privacy</a><a href="#">All pages →</a></div></section>
 </div>
 
-<footer><div class="w">v2 · 12 Dec 2026, 23:00 CET. Source: <code>docs/handoff.md</code>; where this page differs, the Markdown wins. Only mock apps and fictional people in the demo data. Colours after the Marble × Make it Exist brief.</div></footer>
+<footer><div class="w">v3 · 12 Dec 2026, 23:15 CET. Source: <code>docs/handoff.md</code>; where this page differs, the Markdown wins. Only mock apps and fictional people in the demo data. Colours after the Marble × Make it Exist brief.</div></footer>
 
 <script>
 {

@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-label="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain is mostly code: it computes P(workflow) after every event from the User Routine database and calls a model only for free-text search, steering and unsure moments. The pet in the notch shows at most two options or one offer. On Do for me, the CUA agent loops: gpt-6.2-sol reads a screenshot, calls a tool, cua-driver acts in the user's windows; questions wait for the end. Show me once records a new User Routine. Every part is traced in Langfuse." font-family="'DM Sans', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-label="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain is mostly code: it computes P(workflow) after every event from the User Routine database and calls a model only for free-text search, steering and unsure moments. The pet in the notch shows at most two options or one offer. On Do for me, the CUA agent loops: gpt-6.2-sol reads a screenshot, calls a tool, cua-driver acts in the user's windows; questions wait for the end. Show me once records a new User Routine. Every part is traced in Langfuse." font-family="'DM Sans', Overpass, Helvetica, Arial, sans-serif">
  <defs>
-  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#0e1a33"/></marker>
-  <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#e5502a"/></marker>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#13242e"/></marker>
+  <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#d6127e"/></marker>
  </defs>
  <rect width="1200" height="640" rx="14" fill="#ffffff"/>
 
- <g font-size="15" font-weight="800" fill="#0e1a33">
+ <g font-size="15" font-weight="800" fill="#13242e">
   <text x="20" y="66">Sensors (on the Mac)</text>
   <text x="300" y="66">Brain (Python, mostly code)</text>
   <text x="680" y="66">Pet in the notch</text>
@@ -13,129 +13,129 @@
  </g>
 
  <!-- 1 sensors -->
- <rect x="20" y="84" width="210" height="334" rx="10" fill="#eaf0fc"/>
- <g font-size="13" fill="#0e1a33">
+ <rect x="20" y="84" width="210" height="334" rx="10" fill="#e3f2f7"/>
+ <g font-size="13" fill="#13242e">
   <rect x="32" y="98" width="186" height="38" rx="6" fill="#fff"/><text x="44" y="122">Chrome DOM events</text>
   <rect x="32" y="144" width="186" height="38" rx="6" fill="#fff"/><text x="44" y="168">Excel cells · clipboard</text>
   <rect x="32" y="190" width="186" height="38" rx="6" fill="#fff"/><text x="44" y="214">Apple Accessibility</text>
   <rect x="32" y="236" width="186" height="38" rx="6" fill="#fff"/><text x="44" y="260">Screenshot per action</text>
   <rect x="32" y="282" width="186" height="38" rx="6" fill="#fff"/><text x="44" y="306">Notes · PDF invoices</text>
  </g>
- <rect x="32" y="340" width="186" height="64" rx="6" fill="#173a86"/>
+ <rect x="32" y="340" width="186" height="64" rx="6" fill="#a8551b"/>
  <g font-size="13" fill="#fff"><text x="44" y="364" font-weight="800">Deny list</text><text x="44" y="383">password managers</text><text x="44" y="398">send nothing</text></g>
 
  <!-- sensors -> brain -->
- <line x1="230" y1="200" x2="298" y2="200" stroke="#0e1a33" stroke-width="2" marker-end="url(#ar)"/>
- <text x="264" y="191" font-size="12" text-anchor="middle" fill="#4c5872">events</text>
+ <line x1="230" y1="200" x2="298" y2="200" stroke="#13242e" stroke-width="2" marker-end="url(#ar)"/>
+ <text x="264" y="191" font-size="12" text-anchor="middle" fill="#4a5a63">events</text>
 
  <!-- 2 brain -->
- <rect x="300" y="84" width="320" height="334" rx="10" fill="none" stroke="#0e1a33" stroke-width="2"/>
- <g font-size="13" fill="#0e1a33">
-  <rect x="314" y="98" width="292" height="58" rx="6" fill="#fff" stroke="#d5dbe8"/>
+ <rect x="300" y="84" width="320" height="334" rx="10" fill="none" stroke="#13242e" stroke-width="2"/>
+ <g font-size="13" fill="#13242e">
+  <rect x="314" y="98" width="292" height="58" rx="6" fill="#fff" stroke="#d9d6c4"/>
   <text x="326" y="121" font-weight="800">User Routine DB</text>
-  <text x="326" y="143" font-size="12" fill="#4c5872">recipes/*.json + miner (PrefixSpan, no LLM)</text>
+  <text x="326" y="143" font-size="12" fill="#4a5a63">recipes/*.json + miner (PrefixSpan, no LLM)</text>
 
-  <rect x="314" y="166" width="292" height="58" rx="6" fill="#fff" stroke="#0e1a33"/>
+  <rect x="314" y="166" width="292" height="58" rx="6" fill="#fff" stroke="#13242e"/>
   <text x="326" y="189" font-weight="800">workflow_model.py</text>
-  <text x="326" y="211" font-size="12" fill="#4c5872">P(workflow) after every event</text>
-  <rect x="490" y="176" width="106" height="20" rx="10" fill="#e5502a"/>
+  <text x="326" y="211" font-size="12" fill="#4a5a63">P(workflow) after every event</text>
+  <rect x="490" y="176" width="106" height="20" rx="10" fill="#d6127e"/>
   <text x="543" y="190" font-size="11" fill="#fff" text-anchor="middle">luna if unsure</text>
 
-  <rect x="314" y="234" width="292" height="52" rx="6" fill="#fff" stroke="#e5502a" stroke-width="2"/>
+  <rect x="314" y="234" width="292" height="52" rx="6" fill="#fff" stroke="#d6127e" stroke-width="2"/>
   <text x="326" y="255" font-weight="800">search.py</text>
-  <text x="326" y="275" font-size="12" fill="#4c5872">free text → a known workflow or none</text>
+  <text x="326" y="275" font-size="12" fill="#4a5a63">free text → a known workflow or none</text>
 
-  <rect x="314" y="296" width="292" height="52" rx="6" fill="#fff" stroke="#e5502a" stroke-width="2"/>
+  <rect x="314" y="296" width="292" height="52" rx="6" fill="#fff" stroke="#d6127e" stroke-width="2"/>
   <text x="326" y="317" font-weight="800">workflow_steer.py</text>
-  <text x="326" y="337" font-size="12" fill="#4c5872">typed words → adjusted steps</text>
+  <text x="326" y="337" font-size="12" fill="#4a5a63">typed words → adjusted steps</text>
 
-  <rect x="314" y="358" width="292" height="48" rx="6" fill="#fff" stroke="#0e1a33"/>
+  <rect x="314" y="358" width="292" height="48" rx="6" fill="#fff" stroke="#13242e"/>
   <text x="326" y="378" font-weight="800">guards</text>
-  <text x="326" y="396" font-size="12" fill="#4c5872">untrusted text wrapped, Review if irreversible</text>
+  <text x="326" y="396" font-size="12" fill="#4a5a63">untrusted text wrapped, Review if irreversible</text>
  </g>
- <line x1="460" y1="156" x2="460" y2="164" stroke="#0e1a33" stroke-width="2" marker-end="url(#ar)"/>
+ <line x1="460" y1="156" x2="460" y2="164" stroke="#13242e" stroke-width="2" marker-end="url(#ar)"/>
 
  <!-- brain <-> pet -->
- <line x1="680" y1="127" x2="622" y2="127" stroke="#0e1a33" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
- <text x="651" y="119" font-size="11" text-anchor="middle" fill="#4c5872">routine</text>
- <line x1="620" y1="195" x2="678" y2="195" stroke="#0e1a33" stroke-width="2" marker-end="url(#ar)"/>
- <text x="649" y="187" font-size="11" text-anchor="middle" fill="#4c5872">offer</text>
- <line x1="680" y1="290" x2="622" y2="290" stroke="#0e1a33" stroke-width="2" marker-end="url(#ar)"/>
- <text x="651" y="282" font-size="11" text-anchor="middle" fill="#4c5872">text</text>
+ <line x1="680" y1="127" x2="622" y2="127" stroke="#13242e" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+ <text x="651" y="119" font-size="11" text-anchor="middle" fill="#4a5a63">routine</text>
+ <line x1="620" y1="195" x2="678" y2="195" stroke="#13242e" stroke-width="2" marker-end="url(#ar)"/>
+ <text x="649" y="187" font-size="11" text-anchor="middle" fill="#4a5a63">offer</text>
+ <line x1="680" y1="290" x2="622" y2="290" stroke="#13242e" stroke-width="2" marker-end="url(#ar)"/>
+ <text x="651" y="282" font-size="11" text-anchor="middle" fill="#4a5a63">text</text>
 
  <!-- 3 pet -->
- <rect x="680" y="84" width="200" height="334" rx="22" fill="#0e1a33"/>
+ <rect x="680" y="84" width="200" height="334" rx="22" fill="#13242e"/>
  <g font-size="13" fill="#fff">
   <text x="698" y="122">maybe: ≤ 2 + search</text>
-  <line x1="698" y1="140" x2="862" y2="140" stroke="#24345e"/>
+  <line x1="698" y1="140" x2="862" y2="140" stroke="#2f4552"/>
   <text x="698" y="170">one offer at 95 %</text>
-  <text x="698" y="188" font-size="12" fill="#a8b4d0">steps + steer field</text>
-  <line x1="698" y1="204" x2="862" y2="204" stroke="#24345e"/>
-  <rect x="698" y="218" width="96" height="28" rx="14" fill="#fff"/><text x="746" y="237" fill="#0e1a33" text-anchor="middle" font-weight="800">Do for me</text>
+  <text x="698" y="188" font-size="12" fill="#a9bcc4">steps + steer field</text>
+  <line x1="698" y1="204" x2="862" y2="204" stroke="#2f4552"/>
+  <rect x="698" y="218" width="96" height="28" rx="14" fill="#fff"/><text x="746" y="237" fill="#13242e" text-anchor="middle" font-weight="800">Do for me</text>
   <rect x="698" y="256" width="124" height="28" rx="14" fill="none" stroke="#fff"/><text x="760" y="275" text-anchor="middle">Show me once</text>
-  <line x1="698" y1="300" x2="862" y2="300" stroke="#24345e"/>
+  <line x1="698" y1="300" x2="862" y2="300" stroke="#2f4552"/>
   <text x="698" y="328">answer questions</text>
-  <line x1="698" y1="346" x2="862" y2="346" stroke="#24345e"/>
+  <line x1="698" y1="346" x2="862" y2="346" stroke="#2f4552"/>
   <text x="698" y="374">save as User Routine</text>
-  <text x="698" y="394" font-size="12" fill="#a8b4d0">each step: Action or Review</text>
+  <text x="698" y="394" font-size="12" fill="#a9bcc4">each step: Action or Review</text>
  </g>
 
  <!-- pet <-> agent -->
- <line x1="880" y1="232" x2="928" y2="232" stroke="#0e1a33" stroke-width="2" marker-end="url(#ar)"/>
- <text x="904" y="224" font-size="11" text-anchor="middle" fill="#4c5872">steps</text>
- <line x1="930" y1="324" x2="882" y2="324" stroke="#0e1a33" stroke-width="2" marker-end="url(#ar)"/>
- <text x="906" y="316" font-size="11" text-anchor="middle" fill="#4c5872">ask</text>
+ <line x1="880" y1="232" x2="928" y2="232" stroke="#13242e" stroke-width="2" marker-end="url(#ar)"/>
+ <text x="904" y="224" font-size="11" text-anchor="middle" fill="#4a5a63">steps</text>
+ <line x1="930" y1="324" x2="882" y2="324" stroke="#13242e" stroke-width="2" marker-end="url(#ar)"/>
+ <text x="906" y="316" font-size="11" text-anchor="middle" fill="#4a5a63">ask</text>
 
  <!-- 4 agent -->
- <rect x="930" y="84" width="250" height="334" rx="10" fill="none" stroke="#0e1a33" stroke-width="2"/>
+ <rect x="930" y="84" width="250" height="334" rx="10" fill="none" stroke="#13242e" stroke-width="2"/>
  <g font-size="13">
-  <rect x="946" y="98" width="120" height="54" rx="8" fill="#e5502a"/>
+  <rect x="946" y="98" width="120" height="54" rx="8" fill="#d6127e"/>
   <text x="1006" y="121" fill="#fff" text-anchor="middle" font-weight="800">agent</text>
   <text x="1006" y="140" fill="#fff" text-anchor="middle" font-size="12">gpt-6.2-sol</text>
 
-  <rect x="946" y="206" width="120" height="54" rx="8" fill="#fff" stroke="#0e1a33"/>
-  <text x="1006" y="229" fill="#0e1a33" text-anchor="middle" font-weight="800">act</text>
-  <text x="1006" y="248" fill="#4c5872" text-anchor="middle" font-size="12">cua-driver</text>
+  <rect x="946" y="206" width="120" height="54" rx="8" fill="#fff" stroke="#13242e"/>
+  <text x="1006" y="229" fill="#13242e" text-anchor="middle" font-weight="800">act</text>
+  <text x="1006" y="248" fill="#4a5a63" text-anchor="middle" font-size="12">cua-driver</text>
 
-  <rect x="1084" y="206" width="82" height="54" rx="8" fill="#fff" stroke="#0e1a33"/>
-  <text x="1125" y="229" fill="#0e1a33" text-anchor="middle" font-weight="800">ask</text>
-  <text x="1125" y="248" fill="#4c5872" text-anchor="middle" font-size="12">at the end</text>
+  <rect x="1084" y="206" width="82" height="54" rx="8" fill="#fff" stroke="#13242e"/>
+  <text x="1125" y="229" fill="#13242e" text-anchor="middle" font-weight="800">ask</text>
+  <text x="1125" y="248" fill="#4a5a63" text-anchor="middle" font-size="12">at the end</text>
  </g>
- <line x1="984" y1="152" x2="984" y2="204" stroke="#e5502a" stroke-width="2" marker-end="url(#am)"/>
- <text x="978" y="183" font-size="11" text-anchor="end" fill="#4c5872">call</text>
- <line x1="1030" y1="206" x2="1030" y2="154" stroke="#0e1a33" stroke-width="2" marker-end="url(#ar)"/>
- <text x="1036" y="183" font-size="11" fill="#4c5872">screenshot</text>
- <path d="M1066 140 C1110 140 1125 170 1125 204" fill="none" stroke="#e5502a" stroke-width="2" marker-end="url(#am)"/>
- <text x="1110" y="132" font-size="11" fill="#4c5872">ask_human</text>
- <rect x="946" y="276" width="220" height="128" rx="8" fill="#eaf0fc"/>
- <g font-size="12" fill="#0e1a33">
+ <line x1="984" y1="152" x2="984" y2="204" stroke="#d6127e" stroke-width="2" marker-end="url(#am)"/>
+ <text x="978" y="183" font-size="11" text-anchor="end" fill="#4a5a63">call</text>
+ <line x1="1030" y1="206" x2="1030" y2="154" stroke="#13242e" stroke-width="2" marker-end="url(#ar)"/>
+ <text x="1036" y="183" font-size="11" fill="#4a5a63">screenshot</text>
+ <path d="M1066 140 C1110 140 1125 170 1125 204" fill="none" stroke="#d6127e" stroke-width="2" marker-end="url(#am)"/>
+ <text x="1110" y="132" font-size="11" fill="#4a5a63">ask_human</text>
+ <rect x="946" y="276" width="220" height="128" rx="8" fill="#e3f2f7"/>
+ <g font-size="12" fill="#13242e">
   <text x="958" y="297" font-weight="800" font-size="13">tools the model may call</text>
   <text x="958" y="318">screenshot · click · type_text</text>
   <text x="958" y="336">press_key · scroll</text>
   <text x="958" y="354">report_unsure · finish</text>
-  <text x="958" y="378" fill="#4c5872">acts in the user's own Excel and</text>
-  <text x="958" y="394" fill="#4c5872">Chrome windows, in the background</text>
+  <text x="958" y="378" fill="#4a5a63">acts in the user's own Excel and</text>
+  <text x="958" y="394" fill="#4a5a63">Chrome windows, in the background</text>
  </g>
 
  <!-- tracing -->
- <g stroke="#4c5872" stroke-width="1.5" stroke-dasharray="3 4">
+ <g stroke="#4a5a63" stroke-width="1.5" stroke-dasharray="3 4">
   <line x1="125" y1="418" x2="125" y2="470"/><line x1="460" y1="418" x2="460" y2="470"/>
   <line x1="780" y1="418" x2="780" y2="470"/><line x1="1055" y1="418" x2="1055" y2="470"/>
  </g>
- <rect x="20" y="470" width="1160" height="96" rx="10" fill="#2352b0"/>
+ <rect x="20" y="470" width="1160" height="96" rx="10" fill="#13242e"/>
  <text x="36" y="498" font-size="15" font-weight="800" fill="#fff">Langfuse: every part is traced, one trace per run</text>
- <g font-size="12" fill="#0e1a33">
-  <rect x="36" y="512" width="270" height="38" rx="6" fill="#eaf0fc"/><text x="48" y="535">capture-stream: events, screenshots</text>
-  <rect x="316" y="512" width="270" height="38" rx="6" fill="#eaf0fc"/><text x="328" y="535">decide · ask_json generations</text>
-  <rect x="596" y="512" width="270" height="38" rx="6" fill="#eaf0fc"/><text x="608" y="535">pet choices: user_choice score</text>
-  <rect x="876" y="512" width="290" height="38" rx="6" fill="#eaf0fc"/><text x="888" y="535">cua-step-N generations, tool spans</text>
+ <g font-size="12" fill="#13242e">
+  <rect x="36" y="512" width="270" height="38" rx="6" fill="#e3f2f7"/><text x="48" y="535">capture-stream: events, screenshots</text>
+  <rect x="316" y="512" width="270" height="38" rx="6" fill="#e3f2f7"/><text x="328" y="535">decide · ask_json generations</text>
+  <rect x="596" y="512" width="270" height="38" rx="6" fill="#e3f2f7"/><text x="608" y="535">pet choices: user_choice score</text>
+  <rect x="876" y="512" width="290" height="38" rx="6" fill="#e3f2f7"/><text x="888" y="535">cua-step-N generations, tool spans</text>
  </g>
 
  <!-- legend -->
- <g font-size="12" fill="#4c5872">
-  <rect x="20" y="592" width="18" height="14" rx="3" fill="#e5502a"/><text x="46" y="604">model call</text>
-  <rect x="140" y="592" width="18" height="14" rx="3" fill="#fff" stroke="#0e1a33"/><text x="166" y="604">code, no model</text>
-  <line x1="290" y1="599" x2="316" y2="599" stroke="#4c5872" stroke-width="1.5" stroke-dasharray="3 4"/><text x="324" y="604">traced</text>
+ <g font-size="12" fill="#4a5a63">
+  <rect x="20" y="592" width="18" height="14" rx="3" fill="#d6127e"/><text x="46" y="604">model call</text>
+  <rect x="140" y="592" width="18" height="14" rx="3" fill="#fff" stroke="#13242e"/><text x="166" y="604">code, no model</text>
+  <line x1="290" y1="599" x2="316" y2="599" stroke="#4a5a63" stroke-width="1.5" stroke-dasharray="3 4"/><text x="324" y="604">traced</text>
   <text x="1180" y="604" text-anchor="end">Model calls sit at the edges: the user's words and the agent's hands. Recognition is code.</text>
  </g>
 </svg>

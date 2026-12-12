@@ -43,3 +43,4 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - 23:05 v1 extended: motto "Pet × Langfuse × Marble Cognition" with Langfuse and Marble logos (cut from the partner PDFs), a Marble Cognition section (timing, trust, depth, fit), Langfuse mark in the "How Langfuse showed it" boxes. v2 stays as an alternative
 - 23:10 handoff v2 (`docs/handoff.html`): Marble Cognition design like the Langfuse page (cobalt stage, orange floor, DM Sans, marbles); start view with 8 marbles, one sub-page each (#flow #agent #evidence #decisions #hypotheses #real #privacy #next). GIFs, workflow SVG recoloured; new `capture-light.png`. v1 = tag `handoff-v1`
 - 23:08 trace quotes from the judge page copied into the Langfuse page: claim + before/after excerpts in Story 1, cua-step-110 usage in Story 4
+- 23:15 handoff v3: original workflow diagram on white, raised card on the start view (How it works) and the agent page; artifact version 1797113516-dcb0
