@@ -69,8 +69,10 @@ Tests: `uv run pytest executor` (decide stubbed; `executor/tests/conftest.py` se
 ### Probe on the demo Mac (2026-12-12)
 - Excel AppleScript: reading the used range and writing a cell by header name works, ~1.6 s per write incl. save, focus is not stolen (no `activate`). No permission prompt appeared (Automation for Excel was already granted). Gotchas fixed: `repeat with w in workbooks` and `back`/`tab` are reserved inside the Excel tell block.
 - Chrome CDP: `demo/chrome.sh` -> `connect_over_cdp('http://127.0.0.1:9222')` works; a real run of 4 leads (Jan Weber parked, answered + rule, Lena auto-resolved, one altered profile failed) verified 3 sends and wrote 3 Status cells in real Excel.
+- **Review fixes (12.12):** `PET_PARK_TIMEOUT_S` (default 30 s; 0 = wait forever) for parked rows. `RunHooks.on_question_cleared(question_id, record_id)` (optional) fires when a parked row is resolved without an answer. Ledger entries carry `source` + `record`; `Ledger.sent_elsewhere(source, record, run_id)` makes a new run skip a record any earlier run verified ("already sent in an earlier run (ledger)"), so a failed Status write can never cause a second message. `demo.reset --clean` also clears the skill store (`--keep-skills`).
 
 ## Log
+- 12.12 @NoFunCode (agent): park timeout env, on_question_cleared hook, cross-run ledger skip, options-less skip/self tested, reset --clean clears skills
 - 2026-12-12 @NoFunCode (agent): Decisions API wired: vision element pick (Choice + screenshot), popup Predicate after a failed verify (parks as unexpected_screen), profile suggestion; ask_image_json need obsolete
 - 01:29 @NoFunCode (agent): demo/ (mock site, workbooks, chrome.sh, reset.py) and executor/ (RunImpl, drivers, ledger, rules, 39 tests) built and probed on real Chrome + Excel; see For others
 - 02:40 @NoFunCode claimed: build executor/ + demo/: mock networking site, leads.xlsx, typed SOP runner with Playwright + AppleScript lanes, ledger
