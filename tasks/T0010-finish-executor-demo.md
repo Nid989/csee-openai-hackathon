@@ -16,6 +16,7 @@ Use [PLAN_Gerrit.md](../PLAN_Gerrit.md) §§4–9 and 14–16 for contracts, mil
 Own Playwright and Excel actions, mock networking site, dedicated profile launcher and two workbooks with unique IDs. Provide separate negative fixtures. Keep a pending-action ledger and reconcile unknown sends. Test takeover and a failed status write. Prepare invoice transfer after the primary path works.
 
 ## Needs from others
+- [ ] T0006 @Duysburg: add ask_image_json(prompt, png_bytes, schema, system=None) to ai/llm.py (same _cached/Langfuse path as ask_json; OpenAI Responses input_image / Claude image block). executor/vision_lane.py picks it up through getattr as soon as it exists.
 - [ ] T0007: snapshot and identity contract for M0
 - [ ] T0008: approved run and result examples for M0
 
