@@ -9,6 +9,7 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Offer', view: { phase: 'offer', suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8,
     steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Paste', app: 'browser' }, { label: 'Send', app: 'browser' }],
     estimate: { byHandMin: 12, petMin: 1 } } } },
+  { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
   { label: 'Preflight', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: SCENARIO.drafts, flagged: SCENARIO.flagged } } },
   { label: 'Working', view: { phase: 'working', sent, run: { ...run, done: 2, label: 'Copy name · Lena Fischer', target: { fx: 0.12, fy: 0.30 } } } },
   { label: 'Parked', view: { phase: 'working', sent, run: { ...run, done: 2, parked: 1, label: 'Message · Tom Becker', target: { fx: 0.80, fy: 0.68 } },

@@ -74,6 +74,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .glass-pill-match { --tint: rgba(48, 209, 88, 0.32); }
 .glass-pill:hover { transform: scale(1.015); }
 .glass-pill:active { transform: scale(0.97); }
+.busy { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: none; }
 .snooze { height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .option { height: 32px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; }
 .evidence { display: inline-flex; align-items: center; gap: 4px; color: var(--go); font-size: 11.5px; font-weight: 600; }

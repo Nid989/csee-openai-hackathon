@@ -13,7 +13,7 @@ interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
   /** The design's full cards (step chips, time saved, "What I did"); off = the minimal cards. */
   detailed?: boolean;
-  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review') => void;
+  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept') => void;
 }
 
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
@@ -115,7 +115,12 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
                 )}
               </>
             )}>
-              {snoozing === suggestion.id ? (
+              {view.preparing ? (
+                <>
+                  <Line title={`Writing ${suggestion.eligible} messages…`} sub="From your two examples. Nothing is sent yet." />
+                  <span className="busy" role="status" aria-label="Preparing"><Marble size={26} theme={pet} spinning /></span>
+                </>
+              ) : snoozing === suggestion.id ? (
                 <>
                   <Line title="Ask me again in" />
                   <div className="actions">
@@ -133,7 +138,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
                   <Line title={suggestion.message} />
                   <Actions
                     no={{ label: 'Not now', onClick: () => setSnoozing(suggestion.id) }}
-                    yes={{ label: 'Do it', onClick: () => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }) }} />
+                    yes={{ label: 'Do it', onClick: () => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); } }} />
                 </>
               )}
             </Card>
@@ -214,6 +219,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       </div>
 
       {phase === 'working' && run?.note && <div className="note" style={{ left: width / 2, top: islandH + 8 }}><Check />{run.note}</div>}
+      {phase === 'working' && !run && <div className="note" role="status" style={{ left: width / 2, top: islandH + 8 }}><Marble size={12} theme={pet} spinning />Starting…</div>}
       {phase === 'working' && !run?.note && view.held ? <div className="note" style={{ left: width / 2, top: islandH + 8 }}><span className="warn">!</span>{view.held} held back for you</div> : null}
 
       <div className={`pet-seat ${hidden ? 'pet-hidden' : ''}`} aria-hidden={hidden} style={{ right: petRight, top: 2, height: petH }}

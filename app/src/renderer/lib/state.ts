@@ -21,6 +21,8 @@ export interface View {
   result?: { runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean; saved?: boolean; removed?: string[]; refused?: string };
   /** Rows the guard held back (never sent), shown as a note. */
   held?: number;
+  /** "Do it" was clicked: the brain drafts the messages until run:preflight arrives. */
+  preparing?: boolean;
 }
 
 export const initialView: View = { phase: 'off' };
@@ -77,7 +79,8 @@ export function reduce(view: View, msg: BrainMsg): View {
 }
 
 /** Local answers the brain does not echo: clear the card right away. */
-export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review'): View {
+export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept'): View {
+  if (what === 'accept') return view.phase === 'offer' ? { ...view, preparing: true } : view;
   if (what === 'review') { const rest = view.review?.slice(1); return { ...view, review: rest?.length ? rest : undefined }; }
   if (what === 'approve') return view.phase === 'preflight' ? { ...view, phase: 'working', preflight: undefined } : view;
   if (what === 'resume') return view.phase === 'paused' ? { ...view, phase: 'working' } : view;
@@ -99,6 +102,7 @@ function dropQuestions(view: View, gone: (q: Question) => boolean): View {
 
 export function moodOf(view: View): Mood {
   if (view.question || view.rule) return 'asking';
+  if (view.preparing) return 'working';
   switch (view.phase) {
     case 'offer': case 'preflight': return 'attentive';
     case 'working': return 'working';

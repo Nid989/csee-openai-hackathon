@@ -7,7 +7,7 @@ import { host, launch } from './lib/host';
 import { answered, initialView, reduce, type View } from './lib/state';
 import { PREVIEWS } from './lib/previews';
 
-type Answer = 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review';
+type Answer = 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept';
 type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View } | { kind: 'answered'; what: Answer };
 // Local answers go through the reducer so a brain reply that lands in the same tick (rule card) is not overwritten.
 const reducer = (v: View, a: Action) => (a.kind === 'msg' ? reduce(v, a.msg) : a.kind === 'answered' ? answered(v, a.what) : a.view);
@@ -33,7 +33,7 @@ export function App() {
       // Esc: pause a run, decline an offer, cancel a preflight. Never ends a paused run by accident.
       const v = viewRef.current;
       if (v.run && v.phase === 'working') b.send({ type: 'run:pause', runId: v.run.id, reason: 'esc' });
-      else if (v.phase === 'offer' && v.suggestion) b.send({ type: 'pet:choice', suggestionId: v.suggestion.id, traceId: v.suggestion.traceId, choice: 'not_now' });
+      else if (v.phase === 'offer' && v.suggestion && !v.preparing) b.send({ type: 'pet:choice', suggestionId: v.suggestion.id, traceId: v.suggestion.traceId, choice: 'not_now' });
       else if (v.phase === 'preflight' && v.preflight) b.send({ type: 'run:cancel', runId: v.preflight.runId });
     };
     const offs = [
