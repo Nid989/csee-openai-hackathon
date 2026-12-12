@@ -196,7 +196,7 @@ class CuaRun:
         rid = self._row_id(a.get("row"))
         if rid and rid != self._row:
             self._row, self._step, self._text = rid, None, None
-        if a.get("step") in {s["id"] for s in STEPS}:
+        if a.get("step") in {s["id"] for s in self.steps}:
             self._step = a["step"]
         if name == "type_text" and a.get("app") == "browser" and self._step == "write":
             self._text = str(a.get("text") or "").strip() or self._text
@@ -243,7 +243,7 @@ class CuaRun:
 
     def _progress(self, label: str, row: str | None, verified: bool = False, point: tuple[float, float] | None = None) -> None:
         self._row = self._row_id(row) or self._row
-        step = next((s for s in STEPS if s["id"] == self._step), None)
+        step = next((s for s in self.steps if s["id"] == self._step), None)
         self._call(self.hooks.on_progress(Progress(run_id=self.plan.run_id, record_id=self._row or "", name=self._name(self._row),
                                                    node_id=step["id"] if step else "cua", label=step["label"] if step else label,
                                                    message=self._text, verified=verified, screen_point=point)))
@@ -286,15 +286,11 @@ class CuaRun:
             return {"summary": None, "rows": [], "cancelled": True}
         if self._held and not self.rows:
             return {"summary": "Nothing sent: every approved row was messaged, or may have been, in an earlier run.", "rows": []}
-        screen = self._screen or Screen(HERE / ".cua" / p.run_id, p.run_id, False,
-                                        {"sheet": sheet_title(p.source_id), "browser": browser_title()})
-        if self._screen is None:
-            screen.find_windows()
-            fresh_pages()
+        screen = self._open_screen()
         self._db.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(self._db, check_same_thread=False)
         args = SimpleNamespace(effort=self.effort, max_steps=self.max_steps)
-        graph = build_graph(screen, self.bridge, sop_text(p) + "\n" + run_plan_text(self.rows), args, SqliteSaver(conn))
+        graph = self._graph(screen, args, SqliteSaver(conn))
         config: dict[str, Any] = {"configurable": {"thread_id": p.run_id}, "recursion_limit": 3 * self.max_steps + 20,
                                   "run_name": "cua-lane"}
         if tracing.TRACING:
@@ -328,6 +324,19 @@ class CuaRun:
             conn.close()
         return {"summary": final.get("summary"), "rows": self._finish_rows(final.get("history") or []),
                 "unasked": final.get("queue") or [], "cancelled": self._cancelled}
+
+    def _open_screen(self) -> Screen:
+        if self._screen:
+            return self._screen
+        p = self.plan
+        screen = Screen(HERE / ".cua" / p.run_id, p.run_id, False,
+                        {"sheet": sheet_title(p.source_id), "browser": browser_title()})
+        screen.find_windows()
+        fresh_pages()
+        return screen
+
+    def _graph(self, screen: Screen, args, saver: SqliteSaver):
+        return build_graph(screen, self.bridge, sop_text(self.plan) + "\n" + run_plan_text(self.rows), args, saver)
 
     @staticmethod
     def _finish_rows(history: list[dict]) -> list[dict]:

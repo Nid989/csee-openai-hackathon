@@ -74,3 +74,12 @@ def test_a_quiet_applicant_is_marked_until_lea_writes_again():
     until(lambda: site.BY_ID["A15"]["turn"] == 1)
     assert "Malik: " not in site.BY_ID["A15"]["thread"]  # no empty line for the silence
     assert site.BY_ID["A15"]["thread"][-1] == "Lea: Hi Malik, still interested?"
+
+
+def test_a_connection_request_may_carry_a_message():
+    page = site.route("/people/A01", {})
+    assert 'data-testid="connect-message"' in page
+    assert not site.act("A01", "send_connection", "x" * (site.MAX_CONNECT + 1))
+    assert site.act("A01", "send_connection", "Hi <Clara>")
+    assert "Hi &lt;Clara&gt;" in site.route("/people/A01", {})
+    assert site.act("A02", "send_connection", "")  # the message is optional

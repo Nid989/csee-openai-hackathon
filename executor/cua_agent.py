@@ -224,7 +224,7 @@ class Screen:
         raise ValueError(name)
 
 
-def tools(desktop: bool) -> list[dict]:
+def tools(desktop: bool, steps: list[dict] = STEPS) -> list[dict]:
     app = {"type": "string", "enum": list(APPS), "description": "Which window: the sheet (Excel) or the browser (Chrome)."}
 
     def fn(name, desc, props, req):
@@ -233,8 +233,9 @@ def tools(desktop: bool) -> list[dict]:
             req = ["app", *req]
         if name in ("click", "type_text", "press_key", "scroll"):
             props = {**props, "row": {"type": "string", "description": "Row ID you are working on, if any (e.g. L003)."},
-                     "step": {"type": "string", "enum": [s["id"] for s in STEPS],
-                              "description": "Where this action belongs, shown to the human: search (find the person), open (open the "
+                     "step": {"type": "string", "enum": [s["id"] for s in steps],
+                              "description": "Where this action belongs, shown to the human: " + "; ".join(f"{s['id']} = {s['label']}" for s in steps)
+                              if steps is not STEPS else "Where this action belongs, shown to the human: search (find the person), open (open the "
                                              "profile and its message box), write (the message text), send (send it and check it was delivered), "
                                              "mark (write Sent in the sheet, only after you saw it delivered)."}}
             req = [*req, "row", "step"]
@@ -348,8 +349,8 @@ def answers_text(answered: list[dict]) -> str:
             "with ask_human and continue other work. Call finish only when no row can safely progress, with a summary of every row.")
 
 
-def hitl_tools() -> list[dict]:
-    out = [t for t in tools(desktop=False) if t["name"] != "report_unsure"]
+def hitl_tools(steps: list[dict] = STEPS) -> list[dict]:
+    out = [t for t in tools(desktop=False, steps=steps) if t["name"] != "report_unsure"]
     for t in out:
         if t["name"] == "finish":
             t["description"] = (
@@ -394,10 +395,11 @@ class CuaState(TypedDict, total=False):
     nudges: int  # turns in a row without a tool call
 
 
-def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
+def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer, system: str = SYSTEM, toolset: list[dict] | None = None):
     # island: anything with .stop (threading.Event) and .progress(step, total, label, unsure, row=None, point=None, call=(tool, args))
     """Nodes close over the live screen, island and model client; only plain data goes into the checkpoint."""
     client = openai_client()
+    toolset = toolset or hitl_tools()
 
     def check_stop() -> None:
         if island.stop.is_set():
@@ -409,7 +411,7 @@ def build_graph(screen: Screen, island: Any, sop: str, args, checkpointer):
         history = list(state["history"])
         prune(history)
         resp = client.responses.create(
-            model=MODEL, instructions=SYSTEM + sop, input=history, tools=hitl_tools(),
+            model=MODEL, instructions=system + sop, input=history, tools=toolset,
             reasoning={"effort": args.effort}, parallel_tool_calls=False,
             **({"name": f"cua-step-{step}"} if tracing.TRACING else {}),
         )

@@ -73,6 +73,8 @@ class Sync:
         self.wrote: dict[tuple[str, str], str] = {}
 
     async def once(self) -> None:
+        if time.time() < self.site._excel["hold"]:
+            return
         created = not self.path.exists()
         if created:
             create(self.path)

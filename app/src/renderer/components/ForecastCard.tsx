@@ -120,16 +120,15 @@ function PatternCard({ people, pattern, top, send, onHide }: { people: Quiet[]; 
   const [busy, setBusy] = useState(false);
   const n = people.length;
   const rest = n === 1 ? first(people[0].name) : `the other ${n}`;
-  const connect = pattern.action === 'send_connection';
   const way = [...pattern.steps, ...(pattern.action ? ['Update Excel'] : [])].join(' → ');
   const now = pattern.now && pattern.like ? first(pattern.now) : '';
-  const also = n === 1 ? '' : n === 2 ? `, do ${first(people[1].name)} too` : `, do the other ${n - 1}`;
+  const also = n === 1 ? '' : n === 2 ? ` and do ${first(people[1].name)} too` : ` and do the other ${n - 1}`;
   return (
     <div className="panel fc" style={{ top }} role="status" aria-live="polite">
       <div className="fc-head">
         <span className="line">
           <span className="ask">{now ? pattern.action ? `Same steps as for ${first(pattern.like!)}?` : `You do the same as for ${first(pattern.like!)}` : pattern.again ? `${n} more ${n === 1 ? 'person' : 'people'} in your Excel list` : `You did the same steps for ${pattern.count} people`}</span>
-          <span className="sub fc-cut">{!pattern.action ? `${n} ${n === 1 ? 'person' : 'people'} left. I know the steps, but can’t do them for you yet.` : now ? `Shall I finish ${now}${also}` : `Shall I do ${pattern.again ? 'the same for them' : rest}`}{!pattern.action ? '' : connect ? ' and update Excel?' : '? You see every message first.'}</span>
+          <span className="sub fc-cut">{!pattern.action ? `${n} ${n === 1 ? 'person' : 'people'} left. I know the steps, but can’t do them for you yet.` : now ? `Shall I finish ${now}${also}` : `Shall I do ${pattern.again ? 'the same for them' : rest}`}{!pattern.action ? '' : '? You see every message first.'}</span>
         </span>
       </div>
       <div className="fc-way" title={way}>{way}</div>
@@ -138,7 +137,7 @@ function PatternCard({ people, pattern, top, send, onHide }: { people: Quiet[]; 
       </ul>
       <div className="actions fc-foot">
         <TextButton label={pattern.action ? 'Not now' : 'Got it'} onClick={onHide} />
-        {pattern.action && <TextButton primary label={busy ? 'One moment…' : connect ? `Yes, connect with ${n === 1 ? first(people[0].name) : `these ${n}`}` : 'Yes, draft the messages'}
+        {pattern.action && <TextButton primary label={busy ? 'One moment…' : n === 1 ? 'Yes, draft the message' : 'Yes, draft the messages'}
           onClick={() => { if (!busy) { setBusy(true); send({ type: 'forecast:contact', caseIds: people.map((p) => p.caseId) }); } }} />}
       </div>
     </div>

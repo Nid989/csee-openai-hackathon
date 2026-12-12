@@ -265,8 +265,9 @@ async def main(dist: Path, shots: Path) -> int:
             await book.once()
             wb = load_workbook(book.path)
             new = ["Nina Vogel", "Omar Haddad", "Pia Lohse", "Quentin Maar"]
-            for name in new:
-                wb.active.append([None, name, "Seewind", "Data Engineer", None, None, None, None])
+            notes = [None, "met at the data meetup in Munich", "recommended by Ines", None]
+            for name, note in zip(new, notes, strict=True):
+                wb.active.append([None, name, "Seewind", "Data Engineer", None, None, None, note])
             wb.save(book.path)
 
             async def keep_in_step() -> None:
@@ -290,6 +291,7 @@ async def main(dist: Path, shots: Path) -> int:
             async def connect(name: str, case: str) -> None:
                 await look_up(name)
                 await human(f"person-{case}")
+                await page.get_by_test_id("connect-message").fill(f"Hi {name.split()[0]}! Lea")
                 await human("connect-button")
 
             syncing = asyncio.create_task(keep_in_step())
@@ -317,9 +319,17 @@ async def main(dist: Path, shots: Path) -> int:
                 "search_profile", "view_profile", "send_connection"])
             check("Pattern: nothing done before the yes", excel()[1:] == [""] * 3
                   and not site.done("E02", "send_connection"))
-            await ui.get_by_text("Yes, connect with these 3").click()
+            await ui.get_by_text("Yes, draft the messages").click()
+            check("Pattern: the messages are shown before the OK", await until(
+                lambda: live.ask is not None) and not site.done("E02", "send_connection"))
+            texts = [i["text"] for i in live.ask["items"]] if live.ask else []
+            print("      " + "\n      ".join(texts))
+            await shot("14-pattern-messages")
+            await ui.get_by_text("OK, send these").click()
             check("Pattern: all connected, once each", await until(lambda: all(
                 len(site.done(c, "send_connection")) == 1 for c in ("E02", "E03", "E04"))))
+            check("Pattern: each request carries exactly the shown message", texts == [
+                site.done(c, "send_connection")[0]["text"] for c in ("E02", "E03", "E04")])
             check("Pattern: Excel follows for all", await until(
                 lambda: excel() == ["Contacted"] * 4))
             await until(lambda: not live.running)

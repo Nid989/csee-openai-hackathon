@@ -336,3 +336,15 @@ def test_a_reset_takes_the_follow_up_out_of_the_notes_again(sync):
     tick(sync)
     assert rows(sync)["E01"]["Notes"] == "met at a meetup"
     assert site.BY_ID["E01"]["notes"] == "met at a meetup"
+
+
+def test_the_sync_rests_while_marble_works_in_the_sheet(sync):
+    connected(sync, auto=True)
+    before = sync.path.read_bytes()
+    site.act("E01", "update_tracker", "On hold")
+    assert site.allow_excel({"hold": 60})
+    tick(sync)
+    assert sync.path.read_bytes() == before
+    site.allow_excel({"hold": 0})
+    tick(sync)
+    assert sync.path.read_bytes() != before

@@ -454,7 +454,8 @@ async def by_hand(w, case, testid="connect-button", action="send_connection"):
 
 def contact_world(*names):
     w = World()
-    w.live.write_first = lambda c: f"Hi {c.applicant.split()[0]}"
+    w.live.write_first = lambda c, connect: (
+        f"Hi {c.applicant.split()[0]}" + (f", {c.notes}" if connect and c.notes else ""))
     add_new(w, *names)
     return w
 
@@ -503,9 +504,15 @@ def test_the_second_time_marble_offers_the_same_steps_for_the_people_left():
             "steps": ["Search on LinkedIn", "Open the LinkedIn profile",
                       "Send a connection request"]}
         assert [p["caseId"] for p in w.last["people"]] == ["E03", "E04"]
+        w.inbox["E03"] = w.inbox["E03"].model_copy(update={"notes": "met in Munich"})
         await w.live.contact({"caseIds": ["E03"]})  # only who was on the card
+        await w.until(lambda: w.last.get("status") == "ask")
+        (item,) = w.last["ask"]["items"]
+        assert item["text"] == "Hi Pia, met in Munich" and "Connection request" in item["label"]
+        assert not w.acted and not w.allowed  # the message from the notes is shown first
+        await w.live.ok({"askId": w.last["ask"]["id"]})
         await w.until(lambda: w.last.get("status") == "finished")
-        assert w.acted == [("send_connection", "Connection request to Pia Lohse")]
+        assert w.acted == [("send_connection", "Hi Pia, met in Munich")]
         assert w.allowed == [{"auto": True}]
     asyncio.run(go())
 
@@ -560,6 +567,8 @@ def test_after_one_yes_a_new_row_is_offered_right_away_and_a_reset_forgets_it():
         await by_hand(w, "E01")
         await by_hand(w, "E02")
         await w.live.contact({"caseIds": ["E03"]})
+        await w.until(lambda: w.last.get("status") == "ask")
+        await w.live.ok({"askId": w.last["ask"]["id"]})
         await w.until(lambda: w.last.get("status") == "finished")
         w.pending = []
         w.inbox["E03"] = w.inbox["E03"].model_copy(update={

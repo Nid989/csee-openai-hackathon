@@ -189,6 +189,20 @@ def openpyxl_snapshot(scope: Scope) -> SourceSnapshot | None:
     )
 
 
+def connect_run_factory():
+    """T0030: PET_CONNECT_LANE=cua lets the CUA agent send connection requests on the recruiting
+    site and note them in Excel. Default None: the fixed clicks of WorkspaceDriver."""
+    if os.getenv("PET_CONNECT_LANE", "").lower() != "cua":
+        return None
+    try:
+        from executor.cua_connect import ConnectRun
+    except Exception as err:
+        log(f"connect lane: CUA not available, fixed clicks instead: {err!r}")
+        return None
+    log("connect lane: CUA")
+    return ConnectRun
+
+
 def default_run_factory():
     """The run class: the CUA lane by default; PET_LANE=classic for the step lanes
     (API -> selector -> vision)."""
@@ -481,7 +495,8 @@ class Brain:
             front_workbook if sensor_factory is default_sensor else None
         )
         self.workbooks = self.allowlist.workbooks()
-        self.forecast = LiveForecast(self.send, agent_active=self._agent_active, log=log)  # T0030
+        self.forecast = LiveForecast(self.send, agent_active=self._agent_active, log=log,  # T0030
+                                     connect_run=connect_run_factory(), screen=self.screen)
         # sensor stream as capture-stream traces (T0021: + screenshots, mouse, dataset; live only)
         # (restored: merge 008d1f4 dropped these lines)
         live = sensor_factory is default_sensor

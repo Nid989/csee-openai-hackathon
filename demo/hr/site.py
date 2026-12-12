@@ -48,6 +48,7 @@ NAV = [("messages", "LinkedIn messages"), ("mail", "Mail"), ("chat", "Team chat"
        ("applicants", "Applicants"), ("roles", "Roles"), ("people", "People")]
 ACTIONS = {"reply_linkedin", "reply_email", "ask_hiring_manager", "send_connection", "create_invite",
            "set_reminder", "add_to_tracker", "update_tracker"}
+MAX_CONNECT = 300  # characters in the message of a connection request
 NEEDS_TEXT = {"reply_linkedin", "reply_email", "ask_hiring_manager", "create_invite"}
 
 esc = html.escape
@@ -59,7 +60,8 @@ _contact: dict[str, str] = {}  # case id -> when Lea last wrote, for the Excel s
 _next: dict[str, str] = {}  # people from Excel: what comes next, for the Notes column (T0033)
 FOLLOW_UP_DAYS = 5  # as in brain/forecast.py, which the site does not import
 # Excel is written only after an OK: for everything (auto), or for these applicants (ok)
-_excel: dict = {"auto": False, "ok": set(), "pending": []}
+# hold: until then (time.time()) Marble works in the sheet itself, so the sync keeps its hands off
+_excel: dict = {"auto": False, "ok": set(), "pending": [], "hold": 0.0}
 CONTACT = ("send_connection", "reply_linkedin", "reply_email")
 _sheet = {"note": ""}  # what the Applicants page says about the Excel file
 _last = {"case": START[0]["id"]}
@@ -102,12 +104,15 @@ def forget(case_id: str) -> None:
 
 
 def allow_excel(d: dict) -> bool:
-    """Lea's OK to write to her Excel file: {"auto": bool} or {"cases": [ids]}."""
+    """Lea's OK to write to her Excel file: {"auto": bool} or {"cases": [ids]}.
+    {"hold": seconds}: no sync for so long, 0 = go on."""
     with _lock:
         if isinstance(d.get("auto"), bool):
             _excel["auto"] = d["auto"]
         elif isinstance(d.get("cases"), list):
             _excel["ok"] |= {str(i) for i in d["cases"]} & set(BY_ID)
+        elif isinstance(d.get("hold"), int):
+            _excel["hold"] = time.time() + min(max(d["hold"], 0), 300)
         else:
             return False
     return True
@@ -132,7 +137,7 @@ def reset() -> None:
         _tracker.clear()
         _contact.clear()
         _next.clear()
-        _excel.update(auto=False, ok=set(), pending=[])
+        _excel.update(auto=False, ok=set(), pending=[], hold=0.0)
         _typing.clear()
         BY_ID.clear()
         BY_ID.update({c["id"]: {**c, "thread": list(c["thread"]), "turn": 0, "unread": False,
@@ -146,7 +151,7 @@ def reset() -> None:
 
 def act(case_id: str, action: str, text: str) -> bool:
     text = text.strip()
-    if case_id not in BY_ID or action not in ACTIONS or (action in NEEDS_TEXT and not text):
+    if case_id not in BY_ID or action not in ACTIONS or (action in NEEDS_TEXT and not text) or (action == "send_connection" and len(text) > MAX_CONNECT):
         return False
     with _lock:
         case = BY_ID[case_id]
@@ -437,8 +442,12 @@ def people(q: str) -> str:
 
 
 def person(c: dict) -> str:
-    b = form("send_connection", c["id"], "Connect", "connect-button", "")
-    return page("people", c["applicant"], f'<div class="card">{head(c)}{ticks(c["id"], send_connection="Connection request sent")}{b}</div>')
+    first = esc(c["applicant"].split()[0])
+    box = (f'<label for="cm" class="muted">Add a message (optional)</label><textarea id="cm" data-testid="connect-message" name="text" maxlength="{MAX_CONNECT}" '
+           f'placeholder="Why would you like to connect with {first}?"></textarea>')
+    b = form("send_connection", c["id"], "Connect", "connect-button", box)
+    sent = "".join(f'<div class="b me">{esc(e["text"])}</div>' for e in done(c["id"], "send_connection") if e["text"])
+    return page("people", c["applicant"], f'<div class="card">{head(c)}{sent}{ticks(c["id"], send_connection="Connection request sent")}{b}</div>')
 
 
 def cv(c: dict) -> str:

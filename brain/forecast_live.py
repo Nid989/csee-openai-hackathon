@@ -71,6 +71,7 @@ REPEATS = 2  # the same steps for so many people: offer to take over
 EXCEL_WAIT_S = float(os.getenv("PET_EXCEL_WAIT_S", "8"))  # time to fill in the sheet oneself
 EXCEL_IDLE_S = float(os.getenv("PET_EXCEL_IDLE_S", "60"))  # no activity for so long: she stopped
 SHOWN = 8  # people on that offer; only who was on the card is contacted
+EXCEL_HOLD_S = 180  # the sheet sync rests while the CUA agent types there; renewed as it works
 MAX_ROUNDS = 5  # after so many answers the conversation needs a new OK
 
 
@@ -78,6 +79,11 @@ CONTACT = {"send_connection", *WRITES_TO_APPLICANT}
 # a round counts once it changed something; looking around is no routine
 EFFECTS = {a for a, (_, _, seen) in ACTIONS.items() if seen} | {
     "add_to_tracker", "update_tracker", "set_reminder"}
+
+
+def bare_request(case: Case) -> str:
+    """What the card says for a connection request without a message. Never typed on the page."""
+    return f"Connection request to {case.applicant}"
 
 
 def step_label(step: str) -> str:
@@ -187,11 +193,15 @@ class LiveForecast:
         fetch: Callable[[], dict] = fetch_cases,
         check_cv: Callable[[Case], list[cv_check.Finding]] = cv_check.check_cv,
         preview_s: float = PREVIEW_S,
-        write_first: Callable[[Case], str] = first_contact.draft,
+        write_first: Callable[[Case, bool], str] = first_contact.draft,
         allow_excel: Callable[[dict], None] = allow_excel,
         excel_wait_s: float = EXCEL_WAIT_S,
         excel_idle_s: float = EXCEL_IDLE_S,
+        connect_run: Callable | None = None,
+        screen: tuple[float, float] = (1440.0, 900.0),
     ) -> None:
+        # PET_CONNECT_LANE=cua: ConnectRun (executor/cua_connect.py), else None = the fixed way
+        self.connect_run, self.screen = connect_run, screen
         self.excel_idle_s, self.active = excel_idle_s, 0.0  # when the recruiter last did something
         self.excel_wait_s = excel_wait_s
         self.ui_lock = asyncio.Lock()  # one observation after the other
@@ -634,8 +644,8 @@ class LiveForecast:
             await self.push()
 
     async def contact(self, msg: dict | None = None) -> None:
-        """Yes to the offer, for the people on the card. A connection request has no text, so that
-        was the OK. Messages are drafted first and asked about once, word for word."""
+        """Yes to the offer, for the people on the card. The messages, also those in a connection
+        request, are drafted first and asked about once, word for word."""
         shown = [str(i) for i in (msg or {}).get("caseIds", [])]
         self.spawn(self._contact(shown))
 
@@ -649,19 +659,16 @@ class LiveForecast:
             return
         self.clear_state()
         self.grant = None
-        if action == "send_connection":
-            self.batch, self.stopping = people, False
-            self.runner = asyncio.ensure_future(self._run_batch(
-                [(c, f"Connection request to {c.applicant}") for c in people], action))
-            return
+        connect = action == "send_connection"
         people = people[:BATCH]
         self.batch, self.thinking = people, True
         n = len(people)
         who = people[0].applicant.split()[0] if n == 1 else f"{n} new people"
         self.said = (f"Writing to {who}…", "Nothing is sent yet")
         await self.push()
-        got = await asyncio.gather(*(asyncio.to_thread(self.write_first, c) for c in people),
-                                   return_exceptions=True)
+        got = await asyncio.gather(
+            *(asyncio.to_thread(self.write_first, c, connect) for c in people),
+            return_exceptions=True)
         if self.batch is not people:
             return  # the recruiter opened someone meanwhile
         self.thinking = False
@@ -674,35 +681,42 @@ class LiveForecast:
             self.said = ("Over to you", "")
             return await self.push()
         self.stopping = False
-        self.runner = asyncio.ensure_future(self._run_batch(texts))
+        self.runner = asyncio.ensure_future(self._run_batch(texts, connect))
 
-    async def _run_batch(self, texts: list[tuple[Case, str]], approved: str = "") -> None:
-        """One person after the other, exactly `texts`. Asks first, unless the offer already was
-        the OK for this action (`approved`)."""
+    async def _run_batch(self, texts: list[tuple[Case, str]], connect: bool = False) -> None:
+        """Asks first, then one person after the other, exactly `texts`. `connect`: each text goes
+        out as the message of a connection request."""
         def action(c: Case) -> str:
-            return approved or ("reply_email" if c.channel == "email" else "reply_linkedin")
+            if connect:
+                return "send_connection"
+            return "reply_email" if c.channel == "email" else "reply_linkedin"
 
         def item(c: Case, text: str) -> dict:
-            by = "Email" if action(c) == "reply_email" else "LinkedIn"
+            by = ("Connection request" if connect else
+                  "Email" if action(c) == "reply_email" else "LinkedIn")
             return {"action": action(c), "label": f"{c.applicant} · {by}", "text": text}
 
         sent: list[str] = []
         failed = False
         try:
-            ok = bool(approved) or await self._question(
+            ok = await self._question(
                 "This is what I would send. OK?", "I also keep your Excel sheet up to date",
                 [item(c, t) for c, t in texts])
             if ok:
                 self.trusted = True
                 await self.excel_yes({"auto": True})
-            for c, text in texts if ok else ():
+            cua = ok and connect and self.connect_run
+            by_cua = await self._by_cua(texts, item) if cua else None
+            if by_cua is not None:
+                sent, failed = by_cua
+            for c, text in texts if ok and by_cua is None else ():
                 now = self.cases.get(c.id)
                 if self.stopping:
                     break
                 if not now or not now.new or now.applicant != c.applicant:
                     continue  # the recruiter was faster, or took them off the list
                 first = c.applicant.split()[0]
-                self.said = (f"Connecting with {first}…" if approved else f"Writing to {first}…",
+                self.said = (f"Connecting with {first}…" if connect else f"Writing to {first}…",
                              f"{len(sent) + 1} of {len(texts)}")
                 self.preview = item(c, text)
                 await self.push()
@@ -727,14 +741,15 @@ class LiveForecast:
         except Exception as err:
             failed = True
             self.log(f"first contact failed: {err!r}")
-            self.note = "The last one did not work. Please check it before you go on."
         finally:
+            if failed:
+                self.note = "The last one did not work. Please check it before you go on."
             stopped = self.stopping
             self.doing, self.ask, self.point, self.preview = "", None, None, None
             self.agent_active(False)
             self.runner = None
             people = f"{len(sent)} {'person' if len(sent) == 1 else 'people'}"
-            did = "I connected with" if approved else "I wrote to"
+            did = "I connected with" if connect else "I wrote to"
             self.said = ((f"{did} {people}", ", ".join(sent)) if sent
                          else ("Nothing sent", "They stay on your list"))
             await self.push()
@@ -744,6 +759,59 @@ class LiveForecast:
                 await asyncio.sleep(2)  # the result stays readable for a moment
                 if not self.case:
                     await self.offer_new()
+
+    async def _by_cua(self, texts: list[tuple[Case, str]], item: Callable) -> (
+            tuple[list[str], bool] | None):
+        """The approved connection requests by the computer-use agent, in the site and in Excel.
+        (who was contacted, did something go wrong), or None: it could not even start, so the
+        fixed way may do it."""
+        people = {c.id: (c, t) for c, t in texts
+                  if (now := self.cases.get(c.id)) and now.new and now.applicant == c.applicant}
+        if not people or self.stopping:
+            return [], False
+
+        async def progress(p) -> None:
+            if p.record_id in people:
+                first = people[p.record_id][0].applicant.split()[0]
+                at = list(people).index(p.record_id) + 1
+                self.said = (f"Connecting with {first}…", f"{p.label} · {at} of {len(people)}")
+                self.preview = item(*people[p.record_id])
+            if p.screen_point:
+                (x, y), (w, h) = p.screen_point, self.screen
+                self.point = (x / w, y / h)
+            await self.push()
+            await self.excel_yes({"hold": EXCEL_HOLD_S})
+
+        self.said = ("Opening the recruiting site and Excel…", "Please leave both windows to me")
+        await self.push()
+        self.doing = "send_connection"
+        self.ours |= set(people)
+        self.agent_active(True)
+        sent: set[str] = set()
+        await self.excel_yes({"hold": EXCEL_HOLD_S})
+        try:
+            run = self.connect_run([{"id": i, "name": c.applicant, "text": t}
+                                    for i, (c, t) in people.items()], progress, ORIGIN)
+            task = asyncio.ensure_future(run.execute())
+            while not task.done():
+                if self.stopping:
+                    run.cancel()
+                await asyncio.wait([task], timeout=0.1)
+            report = task.result()
+            sent = set(report.verified_ids)
+            if not run.touched and not sent and not report.unknown_ids and not self.stopping:
+                self.log(f"connect: CUA could not start, the fixed way does it: {report.summary}")
+                return None
+            for i in set(people) - sent:
+                self.log(f"connect: {i} not confirmed: {report.summary}")
+            return ([c.applicant for i, (c, _) in people.items() if i in sent],
+                    not self.stopping and len(sent) < len(people))
+        finally:
+            self.ours -= set(people) - sent
+            await self.excel_yes({"hold": 0})  # the sync fills in what is still missing
+            await asyncio.sleep(0.4 if self.preview_s >= 1 else 0)  # late browser events are ours
+            self.doing, self.preview, self.point = "", None, None
+            self.agent_active(False)
 
     def batch_state(self) -> dict:
         status = ("thinking" if self.thinking else "ask" if self.ask else
@@ -973,7 +1041,7 @@ class LiveForecast:
         return {
             "ask_hiring_manager": f.manager_note,
             "create_invite": f.slot,
-            "send_connection": f"Connection request to {case.applicant}",
+            "send_connection": bare_request(case),
         }.get(step.action, step.detail)
 
     async def _approved(self) -> bool:
@@ -1115,6 +1183,12 @@ class WorkspaceDriver:
                 await el.fill(value)
             await pause(0.6)
 
+        async def choose(testid: str, value: str) -> None:
+            el = page.get_by_test_id(testid).first
+            await at(await el.evaluate(_POINT))
+            await pause()
+            await el.select_option(value)
+
         def here() -> str:
             return urlsplit(page.url).path.rstrip("/") or "/messages"
 
@@ -1165,6 +1239,10 @@ class WorkspaceDriver:
             if urlsplit(page.url).path != f"/people/{i}":
                 await find_person()
                 await click(f"person-{i}")
+            if text != bare_request(case):
+                await fill("connect-message", text)
+            elif await page.get_by_test_id("connect-message").input_value():
+                raise RuntimeError("there is a message in the box that nobody approved")
             button = "connect-button"
         elif action in WRITES_TO_APPLICANT:
             await go("mail" if action == "reply_email" else "messages", f"open-{i}")
@@ -1177,11 +1255,11 @@ class WorkspaceDriver:
         elif action in ("create_invite", "set_reminder"):
             await go("calendar")
             if action == "create_invite":
-                await page.get_by_test_id("invite-applicant").select_option(i)
-                await page.get_by_test_id("invite-slot").select_option(text)
+                await choose("invite-applicant", i)
+                await choose("invite-slot", text)
                 button = "invite-send"
             else:
-                await page.get_by_test_id("reminder-applicant").select_option(i)
+                await choose("reminder-applicant", i)
                 await fill("reminder-note", text)
                 button = "reminder-save"
         elif action in ("add_to_tracker", "update_tracker"):
