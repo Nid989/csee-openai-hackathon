@@ -7,6 +7,7 @@ import { host, launch } from './lib/host';
 import { answered, initialView, reduce, type View } from './lib/state';
 import { PREVIEWS } from './lib/previews';
 import { petKind } from './pets/Pet';
+import type { Settings } from './components/NotchPanel';
 
 type Answer = 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept';
 type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View } | { kind: 'answered'; what: Answer };
@@ -62,12 +63,19 @@ export function App() {
   const onWatch = (on: boolean) => send({ type: 'watch:toggle', watching: on });
   const onAnswered = (what: Answer) => dispatch({ kind: 'answered', what });
   const choosePet = (p: PetKind) => { setPet(p); host.setPet(p); };
+  // T0020: the notch panel; the same SETTINGS also build the tray menu in main.
+  const settings: Settings = {
+    state: { watching: view.phase !== 'off', pet, detailed },
+    toggle: (id, next) => { if (id === 'watching') onWatch(next); else { setDetailed(next); host.detailedChanged(next); } },
+    choose: (_id, value) => choosePet(value),
+    action: (id) => { if (id === 'review') send({ type: 'review:list' }); else if (id === 'restart') brain.current?.restart(); else host.quit(); },
+  };
 
   if (launch.mode === 'stage') {
     return (
       <Stage view={view} pet={pet} source={source} send={send} onWatch={onWatch} onAnswered={onAnswered} onPet={choosePet}
-        onRestart={() => brain.current?.restart()} onPreview={(v) => dispatch({ kind: 'set', view: v })} />
+        onRestart={() => brain.current?.restart()} onPreview={(v) => dispatch({ kind: 'set', view: v })} settings={settings} />
     );
   }
-  return <Overlay view={view} pet={pet} detailed={detailed} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} />;
+  return <Overlay view={view} pet={pet} detailed={detailed} width={size.w} height={size.h} menuBar={launch.menuBar} send={send} onWatch={onWatch} onAnswered={onAnswered} settings={settings} />;
 }

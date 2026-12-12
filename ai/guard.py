@@ -126,6 +126,14 @@ def wrap_untrusted(fields) -> str:
 
 # ---- C6: draft policy -----------------------------------------------------------------------
 
+FREE_TEXT = ("notes", "note", "context")
+
+
+def _everyday(note: str) -> bool:
+    """A few plain words ("keep in touch") that any message may contain by chance. Longer notes,
+    and notes with a digit, stay protected as another row's data."""
+    return len(note.split()) <= 3 and not re.search(r"\d", note)
+
 
 def _without_values(text: str, fields: dict[str, str]) -> str:
     """The text with the record's own short values (name, company) blanked: a lead called
@@ -174,6 +182,8 @@ def check_draft(draft: str, record, template: str = "", other_records=()) -> tup
         for header, value in _fields(other).items():
             value = str(value or "").strip()
             if header.lower() == "status" or len(value) < 4:
+                continue
+            if header.strip().lower() in FREE_TEXT and _everyday(value):
                 continue
             low = value.lower()
             if low in own or low in tmpl:

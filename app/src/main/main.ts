@@ -5,6 +5,7 @@
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { trayItems, type SettingsState } from '../shared/settings'; // T0020
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -74,7 +75,7 @@ async function shoot(w: BrowserWindow, query: Record<string, string>, dir: strin
   const { mkdir, writeFile } = await import('node:fs/promises');
   await mkdir(dir, { recursive: true });
   for (const p of ['felix', 'pip', 'clippy']) {
-    for (const preview of ['watching', 'learning', 'learning-paused', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'review-frames', 'not-now', 'off']) {
+    for (const preview of ['watching', 'learning', 'learning-paused', 'offer', 'preparing', 'preflight', 'working', 'parked', 'rule', 'paused', 'done', 'review', 'review-frames', 'not-now', 'off', 'settings']) { // T0020: settings panel
       await w.loadFile(path.join(root, 'dist/renderer/index.html'), { query: { ...query, pet: p, preview } });
       await new Promise((r) => setTimeout(r, 1400));
       const img = await w.webContents.capturePage();
@@ -106,18 +107,20 @@ function buildTray() {
     tray = new Tray(icon);
     tray.setToolTip('Pet');
   }
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Learning Mode', type: 'checkbox', checked: watching, accelerator: 'Cmd+Shift+.', click: () => setWatching(!watching) },
-    { type: 'separator' },
-    { label: 'Felix', type: 'radio', checked: pet === 'felix', click: () => setPet('felix') },
-    { label: 'Pip', type: 'radio', checked: pet === 'pip', click: () => setPet('pip') },
-    { label: 'Clippy', type: 'radio', checked: pet === 'clippy', click: () => setPet('clippy') },
-    { type: 'separator' },
-    { label: 'Detailed cards', type: 'checkbox', checked: detailed, click: () => { detailed = !detailed; send('cards:detailed', detailed); buildTray(); } },
-    { label: 'Review routines', enabled: watching, click: () => send('review:open') },
-    { label: 'Restart demo', click: () => send('demo:restart') },
-    { label: 'Quit Pet', role: 'quit' },
-  ]));
+  // T0020: the menu comes from the settings registry, the notch panel shows the same list.
+  const state: SettingsState = { watching, pet, detailed };
+  tray.setContextMenu(Menu.buildFromTemplate(trayItems(state, {
+    toggle: (id, next) => id === 'watching' ? setWatching(next) : setDetailed(next, true),
+    choose: (_id, value) => setPet(value),
+    action: (id) => id === 'quit' ? app.quit() : send(id === 'review' ? 'review:open' : 'demo:restart'),
+  })));
+}
+
+// T0020: `tell` = the change came from the tray, so the renderer must follow.
+function setDetailed(next: boolean, tell: boolean) {
+  detailed = next;
+  if (tell) send('cards:detailed', detailed);
+  buildTray();
 }
 
 // The renderer tells us when the pointer is over something clickable, so the rest stays click-through.
@@ -158,9 +161,19 @@ ipcMain.on('run:active', (_e, active: boolean) => {
   }
 });
 
+// The overlay never takes focus (it must not steal typing), except while the CUA ask card's text box is in use.
+ipcMain.on('overlay:focus', (_e, on: boolean) => {
+  if (!win || win.isDestroyed() || mode !== 'overlay') return;
+  win.setFocusable(on);
+  if (on) { app.focus({ steal: true }); win.focus(); } else win.blur();
+});
+
 ipcMain.handle('pet:get', () => pet);
 ipcMain.on('pet:set', (_e, next: PetKind) => setPet(next));
 ipcMain.on('watch:changed', (_e, next: boolean) => { watching = next; buildTray(); });
+// T0020: the notch panel changes settings in the renderer and tells main, so the tray follows.
+ipcMain.on('settings:detailed', (_e, next: boolean) => setDetailed(!!next, false));
+ipcMain.on('settings:quit', () => app.quit());
 
 app.whenReady().then(() => {
   if (process.platform === 'darwin' && mode === 'overlay') app.dock?.hide();

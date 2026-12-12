@@ -32,4 +32,5 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Review frames', view: { phase: 'watching', review: [{ id: 'preview', name: 'Message a lead', summary: 'Copied {Name}, searched it, sent greeting', count: 5, totalS: 720, offeredLive: false, frames: [1, 2, 3, 4, 5, 6].map(frame) }] } },
   { label: 'Not now', view: { phase: 'muted' } },
   { label: 'Off', view: { phase: 'off' } },
+  { label: 'Settings', view: { phase: 'watching', settingsOpen: true } }, // T0020
 ];

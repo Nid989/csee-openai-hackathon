@@ -1,15 +1,28 @@
 # Demo video storyline
 
-> Owner: T0017 (@Duysburg). The video follows this file. The live stage script stays in `DEMO.md` (T0005).
+> Owner: T0017 (@Duysburg).
+> **This file is the main storyline for the demo video we must make.** It has the latest updates (decided 2026-12-12 12:00, @Duysburg).
+> `DEMO.md` (T0005) overlaps with it and is older. Where they differ, this file wins. Revise the video story here, together with @Duysburg; `DEMO.md` follows it.
 > Length target: **2:30** (main video). The 1-minute Langfuse video is T0011 and reuses scene 2b.
 
 ## The story in one line
-Marble watches your work in allowlisted apps, notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into an SOP you can refine and reuse.
+Marble watches your work in allowlisted apps, notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into a User Routine you can refine and reuse.
+
+## Terms (use these words in the video, voice-over and UI)
+Decided 2026-12-12 12:06 (@Duysburg).
+
+| Term | Meaning | Replaces |
+|---|---|---|
+| **User Routine** | The user's SOP: a named routine Marble learned from the user. It is generic and adaptable: not bound to Excel or one app. An agent builds it from the ingested inputs (Excel, notes, browser), whose evaluation runs in Langfuse. | "SOP", "skill", "routine" |
+| **Action** | A step of a User Routine that Marble does itself (open profile, draft message, write "Sent"). | "step" for automated steps |
+| **Review** | A step of a User Routine where the user checks or approves before it goes on. Every `irreversible` action (send a message, publish a post) has a Review before it. | "approval", "check" |
+
+Say "User Routine", never "SOP", on screen and in the voice-over. Code and older docs still say SOP; that is fine.
 
 ## The five steps (spine of the video)
 ```
  NOTICE ──► RECALL ──► ASK ──► FINISH ──► AFTER / REVIEW
- triggers   learning   pet +    summary    refine + save SOP,
+ triggers   learning   pet +    summary    refine + save User Routine,
  (DOM,      mode +     marble   of what    other patterns found,
  clicks)    patterns   cursor   it did     "make it a skill"
 ```
@@ -22,6 +35,10 @@ Marble watches your work in allowlisted apps, notices a routine, asks before it 
 - **Flow A, outreach (main):** send messages to leads from the Excel sheet. Exists end to end (`DEMO.md` live script).
 - **Flow B, post content (second test case, T0018):** post ideas from **Apple Notes** (folder "Post ideas", data ingestion beyond spreadsheets) → feed → "Start a post" → paste → "Post" → "Posted". Decided 2026-12-12 09:20 (@Duysburg), replaces the teaser. Built: mock feed, Notes source, tagging, executor; full live run still to rehearse.
 
+## Voice and tone (intro and voice-over)
+- **Say "sweet" often.** It is our word: "Sweet, it noticed." "Sweet, 8 drafts." Use it at the moments the product does something for you, not in every line.
+- **Introduction line about Langfuse:** "Langfuse was for us SO DOPE!" Say it in the intro (scene 0 or the start of scene 2b), with real energy, then show the trace.
+
 ## Scenes
 Status: ✅ exists · 🟡 planned in a task · ❌ gap
 
@@ -33,8 +50,8 @@ Status: ✅ exists · 🟡 planned in a task · ❌ gap
 | 2b | 0:50–1:05 | **Recall** | Cut to Langfuse: session with `pet-suggestion` → `detect-pattern` → `gate`. Then a simple diagram: events → windows → PrefixSpan → candidate → LLM names it. | "Detection is plain code over fixed windows of events. Only a found candidate goes to the model, once. Every step is a trace in Langfuse." | ✅ traces / 🟡 window runner (see design below) |
 | 3 | 1:05–1:35 | **Ask** | The cat in the notch, speech bubble: *"You did this for 2. Do the other 8?"* The nudge card lists the proposed actions (8 drafts, 1 flagged). Approve. The **marble cursor** (highlighted) moves fast through LinkedIn and Excel. | "The pet asks first. The nudge shows exactly what it will do. When it runs, the marble cursor shows where it acts." | ✅ (T0009, T0010) |
 | 4 | 1:35–1:55 | **Finish** | Summary card: "7 sent, 1 skipped (no company). Jan: your pick. Lena: your rule. Sofia: via vision." Time saved. | "When it is done, it tells you what it did, and what it did not do, and why." | ✅ `explain-run` + detailed cards |
-| 5 | 1:55–2:20 | **After / Review** | "Stop learning". Review card: routine with thumbnails, SOP steps; I edit one step, Save SOP. Below it the second routine of the session: "Also found: Post your ideas (2×)" (Flow B, done by hand earlier in the session) → "Make it a skill" runs the refine agent. | "After the session you review. Refine the SOP, save it. Other patterns it found come to you too, and an agent turns them into a skill, an SOP for you and your AI. Same for your posts." | ✅ review + save (T0015) / 🟡 thumbnails + refine (T0016) / 🟡 Flow B: built (T0018), live run to rehearse |
-| 6 | 2:20–2:30 | Close | New sheet, columns reordered. 3 steps → *"Use your saved outreach routine?"* Logo. | "Next time, it remembers. Marble: notice, ask, finish." | ✅ recall |
+| 5 | 1:55–2:20 | **After / Review** | "Stop learning". Review card: the User Routine with thumbnails, its steps marked **Action** or **Review**; I edit one step, Save User Routine. Below it the second User Routine of the session: "Also found: Post your ideas (2×)" (Flow B, done by hand earlier in the session) → "Make it a User Routine" runs the refine agent. | "After the session you review. Refine your User Routine, save it. Each step is an Action Marble does, or a Review where you decide. Other patterns it found come to you too, and an agent turns them into User Routines, for you and your AI. Not tied to Excel: same for your posts." | ✅ review + save (T0015) / 🟡 thumbnails + refine (T0016) / 🟡 Flow B: built (T0018), live run to rehearse |
+| 6 | 2:20–2:30 | Close | New sheet, columns reordered. 3 steps → *"Use your saved outreach User Routine?"* Logo. | "Next time, it remembers. Marble: notice, ask, finish." | ✅ recall |
 
 ### Shot rules
 - Record each scene separately with `LLM_CACHE=on`, so takes are identical. Edit together after.
@@ -75,4 +92,5 @@ sensor events ──► local store (events.jsonl / SQLite) = source of truth
 ## Open decisions (team, before recording)
 - [x] Flow B (post content): build it as the second test case (2026-12-12 09:20, T0018; replaces the 09:10 teaser decision).
 - [ ] Window job: build it (new task), or show today's per-session mining and the diagram only?
+- [x] Main storyline: this file, not `DEMO.md` (2026-12-12 12:00, @Duysburg). Revise it here.
 - [ ] Who records and edits, and when (after feature freeze, deadline − 4 h).

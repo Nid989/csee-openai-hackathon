@@ -38,6 +38,10 @@ export type BrainMsg =
   | { type: 'run:question-cleared'; runId: string; questionId: string; rowId?: string }
   // Rows the guard held back before sending (T0014); the run keeps going.
   | { type: 'run:held'; runId: string; rows: Array<{ rowId: string; reason: string }> }
+  // CUA lane prototype (executor/prototype_cua_lane.py): the agent's closing summary and every row it left alone, with why.
+  | { type: 'cua:result'; runId: string; summary: string; rows: Array<{ rowId: string; reason: string; options?: string[] }> }
+  // CUA HITL prototype (executor/prototype_cua_hitl.py): the agent is unsure and waits for the human (options and/or free text).
+  | { type: 'cua:ask'; runId: string; askId: string; prompt: string; options: string[] }
   | { type: 'review:saved'; routineId: string; saved: boolean; decision: string; skillId?: string; removed?: string[]; refused?: boolean; reason?: string };
 
 export type PetMsg =
@@ -53,4 +57,7 @@ export type PetMsg =
   | { type: 'skills:decision'; runId: string; decision: 'save' | 'once' }
   | { type: 'review:list' }
   | { type: 'demo:restart' } // brain mode: clear mutes and cooldowns for a fresh take
-  | { type: 'review:decision'; routineId: string; decision: 'save' | 'edit' | 'dismiss' };
+  | { type: 'review:decision'; routineId: string; decision: 'save' | 'edit' | 'dismiss' }
+  // CUA HITL prototype: the human's answer to cua:ask, or stop the agent and take back control.
+  | { type: 'cua:reply'; runId: string; askId: string; answer: string }
+  | { type: 'cua:stop'; runId: string };

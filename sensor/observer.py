@@ -50,6 +50,7 @@ BROWSER_BUNDLE_IDS = {
     "org.chromium.Chromium",
 }
 EXCEL_BUNDLE_IDS = {"com.microsoft.Excel"}
+EXCEL_LATE_COPY_S = 2.0  # a copy seen this soon after leaving Excel still counts
 
 _PROCESS_HMAC_SECRET = secrets.token_bytes(32)
 
@@ -904,6 +905,10 @@ class SensorImpl:
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._frontmost_bundle_id: str | None = None
         self._baseline_pb_count = 0
+        # last poll that saw the scoped workbook in front: (state, monotonic time). A Cmd+C
+        # followed by a quick switch to Chrome lands after that poll, with Chrome in front.
+        # (state, monotonic time, wall ms when that poll read the pasteboard)
+        self._last_excel_front: tuple[ExcelLiveState, float, int] | None = None
         self._last_pb_count = 0
         self._prev_excel_snapshot: SourceSnapshot | None = None
         self._last_excel_selection: tuple[str, int, int] | None = None
@@ -1192,9 +1197,12 @@ class SensorImpl:
         if not self.scope.workbook:
             return
 
+        poll_ms = int(time.time() * 1000)
         pb_now = self._pasteboard_count_provider()
         front = self._frontmost_provider()
         if front is None or front[0] not in EXCEL_BUNDLE_IDS:
+            if pb_now != self._last_pb_count:
+                self._late_excel_copy()
             # Keep pasteboard counter synced so out-of-scope copies never fire when returning.
             self._last_pb_count = pb_now
             return
@@ -1213,6 +1221,7 @@ class SensorImpl:
             self._last_pb_count = pb_now
             return
 
+        self._last_excel_front = (state, time.monotonic(), poll_ms)
         snap = state.snapshot
         wb_name = state.workbook_name
         sh_name = state.sheet_name
@@ -1255,42 +1264,9 @@ class SensorImpl:
         # 2. Copy detection via NSPasteboard changeCount while scoped workbook is frontmost
         if pb_now != self._last_pb_count:
             self._last_pb_count = pb_now
-            rec_ref, cell_text = state.record_ref_at(state.sel_row, state.sel_col)
-            header_name = state.col_headers.get(state.sel_col) if state.sel_col else None
-            raw_clip = (
-                self._custom_clipboard_reader()
-                if self._custom_clipboard_reader is not None
-                else read_pasteboard_text()
-            )
-            effective_clip = raw_clip if raw_clip else cell_text
-            self._emit(
-                Observation(
-                    id=f"obs-{uuid4().hex[:12]}",
-                    ts=int(time.time() * 1000),
-                    session_id=self.session_id,
-                    actor=self.actor,
-                    kind="copy",
-                    app=EXCEL_APP,
-                    context_id=snap.source_id,
-                    doc_ref=wb_name,
-                    target=Target(
-                        role="cell",
-                        label=header_name[:80] if header_name else None,
-                        landmark=sh_name[:80] if sh_name else None,
-                        hints={
-                            "field": header_name,
-                            "row": state.sel_row,
-                            "col": state.sel_col,
-                        },
-                        via="app",
-                    ),
-                    text=redact_text(effective_clip) if effective_clip else None,
-                    clip_hash=compute_clip_hash(self._session_key, effective_clip),
-                    value_shape=infer_value_shape(effective_clip),
-                    key="Cmd+C",
-                    record_ref=rec_ref,
-                )
-            )
+            # stamped when the change was seen, before the ~0.45 s sheet read: by the time that read
+            # returns the user may already be clicking in Chrome, and the copy must sort first
+            self._emit_excel_copy(state, self._read_clip(), ts=poll_ms)
 
         # 3. Value edits (diff of the snapshot)
         if self._prev_excel_snapshot is not None:
@@ -1305,6 +1281,62 @@ class SensorImpl:
             for obs in edits:
                 self._emit(obs)
         self._prev_excel_snapshot = snap
+
+    def _read_clip(self) -> str | None:
+        return self._custom_clipboard_reader() if self._custom_clipboard_reader is not None \
+            else read_pasteboard_text()
+
+    def _late_excel_copy(self) -> None:
+        """The clipboard changed after the user already left Excel (Cmd+C, then straight to Chrome,
+        faster than one ~0.85 s poll). It still counts as an Excel copy when the scoped workbook was
+        in front moments ago and the clipboard holds exactly the cell that was selected there."""
+        last = self._last_excel_front
+        if last is None or time.monotonic() - last[1] > EXCEL_LATE_COPY_S:
+            return
+        state, _, seen_ms = last
+        _ref, cell_text = state.record_ref_at(state.sel_row, state.sel_col)
+        clip = self._read_clip()
+        if not clip or not cell_text or clip.strip() != cell_text.strip():
+            return
+        # The copy happened after that poll read the pasteboard and before the switch away, so it
+        # is stamped just after that read: it sorts before the first click in Chrome, and the brain
+        # keeps copy -> paste in one round.
+        self._emit_excel_copy(state, clip, ts=seen_ms + 1)
+
+    def _emit_excel_copy(self, state: ExcelLiveState, raw_clip: str | None,
+                         ts: int | None = None) -> None:
+        snap, wb_name, sh_name = state.snapshot, state.workbook_name, state.sheet_name
+        rec_ref, cell_text = state.record_ref_at(state.sel_row, state.sel_col)
+        header_name = state.col_headers.get(state.sel_col) if state.sel_col else None
+        effective_clip = raw_clip if raw_clip else cell_text
+        self._emit(
+            Observation(
+                id=f"obs-{uuid4().hex[:12]}",
+                ts=ts if ts is not None else int(time.time() * 1000),
+                session_id=self.session_id,
+                actor=self.actor,
+                kind="copy",
+                app=EXCEL_APP,
+                context_id=snap.source_id,
+                doc_ref=wb_name,
+                target=Target(
+                    role="cell",
+                    label=header_name[:80] if header_name else None,
+                    landmark=sh_name[:80] if sh_name else None,
+                    hints={
+                        "field": header_name,
+                        "row": state.sel_row,
+                        "col": state.sel_col,
+                    },
+                    via="app",
+                ),
+                text=redact_text(effective_clip) if effective_clip else None,
+                clip_hash=compute_clip_hash(self._session_key, effective_clip),
+                value_shape=infer_value_shape(effective_clip),
+                key="Cmd+C",
+                record_ref=rec_ref,
+            )
+        )
 
     # ---- Apple Notes enricher (T0018): a copy in a note of the folder -> copy + record_ref ----
 
