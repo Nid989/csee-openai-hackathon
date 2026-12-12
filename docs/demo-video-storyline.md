@@ -1,0 +1,76 @@
+# Demo video storyline
+
+> Owner: T0017 (@Duysburg). The video follows this file. The live stage script stays in `DEMO.md` (T0005).
+> Length target: **2:30** (main video). The 1-minute Langfuse video is T0011 and reuses scene 2b.
+
+## The story in one line
+Marble watches your work in allowlisted apps, notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into an SOP you can refine and reuse.
+
+## The five steps (spine of the video)
+```
+ NOTICE ──► RECALL ──► ASK ──► FINISH ──► AFTER / REVIEW
+ triggers   learning   pet +    summary    refine + save SOP,
+ (DOM,      mode +     marble   of what    other patterns found,
+ clicks)    patterns   cursor   it did     "make it a skill"
+```
+
+## Use case and setup
+- **Allowlist first.** Marble only sees and automates apps on the allowlist (`Scope.origins` + allowlisted apps in `sensor/observer.py`). Everything else: grey dot "Paused", nothing recorded.
+- **App in the video:** our LinkedIn mock (`demo/mock-linkedin`, :8790) + Excel (`demo/leads.xlsx`).
+- **Flow A, outreach (main):** send messages to leads from the Excel sheet. Exists end to end (`DEMO.md` live script).
+- **Flow B, post content (teaser):** post prepared content with a few clicks. **Gap:** the mock has no post/feed feature yet (see T0017 needs). Without it, cut Flow B to one 10 s teaser shot in scene 5 ("other patterns found").
+
+## Scenes
+Status: ✅ exists · 🟡 planned in a task · ❌ gap
+
+| # | Time | Step | On screen | Voice-over (draft) | Status |
+|---|---|---|---|---|---|
+| 0 | 0:00–0:15 | Hook | Split screen Excel / LinkedIn mock. A person copies a name, searches, messages, writes "Sent". Clock fast-forwards. | "10 leads a day. Copy, search, open, message, mark as sent. Every day. Nobody writes this routine down." | ✅ |
+| 1 | 0:15–0:30 | Allowlist | Tray menu or settings: "Enabled apps: Excel, LinkedIn". Switch to Mail → notch shows grey "Paused". | "Marble only works in the apps you allow. Everything else stays private." | ✅ scope in code / ❌ allowlist view (none in tray yet; fallback: show the scope in the config) / 🟡 Paused UI (T0016 WP-3) |
+| 2a | 0:30–0:50 | **Notice** | Toggle "Start learning". Notch: red dot "Learning", `00:42 · 12 steps`. I do lead 1 and 2 by hand. Small overlay labels each trigger as it fires: `click`, `DOM change`, `text commit`. | "Learning mode on. Marble does not record video. It listens to triggers: clicks, DOM changes, values you type." | ✅ triggers / 🟡 toggle + counter (T0016 WP-3) / ❌ trigger overlay (optional, editing only) |
+| 2b | 0:50–1:05 | **Recall** | Cut to Langfuse: session with `pet-suggestion` → `detect-pattern` → `gate`. Then a simple diagram: events → windows → PrefixSpan → candidate → LLM names it. | "Detection is plain code over fixed windows of events. Only a found candidate goes to the model, once. Every step is a trace in Langfuse." | ✅ traces / 🟡 window runner (see design below) |
+| 3 | 1:05–1:35 | **Ask** | The cat in the notch, speech bubble: *"You did this for 2. Do the other 8?"* The nudge card lists the proposed actions (8 drafts, 1 flagged). Approve. The **marble cursor** (highlighted) moves fast through LinkedIn and Excel. | "The pet asks first. The nudge shows exactly what it will do. When it runs, the marble cursor shows where it acts." | ✅ (T0009, T0010) |
+| 4 | 1:35–1:55 | **Finish** | Summary card: "7 sent, 1 skipped (no company). Jan: your pick. Lena: your rule. Sofia: via vision." Time saved. | "When it is done, it tells you what it did, and what it did not do, and why." | ✅ `explain-run` + detailed cards |
+| 5 | 1:55–2:20 | **After / Review** | "Stop learning". Review card: routine with thumbnails, SOP steps; I edit one step, Save SOP. Below: "Also found: Post weekly update (3×)" → "Make it a skill" runs the refine agent. | "After the session you review. Refine the SOP, save it. Other patterns it found come to you too, and an agent turns them into a skill, an SOP for you and your AI." | ✅ review + save (T0015) / 🟡 thumbnails + refine (T0016) / ❌ Flow B |
+| 6 | 2:20–2:30 | Close | New sheet, columns reordered. 3 steps → *"Use your saved outreach routine?"* Logo. | "Next time, it remembers. Marble: notice, ask, finish." | ✅ recall |
+
+### Shot rules
+- Record each scene separately with `LLM_CACHE=on`, so takes are identical. Edit together after.
+- Notch and marble cursor must be readable: record at 1440p, zoom crop on the notch in scenes 2a, 3, 5.
+- Speed: the run in scene 3 at real speed (it is fast, that is the point); manual leads in scene 0 at 4×.
+- No real names or accounts. Only `demo/` data.
+
+## Design note: pattern recognition with fixed windows (scene 2b)
+Question from the team: a constant runner over the Langfuse traces, saved in a DB, that searches for patterns. How do we keep token cost predictable and stop it looping?
+
+**Recommendation: a bounded window job, not an open-ended agent.**
+
+```
+sensor events ──► local store (events.jsonl / SQLite) = source of truth
+                     │
+                     ▼  every window close (time or event count)
+            ┌─────────────────────────────────────────┐
+            │ window job (one Langfuse trace each)   │
+            │ 1. sessionize + PrefixSpan    0 tokens │
+            │ 2. dedup by signature (DB)    0 tokens │
+            │ 3. ≤ K new candidates → LLM   K calls  │
+            │ 4. write candidates, advance cursor   │
+            └─────────────────────────────────────────┘
+                     │
+                     ▼
+            candidates table ──► review list / offer
+```
+
+1. **Windows.** A window closes after 10 min of activity or 200 events, whichever comes first. Windows overlap by 50 % (sliding), so a routine on a boundary is still seen. A cursor (`last_window_end`) in the DB makes each window run exactly once.
+2. **Code first.** Steps 1 and 2 are `brain/mining.py` (sessionize, PrefixSpan) and `review/mine.py`. They cost 0 tokens. A candidate whose signature (hash of `step_keys`) is already known only gets `support += 1` in the DB. No LLM call.
+3. **Hard caps per window.** At most K = 3 new candidates go to the model, one call each, fixed `max_tokens`, one retry, no tool loop. Cost per window ≤ K × one naming call (Luna: well under $0.001). Cost per day = windows × that. Predictable.
+4. **Time box.** Each window job has a wall-clock limit (e.g. 20 s). Over the limit: stop, mark the window `partial`, move on. Nothing searches "until it finds something".
+5. **Where it runs.** Inside the brain process, triggered by window close and by "Stop learning". No separate daemon or cron (cost of ownership: no new service to watch).
+6. **Langfuse role.** Langfuse observes the job (one trace per window: events in, candidates out, cost). It is not the input store: raw values stay local (T0015 D2), and parts of its read API return 410. Reading traces back is a showcase option only.
+
+**Small DB (SQLite):** `windows(id, start, end, status, trace_id, cost_usd)`, `candidates(signature, name, step_keys, support, first_seen, last_seen, status)`. `status`: `new | offered | saved | dismissed`, so a dismissed pattern is never offered again.
+
+## Open decisions (team, before recording)
+- [ ] Flow B (post content): build the post feature in the mock, or teaser only?
+- [ ] Window job: build it (new task), or show today's per-session mining and the diagram only?
+- [ ] Who records and edits, and when (after feature freeze, deadline − 4 h).
