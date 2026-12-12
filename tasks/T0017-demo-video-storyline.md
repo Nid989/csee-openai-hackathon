@@ -30,9 +30,11 @@ Done when: the team agreed on `docs/demo-video-storyline.md`, the open decisions
 ## For others
 - Storyline: `docs/demo-video-storyline.md`. Each scene has a status (exists / planned / gap); check the gaps that touch your task.
 - Recording: per scene with `LLM_CACHE=on`, edited together after feature freeze.
+- **Terms for anything the user sees (video, UI text, pitch):** "User Routine" (not "SOP"), its steps are "Action" or "Review". Definitions: section "Terms" in the storyline.
 
 ## Log
 - 09:00 created by @Duysburg's agent from the team storyline; scenes, gaps and the window-job design note in `docs/demo-video-storyline.md`
 - 09:10 Flow B cut to a teaser (decision @Duysburg); need to T0010 removed
 - 09:40 Flow B back in: built as the second test case in T0018; scene 5 shows it as the second routine
 - 12:00 storyline file declared the main script for the video (wins over `DEMO.md`, decision @Duysburg); voice notes added: say "sweet" often, intro line "Langfuse was for us SO DOPE!"
+- 12:06 terms fixed (decision @Duysburg): "User Routine" replaces "SOP" in the video (generic, not bound to Excel, built by an agent from ingested inputs evaluated in Langfuse); its steps are "Action" (Marble does it) or "Review" (user checks or approves). Section "Terms" in the storyline; scenes 5 and 6 updated
