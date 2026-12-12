@@ -30,3 +30,4 @@ Plan: tray menu was the only settings UI (`main.ts` buildTray); the hidden cat (
 - peek fits inside the menu bar (per-pet slice: Felix ear + eye, Pip half face, Clippy eyes), panel opens after 90 ms, pulled-out pet lands at the drop point
 - pet docks on the nearer side of the notch (was: always left); peek comes out on the docked side, mirrored on the left
 - pet can no longer sit on the notch/panel: dropped on it it docks left or right; a nearby free pet steps aside while the island is open
+- peek shows only a hint (Felix one ear, Pip top of its dome, Clippy top of its loop), rises on hover; hit area 8 px wider than the slice

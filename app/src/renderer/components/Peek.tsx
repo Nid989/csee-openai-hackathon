@@ -9,13 +9,13 @@ import '../notch.css';
 
 const PULL = 36; // px of drag that counts as pulling it out
 
-/** Per pet: which vertical slice peeks out (fractions of its box width) and how tall it is
- * (multiple of the menu bar). Felix shows an ear and an eye, Pip one eye of its round face,
- * Clippy its eyes; all stay inside the menu bar. */
-const PEEK: Record<PetKind, { hide: number; show: number; scale: number }> = {
-  felix: { hide: 0.44, show: 0.42, scale: 1.45 },
-  pip: { hide: 0.4, show: 0.5, scale: 1.25 },
-  clippy: { hide: 0.18, show: 0.72, scale: 1.3 },
+/** Per pet, as fractions of its box: `hide` = width kept behind the island, `show` = width of the
+ * slice that peeks out, `top` = how much of its height rises above the menu-bar line. Only a hint
+ * shows: Felix one ear, Pip the top of its head, Clippy the top of its loop. Hover lifts it a bit. */
+const PEEK: Record<PetKind, { hide: number; show: number; top: number; scale: number }> = {
+  felix: { hide: 0.58, show: 0.24, top: 0.26, scale: 1.6 },
+  pip: { hide: 0.5, show: 0.32, top: 0.4, scale: 1.3 },
+  clippy: { hide: 0.22, show: 0.56, top: 0.6, scale: 1.4 },
 };
 
 export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
@@ -41,7 +41,8 @@ export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
 
   const boxW = showW + 4;
   const boxX = side === 'right' ? edge : edge - boxW;
-  useEffect(() => { onRect([boxX, 0, boxW, menuBar]); }, [boxX, boxW, menuBar]);
+  // The hit area reaches 8 px further out than the small slice, so it is easy to grab.
+  useEffect(() => { onRect([side === 'right' ? boxX : boxX - 8, 0, boxW + 8, menuBar]); }, [side, boxX, boxW, menuBar]);
 
   const down = (e: ReactPointerEvent) => {
     if (asleep || e.button !== 0) return;
@@ -75,6 +76,7 @@ export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
       <div className="peek-cat" style={{
+        top: Math.round(menuBar - h * fit.top),
         // Left side: the mirror slice, so the face (not the tail) peeks out.
         left: side === 'right' ? -hideW : boxW - (w - hideW), width: w, height: h,
         transform: drag ? `translate(${drag.dx * 0.5}px, ${drag.dy * 0.5}px) rotate(${(side === 'right' ? 1 : -1) * stretch * 8}deg)` : undefined,

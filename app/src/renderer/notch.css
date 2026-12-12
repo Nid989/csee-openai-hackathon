@@ -10,13 +10,13 @@
 }
 .peek.is-pulling, .peek-pulled { cursor: grabbing; overflow: visible; clip-path: inset(0 -400px -400px 0); }
 .peek-cat {
-  position: absolute; top: 3px;
+  position: absolute;
   transform: none; transform-origin: 0 100%;
   transition: transform 0.35s var(--spring), opacity 0.3s, filter 0.3s;
   animation: peek-wiggle 4.8s ease-in-out 1s infinite;
 }
 .peek:hover .peek-cat, .peek.is-pulling .peek-cat { animation: none; }
-.peek:not(.peek-asleep):hover .peek-cat { transform: translate(4px, -2px); }
+.peek:not(.peek-asleep):hover .peek-cat { transform: translate(3px, -7px); }
 .peek.is-pulling .peek-cat { transition: none; }
 .peek-pulled .peek-cat { transform: translate(28px, 18px) rotate(0deg) scale(1.1); opacity: 0; transition-duration: 0.5s; }
 
@@ -29,8 +29,8 @@
 /* Leans out, looks around, ducks back. */
 @keyframes peek-wiggle {
   0%, 70%, 100% { transform: none; }
-  76% { transform: translate(4px, -2px); }
-  84% { transform: translate(3px, -1px); }
+  76% { transform: translateY(-4px); }
+  84% { transform: translateY(-2px); }
 }
 @keyframes peek-z { 0%, 100% { transform: translateY(0); opacity: 0.4; } 50% { transform: translateY(-4px); opacity: 0.9; } }
 
@@ -76,11 +76,11 @@
 /* Left of the notch: lean and wiggle the other way. */
 .peek-left .peek-cat { transform-origin: 100% 100%; }
 .peek-left .peek-cat { animation-name: peek-wiggle-left; }
-.peek-left:not(.peek-asleep):hover .peek-cat { transform: translate(-4px, -2px); }
+.peek-left:not(.peek-asleep):hover .peek-cat { transform: translate(-3px, -7px); }
 .peek-left.peek-pulled .peek-cat { transform: translate(-28px, 18px) scale(1.1); }
 .peek-left .peek-z { right: auto; left: 1px; }
 @keyframes peek-wiggle-left {
   0%, 70%, 100% { transform: none; }
-  76% { transform: translate(-4px, -2px); }
-  84% { transform: translate(-3px, -1px); }
+  76% { transform: translateY(-4px); }
+  84% { transform: translateY(-2px); }
 }
