@@ -96,6 +96,8 @@ def _flatten(snapshot: Any, out: list[dict] | None = None) -> list[dict]:
     """Playwright `aria_snapshot_json(boxes=True)`: [{role, name, box:{x,y,width,height}, children?}]."""
     out = [] if out is None else out
     for item in snapshot or []:
+        if not isinstance(item, dict):  # plain text nodes ("Madrid") sit between the elements
+            continue
         box = item.get("box")
         if box and (item.get("name") or item.get("role") in ("textbox", "searchbox", "combobox", "checkbox")):
             out.append({"role": item.get("role", ""), "name": (item.get("name") or "").strip(),
