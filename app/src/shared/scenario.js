@@ -28,7 +28,7 @@ export const SCENARIO = {
       { id: 'p1', label: 'Jan Weber · Kontor AG', evidence: ['company matches'] },
       { id: 'p2', label: 'Jan Weber · Freelance', evidence: [] },
     ],
-    rule: 'If several people match, pick the one whose company equals the sheet’s company.',
+    rule: 'Several matches: pick the one at the sheet’s company.',
     autoRowId: 'r6',
   },
   doneHoldMs: 6000,

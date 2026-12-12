@@ -11,7 +11,7 @@ import { moodOf, type View } from '../lib/state';
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
-  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume') => void;
+  send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve') => void;
 }
 
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
@@ -33,7 +33,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : phase === 'done' && result?.canSave ? 'save'
     : null;
   const cardH = card === 'question' ? 44 + (question!.options.length + 1) * 40
-    : card === 'rule' ? 76 : card === 'preflight' && preflight!.flagged.length ? 76 : card ? 60 : 0;
+    : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76 : card ? 60 : 0;
 
   const ears = phase === 'off' || acting || phase === 'done';
   const islandW = card ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
@@ -101,7 +101,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                 sub={preflight.flagged.length ? <><span className="warn">!</span>{preflight.flagged.map((f) => f.issue).join(', ')}, skipped</> : undefined} />
               <Actions
                 no={{ label: 'Cancel', onClick: () => send({ type: 'run:cancel', runId: preflight.runId }) }}
-                yes={{ label: 'Start', onClick: () => send({ type: 'run:approve', runId: preflight.runId, draftVersion: preflight.draftVersion, drafts: preflight.drafts, skippedIds: preflight.flagged.map((f) => f.rowId) }) }} />
+                yes={{ label: 'Start', onClick: () => { send({ type: 'run:approve', runId: preflight.runId, draftVersion: preflight.draftVersion, drafts: preflight.drafts, skippedIds: preflight.flagged.map((f) => f.rowId) }); onAnswered('approve'); } }} />
             </Card>
           )}
 

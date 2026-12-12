@@ -11,6 +11,8 @@ const URL = `ws://127.0.0.1:8787/pet${token ? `?token=${encodeURIComponent(token
 
 /** Default every list a card maps over, so a partial frame from a live brain can never blank the overlay. */
 function normalize(m: any): BrainMsg {
+  if (!m || typeof m.type !== 'string') throw new Error('bad frame');
+  if (m.type === 'run:progress') return { ...m, label: m.label ?? '', parked: m.parked ?? 0 };
   if (m?.type === 'run:preflight') return { ...m, drafts: m.drafts ?? [], flagged: m.flagged ?? [] };
   if (m?.type === 'run:question') return { ...m, options: (m.options ?? []).map((o: any) => ({ ...o, evidence: o.evidence ?? [] })) };
   return m;

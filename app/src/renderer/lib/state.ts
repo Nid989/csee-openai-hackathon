@@ -49,7 +49,8 @@ export function reduce(view: View, msg: BrainMsg): View {
 }
 
 /** Local answers the brain does not echo: clear the card right away. */
-export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resume'): View {
+export function answered(view: View, what: 'question' | 'rule' | 'save' | 'resume' | 'approve'): View {
+  if (what === 'approve') return view.phase === 'preflight' ? { ...view, phase: 'working', preflight: undefined } : view;
   if (what === 'resume') return view.phase === 'paused' ? { ...view, phase: 'working' } : view;
   if (what === 'question') return { ...view, question: undefined };
   if (what === 'rule') return { ...view, rule: undefined };
