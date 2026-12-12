@@ -476,6 +476,29 @@ def _status_first(r):
     return rest[:i] + st + rest[i:]
 
 
+def _clicked_search(r):
+    """Clicked the Search button instead of pressing Enter."""
+    from sensor.schema import Target as STarget
+
+    out = []
+    for o in r:
+        if o.kind == "key_command" and (o.key or "").lower() == "enter":
+            o = o.model_copy(update={"kind": "click", "key": None, "target": STarget(
+                role="button", label="Search", hints={"testid": "search-submit"}, via="dom")})
+        out.append(o)
+    return out
+
+
+def _closed_dialog_after_send(r):
+    """Clicked a Close button after the message went out."""
+    from sensor.schema import Target as STarget
+
+    i = next(k for k, o in enumerate(r) if o.kind == "outcome")
+    close = r[i].model_copy(update={"kind": "click", "outcome": None, "id": r[i].id + "-close",
+                                    "target": STarget(role="button", label="Close", via="dom")})
+    return [*r[: i + 1], close, *r[i + 1:]]
+
+
 def _retime(rounds):
     out, t = [], 1_000_000
     for r in rounds:
@@ -487,7 +510,8 @@ def _retime(rounds):
 
 
 @pytest.mark.parametrize("variant", ["pasted+typed", "typed+pasted", "typed+typed",
-                                     "status-first", "typed+status-first"])
+                                     "status-first", "typed+status-first", "enter+click",
+                                     "click+enter", "close-after-send"])
 def test_mixed_ways_of_doing_a_lead_still_give_a_complete_plan(variant, llm_calls):
     """People paste one lead and type the next, or set Status before sending: the routine is still
     found, and its plan still enters the name, picks the profile, writes and sends the message."""
@@ -495,7 +519,10 @@ def test_mixed_ways_of_doing_a_lead_still_give_a_complete_plan(variant, llm_call
     a, b = _rounds(obs)
     rounds = {"pasted+typed": [a, _typed(b)], "typed+pasted": [_typed(a), b],
               "typed+typed": [_typed(a), _typed(b)], "status-first": [_status_first(a), b],
-              "typed+status-first": [_status_first(_typed(a)), b]}[variant]
+              "typed+status-first": [_status_first(_typed(a)), b],
+              "enter+click": [a, _clicked_search(b)], "click+enter": [_clicked_search(a), b],
+              "close-after-send": [_closed_dialog_after_send(a),
+                                   _closed_dialog_after_send(b)]}[variant]
     seq = _retime(rounds)
     w = Watcher()
     w.snapshot = snap
@@ -509,3 +536,8 @@ def test_mixed_ways_of_doing_a_lead_still_give_a_complete_plan(variant, llm_call
     assert ("EXECUTE", "input") in verbs or ("EXECUTE", "paste") in verbs  # the name goes in
     assert any(n.type == "DECIDE" for n in nodes) and any(n.type == "GENERATE" for n in nodes)
     assert any(n.risk == "irreversible" for n in nodes)  # the send
+    assert any(n.verb == "submit"
+               or (n.target and (n.target.hints or {}).get("testid") == "search-submit")
+               for n in nodes)  # the search is triggered, by Enter or by the button
+    send = next(i for i, n in enumerate(nodes) if n.risk == "irreversible")
+    assert all(n.app_class == "spreadsheet" for n in nodes[send + 1:])  # only bookkeeping after

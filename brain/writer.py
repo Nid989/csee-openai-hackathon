@@ -217,7 +217,7 @@ def template_sop(
     }
 
     nodes: list[SopNode] = []
-    seen_paste = has_decide = False
+    seen_paste = has_decide = delivered = False
     message_template = ""
     last_click: Observation | None = None
     for i, (step_obs, bnode) in enumerate(zip(per_step, base_nodes, strict=True)):
@@ -250,6 +250,8 @@ def template_sop(
             "risk": risk,
         }
         label = (target.label if target else None) or (target.role if target else "")
+        if delivered and app != "spreadsheet" and o.kind in ("click", "submit", "key_command"):
+            continue  # a click after the verified send (closing a dialog) is not part of the work
         if o.kind == "copy":
             nodes.append(SopNode(
                 **base_kw, type="EXECUTE", verb="read_field", field=bound,
@@ -328,6 +330,7 @@ def template_sop(
                 nodes[-1].expect.append(Check(kind="state_changed", target=nodes[-1].target))
             if any(n.type == "GENERATE" for n in nodes):
                 nodes[-1].risk = "irreversible"
+                delivered = (o.outcome or {}).get("state", "verified") == "verified"
             nodes[-1].evidence_event_ids.extend(x.id for x in step_obs)
 
     subgoals: list[Subgoal] = []

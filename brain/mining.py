@@ -181,6 +181,28 @@ def canon_tokens(tokens: list[str]) -> list[str]:
     return out
 
 
+SUBMIT_TRIGGER_MS = 1000
+
+
+def _submit_triggers(obs: list[Observation]) -> set[str]:
+    """The Enter key or the button click that fired a form submit is that submit: one step,
+    however the person triggered it (ids of the trigger events to drop)."""
+    out: set[str] = set()
+    for i, o in enumerate(obs):
+        if o.kind != "submit":
+            continue
+        for j in (i - 1, i + 1):
+            if not 0 <= j < len(obs):
+                continue
+            t = obs[j]
+            near = abs(t.ts - o.ts) <= SUBMIT_TRIGGER_MS and t.app == o.app
+            enter = t.kind == "key_command" and (t.key or "").lower() in ("enter", "return")
+            button = t.kind == "click" and t.target is not None and t.target.role == "button"
+            if near and (enter or button):
+                out.add(t.id)
+    return out
+
+
 def _same_value_entry(prev: Observation, o: Observation) -> bool:
     """A paste fires its own commit on blur: the same field, the same value, one step."""
     return (prev.kind == "paste" and o.kind == "text_commit" and prev.app == o.app
@@ -265,6 +287,8 @@ def sessionize(
     ]
     kept.sort(key=lambda o: (o.ts, o.id))
     kept = _commit_before_click(kept)
+    triggers = _submit_triggers(kept)
+    kept = [o for o in kept if o.id not in triggers]
     if not kept:
         return []
 
