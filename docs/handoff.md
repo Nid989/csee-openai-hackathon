@@ -81,5 +81,5 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 ## Where to look
 - Architecture and contracts: `SPEC.md`, `PLAN_Reconciled_V2.md`, `docs/multi-workflow.md`
 - Sensor: `sensor/` (`observer.py`, `ax.py`, `frames.py`); brain: `brain/` (`mining.py`, `gate.py`, `forecast_live.py`); executor: `executor/cua_lane.py`
-- Langfuse story: `docs/langfuse-handoff.md`, details in `docs/langfuse-review-notes.md`
+- Langfuse story: `docs/langfuse-handoff.md`, details in `docs/langfuse-review-notes.md`, evidence with trace links in `evals/evidence/` (E1 before/after, E2 failures caught, E3 cost and human in the loop)
 - Video script: `docs/demo-video-storyline.md`
