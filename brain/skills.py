@@ -9,8 +9,11 @@ import json
 import os
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+from ai.guard import UNTRUSTED_RULE, wrap_untrusted
 from brain.schema import Rule, Sop
 
 ROOT = Path(__file__).resolve().parent.parent / "skills"
@@ -149,3 +152,71 @@ def scrub_data(data, values: list[str]):
 def scrub(sop: Sop, values: list[str]) -> Sop:
     """Remove every record value from the SOP, keeping placeholders like {Name.first}."""
     return Sop.model_validate(scrub_data(json.loads(sop.model_dump_json(by_alias=True)), values))
+
+
+# ---- recall tie-break (Decisions API) ----------------------------------------------------------
+
+MIN_CONFIDENCE = 0.6
+NONE = "none"
+UNSET: Any = object()
+
+
+def tied_skills(
+    live: list[str], skills: list[Sop], k_min: int = 2, k_max: int = 3
+) -> tuple[list[Sop], int]:
+    """The saved skills that all start like the last k live steps (k as in match_prefix: the
+    longest k with any hit). Two or more means match_prefix stayed quiet on a tie."""
+    for k in range(min(k_max, len(live)), k_min - 1, -1):
+        hits = [
+            s for s in skills if len(s.trigger_prefix) >= k and s.trigger_prefix[:k] == live[-k:]
+        ]
+        if hits:
+            return (hits, k) if len(hits) > 1 else ([], k)
+    return [], 0
+
+
+def _decide_fn() -> Callable | None:
+    off = os.getenv("BRAIN_LLM", "").lower() in ("off", "0", "false", "no")
+    if off or not os.getenv("OPENAI_API_KEY"):
+        return None
+    try:
+        from ai import llm
+    except Exception:
+        return None
+    return llm.decide
+
+
+def pick_skill(live: list[str], tied: list[Sop], decide: Any = UNSET) -> Sop | None:
+    """Tie-break between 2+ saved skills that match the live prefix: one Choice with "none".
+    The skill when the model is confident (>= 0.6) and not refusing, else None (stay quiet,
+    as before). Never raises."""
+    fn = _decide_fn() if decide is UNSET else decide
+    if fn is None or len(tied) < 2:
+        return None
+    try:
+        from ai.llm import Choice
+
+        skills = [
+            {
+                "id": s.id,
+                "name": s.name,
+                "when_to_use": s.when_to_use,
+                "not_for": s.not_for,
+                "first_steps": s.trigger_prefix,
+            }
+            for s in tied
+        ]
+        data = wrap_untrusted({"live_steps": live, "skills": skills})
+        text = (
+            f"{UNTRUSTED_RULE}\n\nThe user just did the live steps below. Several saved skills "
+            "start with the same steps. Which one is the user most likely repeating? "
+            f"Answer none if you cannot tell.\n{data}"
+        )
+        choices = [*(s.id for s in tied), NONE]
+        q = Choice("skill", "Which saved skill does the user want to repeat?", choices)
+        answer = fn(text, [q], [])["skill"]
+        if answer.refused or (answer.confidence or 0) < MIN_CONFIDENCE:
+            return None
+        return next((s for s in tied if s.id == answer.choice), None)
+    except Exception:
+        return None

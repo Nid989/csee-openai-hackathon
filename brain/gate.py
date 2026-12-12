@@ -25,6 +25,7 @@ from brain.mining import (
     to_candidate,
 )
 from brain.schema import Candidate, Sop
+from brain.skills import tied_skills
 from sensor.schema import Observation, SourceSnapshot
 
 IDLE_MS = 2_000
@@ -85,11 +86,14 @@ class Watcher:
         self,
         skills: Callable[[], list[Sop]] = list,
         suppressed: Callable[[str], bool] = lambda _k: False,
+        tiebreak: Callable[[list[str], list[Sop]], Sop | None] | None = None,
     ) -> None:
         self.observations: list[Observation] = []
         self.snapshot: SourceSnapshot | None = None
         self.skills = skills
         self.suppressed = suppressed
+        self.tiebreak = tiebreak  # 2+ skills tie on the live prefix: one or None (pick_skill)
+        self._ties: dict[tuple, Sop | None] = {}
         self.last_offer_ms: int | None = None
         self.muted_until: dict[str, int] = {}
         self.busy = False  # an offer, preflight or run is open: stay quiet
@@ -144,9 +148,13 @@ class Watcher:
         live = sessions[-1].tokens
         for n in range(2, len(live) + 1):
             m = match_prefix(live[:n], skills, k_min=2, k_max=TRIGGER_LEN)
-            if m is None:
-                continue
-            sop: Sop = m.routine  # type: ignore[assignment]
+            if m is not None:
+                sop: Sop = m.routine  # type: ignore[assignment]
+                matched_len = m.matched_len
+            else:  # a tie stays quiet unless the tie-break (one cached decide call) is confident
+                sop, matched_len = self._break_tie(live[:n], skills)  # type: ignore[assignment]
+                if sop is None:
+                    continue
             remaining = eligible(snap, self._seen_records())
             if not remaining:
                 return None
@@ -159,10 +167,19 @@ class Watcher:
                 params=sop.params,
                 remaining_entities=remaining,
                 matched_skill_id=sop.id,
-                match_score=round(m.matched_len / len(sop.trigger_prefix), 3),
+                match_score=round(matched_len / len(sop.trigger_prefix), 3),
             )
             return cand, n
         return None
+
+    def _break_tie(self, live: list[str], skills: list[Sop]) -> tuple[Sop | None, int]:
+        tied, k = tied_skills(live, skills, k_min=2, k_max=TRIGGER_LEN)
+        if not tied or self.tiebreak is None:
+            return None, 0
+        key = (tuple(s.id for s in tied), tuple(live[-k:]))
+        if key not in self._ties:  # also caches "no answer": a tick runs 4x a second
+            self._ties[key] = self.tiebreak(live[-k:], tied)
+        return self._ties[key], k
 
     def _discover(self, sessions, ranked) -> tuple[Candidate, RoutineCandidate] | None:
         if not ranked:

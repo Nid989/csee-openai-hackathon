@@ -293,3 +293,71 @@ def test_selecting_the_next_row_does_not_remove_it_from_the_offer():
     w.ingest(nxt)
     d = w.tick(last + 2_600)
     assert d.action == "offer" and "L03" in d.candidate.remaining_entities
+
+
+def _two_skills_with_the_same_start(tmp_path):
+    store = SkillStore(tmp_path)
+    w, obs, snap = watch("two-leads")
+    d = w.tick(max(o.ts for o in obs) + 2_500)
+    sop, plan = draft(d, snap)
+    store.save(sop, writer.skill_md(sop), [], plan=plan)
+    twin = sop.model_copy(update={"id": sop.id + "-b", "name": "Other outreach"})
+    store.save(twin, writer.skill_md(twin), [], plan=plan)
+    return store, sop, twin
+
+
+def _live_recall_watcher(store, tiebreak):
+    obs2, snap2 = load("fresh-sheet-reordered")
+    w2 = Watcher(skills=store.load_all, suppressed=store.is_suppressed, tiebreak=tiebreak)
+    w2.snapshot = snap2
+    steps = 0
+    for o in obs2:
+        w2.ingest(o)
+        if o.kind not in ("focus", "idle", "selection", "navigate"):
+            steps += 1
+        if steps == 3:
+            break
+    return w2, o.ts + 2_500
+
+
+def test_tie_between_two_skills_is_quiet_without_tiebreak_and_asks_decide_once(tmp_path):
+    from ai.decisions import Answer
+    from brain.skills import pick_skill
+
+    store, sop, twin = _two_skills_with_the_same_start(tmp_path)
+    w2, now = _live_recall_watcher(store, None)
+    assert w2.tick(now).action == "quiet"  # unchanged: a tie stays quiet
+
+    calls = []
+
+    def decide(text, questions, images):
+        calls.append(questions[0].choices)
+        return {"skill": Answer(type="choice", name="skill", choice=twin.id, confidence=0.9)}
+
+    w3, now = _live_recall_watcher(store, lambda live, tied: pick_skill(live, tied, decide))
+    d = w3.tick(now)
+    assert d.action == "offer" and d.candidate.matched_skill_id == twin.id
+    w3.tick(now + 250)
+    assert len(calls) == 1  # cached per (skills, live prefix): a tick runs 4x a second
+    assert calls[0][-1] == "none" and set(calls[0][:-1]) == {sop.id, twin.id}
+
+
+def test_pick_skill_none_doubt_refusal_and_failure_stay_quiet(tmp_path):
+    from ai.decisions import Answer
+    from brain.skills import pick_skill
+
+    _store, sop, twin = _two_skills_with_the_same_start(tmp_path)
+
+    def ans(**kw):
+        kind = kw.pop("type", "choice")
+        return lambda text, qs, imgs: {"skill": Answer(type=kind, name="skill", **kw)}
+
+    def boom(*_a):
+        raise RuntimeError("down")
+
+    live = list(sop.trigger_prefix[:2])
+    assert pick_skill(live, [sop, twin], ans(choice=sop.id, confidence=0.8)) is sop
+    for bad in (ans(choice="none", confidence=0.9), ans(choice=sop.id, confidence=0.3),
+                ans(type="refusal"), boom, None):
+        assert pick_skill(live, [sop, twin], bad) is None
+    assert pick_skill(live, [sop], ans(choice=sop.id, confidence=0.9)) is None  # not a tie

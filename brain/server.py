@@ -30,7 +30,7 @@ from brain.gate import Decision, Watcher
 from brain.mining import RoutineCandidate, Session
 from brain.plan import RoutinePlan, build_plan, sop_to_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
-from brain.skills import SkillStore, add_rule_to_sop
+from brain.skills import SkillStore, add_rule_to_sop, pick_skill
 from review.digest import digest_session
 from review.mine import mine_routine_candidates
 from review.sop import draft_review_sop, save_review_candidate
@@ -256,7 +256,8 @@ class Brain:
         self.clock = clock
         self.screen = screen or screen_size()
         self.clients: set[ServerConnection] = set()
-        self.watcher = Watcher(skills=self.store.load_all, suppressed=self.store.is_suppressed)
+        self.watcher = Watcher(skills=self.store.load_all, suppressed=self.store.is_suppressed,
+                               tiebreak=pick_skill)
         self.watching = False
         self.session_id = ""
         self.sensor = None
