@@ -38,7 +38,9 @@ def client(monkeypatch):
     monkeypatch.setattr(mt, "ENABLED", True)
     monkeypatch.setattr(mt, "log", lambda msg: None)
     monkeypatch.setattr(mt.llm, "new_trace_id", lambda seed=None: "trace-1")
-    monkeypatch.setattr(mt.llm, "score", lambda name, value, tid, **kw: scores.append((name, value)))
+    monkeypatch.setattr(
+        mt.llm, "score", lambda name, value, tid, **kw: scores.append((name, value))
+    )
     monkeypatch.setattr("langfuse.get_client", lambda: fake)
     monkeypatch.setattr("langfuse.propagate_attributes", lambda **kw: contextlib.nullcontext())
     fake.scores = scores
@@ -87,8 +89,8 @@ def test_same_result_is_written_only_once(client):
 
 
 def test_a_rejected_pattern_says_why(client):
-    w, calls = mined("two-leads")
-    sessions, patterns, ranked_all, kept = calls[0]
+    _w, calls = mined("two-leads")
+    sessions, patterns, ranked_all, _kept = calls[0]
     # same patterns, but pretend the sheet value was never moved: the verdict names the reason
     rc = ranked_all[0]
     for p in rc.params:

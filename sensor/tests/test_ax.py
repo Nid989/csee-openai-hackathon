@@ -169,7 +169,7 @@ def test_focus_is_deduped_and_tree_is_once_per_window(rig):
 
 
 def test_value_and_selection_notifications_are_debounced(rig):
-    sensor, backend, clock, events = rig
+    sensor, _backend, clock, events = rig
     sensor.step()
     field = Node(role="textfield", label="Search", value_shape="text", value_len=3,
                  window="Inbox", pid=100)
