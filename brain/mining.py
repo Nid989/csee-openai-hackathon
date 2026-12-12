@@ -13,13 +13,20 @@ import hashlib
 import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
+from urllib.parse import urlsplit
 
 from brain.schema import Candidate, Sop
 from sensor.schema import Observation, SourceSnapshot
 
 NOISE_KINDS = frozenset({"focus", "idle", "selection", "navigate"})
 DEFAULT_ALLOWED_APPS = frozenset({"browser", "spreadsheet", "mail", "chat", "docs"})
-DONE_STATUSES = frozenset({"sent", "done", "pending", "in progress"})
+DONE_STATUSES = frozenset({"sent", "done", "pending", "in progress",
+                           "added", "booked", "posted"})  # T0025: CRM, ERP sidecar, notes
+
+# T0025: browser tokens carry the site (`browser@crm|…`), so routines on different sites stay
+# apart. Local mock apps by port; any other origin is named host:port.
+SITES = {8790: "network", 8791: "crm", 8792: "erp", 8793: "hr"}
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _SENSITIVE_RE = re.compile(
     r"\b(password|passwd|passcode|secret|api[-_]?key|cvv|cvc|one[-_]?time[-_]?code)\b",
@@ -168,13 +175,40 @@ def _mask_label(o: Observation, raw_label: str) -> str:
     return re.sub(r"\s+", " ", masked).strip()[:40]
 
 
+def site_of(url: str | None) -> str | None:
+    """T0025: the site name of a page (`crm`, `network`, …), host:port for unknown origins."""
+    if not url:
+        return None
+    try:
+        u = urlsplit(url)
+        host, port = (u.hostname or "").lower(), u.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    if host in _LOCAL_HOSTS and port in SITES:
+        return SITES[port]
+    return f"{host}:{port}" if port else host
+
+
+def token_app(tok: str) -> str:
+    """T0025: the app class of a token, without the site (`browser@crm|…` -> `browser`)."""
+    return tok.split("|", 1)[0].split("@", 1)[0]
+
+
+def token_site(tok: str) -> str | None:
+    """T0025: the site of a browser token (`browser@crm|…` -> `crm`), else None."""
+    app = tok.split("|", 1)[0]
+    return app.split("@", 1)[1] if "@" in app else None
+
+
 def canon_tokens(tokens: list[str]) -> list[str]:
     """Tokens saved before paste and typing were one step: a browser paste is a text_commit, and
     the commit that follows a paste into the same field is the same step."""
     out: list[str] = []
     for t in tokens:
         app, _, rest = t.partition("|")
-        if app != "spreadsheet" and rest.startswith("paste|"):
+        if token_app(app) != "spreadsheet" and rest.startswith("paste|"):
             t = f"{app}|text_commit|{rest[len('paste|'):]}"
         if not out or out[-1] != t:
             out.append(t)
@@ -209,12 +243,16 @@ def _same_value_entry(prev: Observation, o: Observation) -> bool:
             and prev.target == o.target)
 
 
-def event_token(o: Observation) -> str:
-    """Build a value-free semantic token `app_class|kind|role:label` from DOM/AX targets only."""
+def event_token(o: Observation, site: str | None = None) -> str:
+    """Build a value-free semantic token `app_class|kind|role:label` from DOM/AX targets only.
+    T0025: a browser token is `browser@<site>|…` when the page's site is known (`site` is the
+    fallback for an observation without a url)."""
     if is_password_observation(o):
         return ""
     app = o.app.app_class
     kind = o.kind
+    if app == "browser" and (s := site_of(o.url) or site):
+        app = f"browser@{s}"
     if kind == "outcome":
         state = str((o.outcome or {}).get("state", "unknown")).strip().lower()
         return f"{app}|outcome|outcome:{state}"
@@ -298,6 +336,7 @@ def sessionize(
     start_app: str | None = None
     has_outcome = False
     closing = False
+    last_site: str | None = None  # T0025: for browser events without a url
 
     def flush() -> None:
         nonlocal cur_obs, cur_tokens, start_app, has_outcome, closing
@@ -321,7 +360,9 @@ def sessionize(
         closing = False
 
     for o in kept:
-        tok = event_token(o)
+        if o.app.app_class == "browser":
+            last_site = site_of(o.url) or last_site
+        tok = event_token(o, last_site)
         if not tok:
             continue
         cur_app = o.app.app_class
@@ -397,6 +438,16 @@ def prefixspan(
         if len(prefix) >= min_len:
             raw_patterns.append((prefix, support, by_sid))
 
+        # T0025: every supporting round continues with the same step -> any pattern that skips
+        # it is contained in one that takes it, with the same sessions (not closed). Expand only
+        # with that step: two identical 17-step form rounds no longer enumerate 2^17 subsequences.
+        if max_gap is None and len(proj_db) == support:
+            nexts = {sequences[sid][pos[-1] + 1] if pos[-1] + 1 < len(sequences[sid]) else None
+                     for sid, pos in proj_db}
+            if len(nexts) == 1 and (only := nexts.pop()) is not None:
+                expand((*prefix, only), [(sid, (*pos, pos[-1] + 1)) for sid, pos in proj_db])
+                return
+
         # Collect frequent next items within the projected suffix window.
         item_sids: dict[str, set[int]] = {}
         for sid, pos_tuple in proj_db:
@@ -452,15 +503,16 @@ def prefixspan(
     closed: list[Pattern] = []
     # Sort longer patterns first to make closedness checks fast and output deterministic.
     raw_patterns.sort(key=lambda item: (-len(item[0]), -item[1], item[0]))
-    for i, (pref, sup, by_sid) in enumerate(raw_patterns):
-        is_closed = True
-        for j in range(i):
-            other_pref, other_sup, _ = raw_patterns[j]
-            if len(other_pref) <= len(pref):
-                continue
-            if other_sup == sup and _is_subsequence(pref, other_pref):
-                is_closed = False
-                break
+    # A super-pattern with equal support is supported by exactly the same sessions (its sessions
+    # are a subset of ours), so only patterns with the same session set need comparing. T0025: a
+    # 16-step form routine next to another routine took seconds when compared against everything.
+    by_sessions: dict[frozenset[int], list[tuple[str, ...]]] = {}
+    for pref, sup, by_sid in raw_patterns:
+        group = by_sessions.setdefault(frozenset(by_sid), [])
+        is_closed = not any(
+            len(other) > len(pref) and _is_subsequence(pref, other) for other in group
+        )
+        group.append(pref)
         if is_closed:
             s_indices = sorted(by_sid.keys())
             closed.append(
@@ -601,7 +653,7 @@ def rank(patterns: list[Pattern], sessions: list[Session]) -> list[RoutineCandid
         score = pat.support * mean_dur
         apps: list[str] = []
         for tok in pat.tokens:
-            app = tok.split("|", 1)[0]
+            app = token_app(tok)
             if app and app not in apps:
                 apps.append(app)
         key = _routine_key(pat.tokens)
@@ -679,17 +731,109 @@ def match_prefix(
 # ---- Adapter to brain.schema.Candidate -------------------------------------------------------
 
 
-def _eligible_records(snapshot: SourceSnapshot | None, exclude: set[str]) -> list[str]:
+# ---- Workflow identity (T0025) ---------------------------------------------------------------
+
+_VERIFIED_TAIL = "|outcome|outcome:verified"
+_SHEET_WRITE_RE = re.compile(r"^spreadsheet\|text_commit\|cell:<(.+)>$")
+
+
+def _source_of(source_id: str | None) -> tuple[str, str]:
+    """(kind, display name) of a record source: excel:leads.xlsx!Leads -> (sheet, Leads)."""
+    sid = source_id or ""
+    if sid.startswith("notes:"):
+        return "notes", sid[len("notes:"):] or "Notes"
+    if sid.startswith("pdf:"):
+        base = sid[len("pdf:"):].rstrip("/").rsplit("/", 1)[-1] or "invoices"
+        return "pdf", base.replace("_", " ").replace("-", " ").title()
+    if "!" in sid:
+        return "sheet", sid.split("!", 1)[1]
+    if sid:
+        stem = sid.split(":", 1)[-1].rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        return "sheet", stem.replace("_", " ").title()
+    return "source", "Records"
+
+
+def _site_display(site: str) -> str:
+    return site.upper() if len(site) <= 3 and site.isalpha() else site
+
+
+def is_done(value: str | None, status_value: str | None = None) -> bool:
+    v = (value or "").strip().lower()
+    return bool(v) and (v in DONE_STATUSES or v == (status_value or "").strip().lower())
+
+
+def workflow_identity(rc: RoutineCandidate, sessions: list[Session] | None = None) -> dict:
+    """T0025: which workflow a routine is (docs/multi-workflow.md §3.1, §3.2).
+
+    workflow_key  = source kind | destination site | last consequential step ("sheet|crm|submit|…")
+    workflow_name = "<Source> → <Destination>" ("Leads → CRM")
+    status_field  = the column of the final sheet write that is the same in every round ("CRM")
+    status_value  = what that write put there ("Added"); both None without such a write
+    """
+    toks = rc.tokens
+    sessions = sessions or []
+    source_id = None
+    for i in rc.session_indices:
+        if 0 <= i < len(sessions):
+            source_id = next((str(o.record_ref["source_id"]) for o in sessions[i].observations
+                              if (o.record_ref or {}).get("source_id")), None)
+            if source_id:
+                break
+    kind, source_name = _source_of(source_id)
+
+    end = next((i for i, t in enumerate(toks) if t.endswith(_VERIFIED_TAIL)), len(toks))
+    site, action = None, None
+    for t in reversed(toks[:end]):
+        if token_site(t) is None:
+            continue
+        site = site or token_site(t)
+        if t.split("|")[1] in ("submit", "click"):
+            action = t.split("|", 1)[1]
+            break
+    if site is None:
+        site = next((token_site(t) for t in reversed(toks) if token_site(t)), None)
+
+    status_field = status_value = None
+    param_pos = {pos for p in rc.params for pos in (p.positions or [p.position])}
+    for pos in range(len(toks) - 1, end, -1):
+        m = _SHEET_WRITE_RE.match(toks[pos])
+        if not m or pos in param_pos:
+            continue
+        status_field = m.group(1)
+        for i in rc.session_indices:
+            if 0 <= i < len(sessions) and i in rc.pattern.positions:
+                o = sessions[i].observations[rc.pattern.positions[i][pos]]
+                status_value = (o.text or "").strip() or None
+                break
+        break
+
+    key = name = None
+    if site:
+        key = f"{kind}|{site}|{action or 'outcome'}"
+        name = f"{source_name} → {_site_display(site)}"
+    return {"workflow_key": key, "workflow_name": name,
+            "status_field": status_field, "status_value": status_value}
+
+
+def _eligible_records(
+    snapshot: SourceSnapshot | None,
+    exclude: set[str],
+    status_field: str | None = None,
+    status_value: str | None = None,
+) -> list[str]:
+    """Records not done yet. T0025: with a status_field, only that column counts (a lead Sent by
+    outreach is still open for the CRM); without one, the record's Status as before."""
     if not snapshot:
         return []
+    want = (status_field or "").strip().lower()
     out: list[str] = []
     for r in snapshot.records:
-        status = (
-            r.status
-            or next((v for k, v in r.fields.items() if k.strip().lower() == "status"), "")
-            or ""
-        ).strip().lower()
-        if r.id in exclude or status in DONE_STATUSES:
+        if want:
+            value = next((v for k, v in r.fields.items() if k.strip().lower() == want), "")
+        else:
+            value = r.status or next(
+                (v for k, v in r.fields.items() if k.strip().lower() == "status"), "")
+        if r.id in exclude or is_done(value, status_value):
             continue
         out.append(r.id)
     return out
@@ -717,6 +861,7 @@ def to_candidate(
             evidence_ids.append(f"s-{idx + 1}")
 
     confidence = round(min(1.0, 0.8 + 0.05 * rc.support), 3)
+    ident = workflow_identity(rc, sessions)  # T0025
     return Candidate(
         id=rc.id,
         confidence=confidence,
@@ -724,7 +869,9 @@ def to_candidate(
         signature=list(rc.tokens),
         evidence_instance_ids=evidence_ids,
         params=[{"name": p.name, "source": p.source or "observed"} for p in rc.params],
-        remaining_entities=_eligible_records(snapshot, seen_records),
+        remaining_entities=_eligible_records(
+            snapshot, seen_records, ident["status_field"], ident["status_value"]),
         matched_skill_id=matched_skill_id,
         match_score=match_score,
+        **ident,
     )

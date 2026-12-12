@@ -183,6 +183,9 @@ def routines(store: SkillStore) -> list[dict]:
             "steps": sum(1 for _ in _nodes(sop)),
             "apps": list(dict.fromkeys(sop.trigger_apps)),
             "savedAt": saved_at,
+            # T0025/T0027: the Routines tab groups by workflowKey under workflowName
+            **({"workflowKey": sop.workflow_key} if sop.workflow_key else {}),
+            **({"workflowName": sop.workflow_name} if sop.workflow_name else {}),
         })
     return sorted(out, key=lambda r: r["savedAt"], reverse=True)
 

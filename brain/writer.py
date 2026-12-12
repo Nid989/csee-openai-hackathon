@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 import ai.llm as llm
 from ai import guard
-from brain.mining import RoutineCandidate, Session
+from brain.mining import RoutineCandidate, Session, token_app, workflow_identity
 from brain.plan import RoutinePlan, name_routine, plan_to_sop
 from brain.schema import (
     Check,
@@ -357,7 +357,7 @@ def template_sop(
     for n in nodes:
         if n.verb == "write_field" and n.field and n.field not in columns:
             columns.append(n.field)
-    apps = list(dict.fromkeys(t.split("|", 1)[0] for t in rc.tokens))
+    apps = list(dict.fromkeys(token_app(t) for t in rc.tokens))  # T0025: browser@crm -> browser
     return base.model_copy(update={
         "not_for": "Rows that are already done, and browsing without a copied value.",
         "trigger_apps": apps,
@@ -367,6 +367,7 @@ def template_sop(
                    for p in sheet_params],
         "subgoals": subgoals,
         "message_template": message_template,
+        **workflow_identity(rc, sessions),  # T0025: workflow key/name, status column
     })
 
 

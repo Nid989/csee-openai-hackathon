@@ -52,7 +52,8 @@ def test_write_status_in_the_demo_layout(tmp_path):
 
 def test_shipped_workbooks_have_the_contract():
     ws = load_workbook(data.DEMO_DIR / "leads.xlsx")["Leads"]
-    assert [c.value for c in ws[1]] == ["LeadID", "Name", "Company", "Role", "Status", "Notes"]  # Notes: T0014
+    assert [c.value for c in ws[1]] == ["LeadID", "Name", "Company", "Role", "Status", "Notes",
+                                        "Email", "CRM"]  # Notes: T0014; Email, CRM: T0023
     names = [r[1] for r in ws.iter_rows(min_row=2, values_only=True)]
     assert len(names) == 10 and names.count("Jan Weber") == 1 and names.count("Lena Fischer") == 1
     assert any(not r[2] for r in ws.iter_rows(min_row=2, values_only=True))  # one row has no company

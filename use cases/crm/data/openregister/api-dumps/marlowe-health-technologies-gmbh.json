@@ -1,0 +1,36 @@
+{
+  "id": "DE-CA5613017A",
+  "name": "Marlowe Health Technologies GmbH",
+  "legal_form": "GmbH",
+  "register": {
+    "court": "Amtsgericht Frankfurt am Main",
+    "type": "HRB",
+    "number": "119874"
+  },
+  "address": {
+    "street": "Mainzer Landstra\u00dfe 50",
+    "postal_code": "60325",
+    "city": "Frankfurt am Main",
+    "country": "DE"
+  },
+  "capital": {
+    "amount": 112500,
+    "currency": "EUR"
+  },
+  "incorporated": "2020-08-25",
+  "status": "active",
+  "nace": "62.01",
+  "officers": [
+    {
+      "name": "Dr. Annika Marlowe",
+      "role": "Gesch\u00e4ftsf\u00fchrer",
+      "since": "2022-02-11"
+    },
+    {
+      "name": "Stefan Gerlach",
+      "role": "Gesch\u00e4ftsf\u00fchrer",
+      "since": "2024-10-04"
+    }
+  ],
+  "retrieved_at": "2026-12-04T09:47:00Z"
+}

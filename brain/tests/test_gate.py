@@ -50,10 +50,11 @@ def test_two_leads_offers_discovery_with_zero_llm_calls(llm_calls):
     assert d.routine.support == 2 and d.routine.session_indices == [0, 1]
     assert d.candidate.signature == d.routine.tokens
     assert d.routine.tokens[-2:] == [
-        "browser|outcome|outcome:verified",
+        "browser@network|outcome|outcome:verified",  # T0025: site in the token
         "spreadsheet|text_commit|cell:<Status>",
     ]
-    assert d.key == d.routine.key
+    assert d.key == d.candidate.workflow_key == "sheet|network|submit|button:send-button"
+    assert d.candidate.workflow_name == "Leads → network"
     assert d.candidate.remaining_entities == [
         "L03",
         "L04",

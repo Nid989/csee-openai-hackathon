@@ -16,7 +16,14 @@ from pydantic import BaseModel
 
 import ai.llm as llm
 from ai import guard
-from brain.mining import Param, RoutineCandidate, Session, _extract_testid, is_password_observation
+from brain.mining import (
+    Param,
+    RoutineCandidate,
+    Session,
+    _extract_testid,
+    is_password_observation,
+    token_app,
+)
 from brain.schema import Check, Sop, SopNode, Subgoal, Target, ValueRef
 
 PROMPTS = Path(__file__).resolve().parent.parent / "ai" / "prompts"
@@ -355,7 +362,8 @@ def build_plan(candidate: RoutineCandidate, sessions: list[Session]) -> RoutineP
     """Build a deterministic RoutinePlan directly from a mined RoutineCandidate."""
     steps: list[PlanStep] = []
     for pos_idx, tok in enumerate(candidate.tokens):
-        app, kind, rest = tok.split("|", 2)
+        _app, kind, rest = tok.split("|", 2)
+        app = token_app(tok)  # T0025: browser@crm -> browser
         role, tok_label = rest.split(":", 1)
         obs_list = [
             sessions[sid].observations[candidate.pattern.positions[sid][pos_idx]]

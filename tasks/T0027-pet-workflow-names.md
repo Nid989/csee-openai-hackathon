@@ -17,9 +17,9 @@ Done when: M7 in `docs/multi-workflow.md` §4 passes, and outreach offers and pr
 - Preflight drafts may carry `fields: {name: value}` instead of `text` (shape agreed with T0026). Show it as a compact two-column table; the values can be edited like a message draft.
 
 ## Needs from others
-- [ ] T0025: `workflowName` / `workflowKey` on `pet:suggest`.
+- [x] T0025: `workflowName` / `workflowKey` on `pet:suggest`.
 - [ ] T0026: the preflight `fields` shape.
-- [ ] T0025 @unassigned: `brain/home.py` sends `workflowKey` and `workflowName` on each `home:state` routine (from the saved SOP), so the Routines tab can group them. Without them the tab shows one plain list, as today.
+- [x] T0025 @diersmann: `brain/home.py` sends `workflowKey` and `workflowName` on each `home:state` routine (from the saved SOP), so the Routines tab can group them. Without them the tab shows one plain list, as today.
 
 ## For others
 The pet renders all of this today (built against the spec, every field optional; old brains render as before).
@@ -37,3 +37,4 @@ The pet renders all of this today (built against the spec, every field optional;
 ## Log
 - 15:00 created from T0022
 - 2026-12-12 workflow row on the offer card, field table in the preflight (editable, edits go back in `run:approve`), Routines grouped by workflowKey, fake brain `--flow crm`, previews; npm test 31/31, typecheck clean. Not yet checked live in the Electron overlay with the real brain.
+- 2026-12-12 brain now sends `workflowName`/`workflowKey` on `pet:suggest` and on each `home:state` routine (T0025). Still open: field drafts from T0026, then M7 live.

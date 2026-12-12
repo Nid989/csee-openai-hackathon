@@ -1,0 +1,166 @@
+{
+ "sourceId": "excel:leads.xlsx!Leads",
+ "revision": "rev-multi",
+ "columns": [
+  "LeadID",
+  "Name",
+  "Company",
+  "Role",
+  "Status",
+  "Notes",
+  "Email",
+  "CRM"
+ ],
+ "records": [
+  {
+   "id": "L001",
+   "row": 2,
+   "status": "Sent",
+   "fields": {
+    "LeadID": "L001",
+    "Name": "Anna Keller",
+    "Company": "Northwind Logistics",
+    "Role": "Head of Operations",
+    "Status": "Sent",
+    "Notes": "",
+    "Email": "anna.keller@northwind-logistics.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L002",
+   "row": 3,
+   "status": "Sent",
+   "fields": {
+    "LeadID": "L002",
+    "Name": "Marco Rossi",
+    "Company": "Helio Energy",
+    "Role": "Procurement Lead",
+    "Status": "Sent",
+    "Notes": "",
+    "Email": "marco.rossi@helio-energy.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L003",
+   "row": 4,
+   "status": null,
+   "fields": {
+    "LeadID": "L003",
+    "Name": "Jan Weber",
+    "Company": "Brightwave GmbH",
+    "Role": "Head of Partnerships",
+    "Status": "",
+    "Notes": "",
+    "Email": "jan.weber@brightwave.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L004",
+   "row": 5,
+   "status": null,
+   "fields": {
+    "LeadID": "L004",
+    "Name": "Priya Nair",
+    "Company": "Orbit Labs",
+    "Role": "VP Growth",
+    "Status": "",
+    "Notes": "",
+    "Email": "priya.nair@orbit-labs.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L005",
+   "row": 6,
+   "status": null,
+   "fields": {
+    "LeadID": "L005",
+    "Name": "Tom Becker",
+    "Company": "Fjord Systems",
+    "Role": "Director of Sales",
+    "Status": "",
+    "Notes": "",
+    "Email": "tom.becker@fjord-systems.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L006",
+   "row": 7,
+   "status": null,
+   "fields": {
+    "LeadID": "L006",
+    "Name": "Lena Fischer",
+    "Company": "Lumen Retail",
+    "Role": "Customer Success Manager",
+    "Status": "",
+    "Notes": "",
+    "Email": "lena.fischer@lumen-retail.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L007",
+   "row": 8,
+   "status": null,
+   "fields": {
+    "LeadID": "L007",
+    "Name": "Sofia Marin",
+    "Company": "Cobalt Health",
+    "Role": "Operations Manager",
+    "Status": "",
+    "Notes": "",
+    "Email": "sofia.marin@cobalt-health.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L008",
+   "row": 9,
+   "status": null,
+   "fields": {
+    "LeadID": "L008",
+    "Name": "Daniel Okafor",
+    "Company": "",
+    "Role": "Founder",
+    "Status": "",
+    "Notes": "",
+    "Email": "",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L009",
+   "row": 10,
+   "status": null,
+   "fields": {
+    "LeadID": "L009",
+    "Name": "Mia Hartmann",
+    "Company": "Verde Mobility",
+    "Role": "Fleet Manager",
+    "Status": "",
+    "Notes": "",
+    "Email": "mia.hartmann@verde-mobility.example",
+    "CRM": ""
+   }
+  },
+  {
+   "id": "L010",
+   "row": 11,
+   "status": null,
+   "fields": {
+    "LeadID": "L010",
+    "Name": "Noah Lindqvist",
+    "Company": "Polar Cloud",
+    "Role": "Platform Lead",
+    "Status": "",
+    "Notes": "",
+    "Email": "noah.lindqvist@polar-cloud.example",
+    "CRM": ""
+   }
+  }
+ ]
+}

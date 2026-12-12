@@ -26,6 +26,11 @@ class Candidate(Model):  # CODE-ONLY detector output
     remaining_entities: list[str]
     matched_skill_id: str | None = None
     match_score: float | None = None
+    # T0025: which workflow (docs/multi-workflow.md §3.1-3.2); see mining.workflow_identity
+    workflow_key: str | None = None
+    workflow_name: str | None = None
+    status_field: str | None = None  # the column this workflow marks done, e.g. "CRM"
+    status_value: str | None = None  # what it writes there, e.g. "Added"
 
 
 class Check(Model):
@@ -87,6 +92,11 @@ class Sop(Model):
     params: list[dict]
     subgoals: list[Subgoal]
     message_template: str
+    # T0025: copied from the Candidate when drafted; None in skills saved before
+    workflow_key: str | None = None
+    workflow_name: str | None = None
+    status_field: str | None = None
+    status_value: str | None = None
 
 
 class Preflight(Model):
