@@ -4,8 +4,8 @@ Usage: python3 notify.py <before-sha> <after-sha>    (or: python3 notify.py --te
 Posts only what someone must act on, one message per task (work package), to keep the channel quiet:
 - a new open need (someone waits for a teammate),
 - a task that became blocked (its owner needs help),
-- a task that became done (dependents can pull and read its "For others"), with the Log lines
-  that push added (what was finished; the Goal if the push added none),
+- a task that became done (dependents can pull and read its "For others"), as one short line:
+  who pushed it and what got solved (first sentence of its Goal, else the Log line of the push),
 - a task that became critical (🚨 lane: help there first, rules in AGENTS.md).
 Needs and blocks of a critical task carry 🚨.
 Starting a task, new tasks and code-only pushes stay silent. A push alone notifies nobody on
@@ -44,8 +44,8 @@ HANDLE = re.compile(r"@[\w-]+")
 NEED = re.compile(r"^((?:🚨 )?needs: (T\d{4}) )(@[\w-]+)")
 PING = "@everyone "
 TEST_SECONDS = 60  # a --test post deletes itself after this long
-FINISHED_LINES = 3  # at most this many Log lines under a done line
-FINISHED_CHARS = 300  # each cut to this length
+DONE = "✅ done"
+SOLVED_CHARS = 120  # the "what got solved" part of a done line is cut to this length
 
 
 def git(*args: str) -> str:
@@ -60,17 +60,15 @@ def section(body: str, name: str) -> list[str]:
     return [line.strip().removeprefix("- ") for line in text.splitlines() if line.strip()]
 
 
-def finished(old_body: str, body: str) -> list[str]:
-    """What a done task finished: the Log lines this push added, else the first line of its Goal."""
+def solved(old_body: str, body: str) -> str:
+    """What a done task solved, short: its Goal's first sentence, else the newest Log line added."""
     known = set(section(old_body, "Log"))
     added = [line for line in section(body, "Log") if line not in known]
-    lines = added[:FINISHED_LINES] or section(body, "Goal")[:1]
-    return [
-        line if len(line) <= FINISHED_CHARS else line[: FINISHED_CHARS - 1] + "…" for line in lines
-    ]
+    text = (section(body, "Goal") or added[-1:] or [""])[0].split(". ", 1)[0]
+    return text if len(text) <= SOLVED_CHARS else text[: SOLVED_CHARS - 1] + "…"
 
 
-def task_changes(old: str | None, new: str) -> list[str]:
+def task_changes(old: str | None, new: str, actor: str = "") -> list[str]:
     """One line per new open need, and per switch to blocked, done or critical, old to new.
 
     A new owner counts as a new task, so its open lines are posted again under the new handle.
@@ -89,16 +87,16 @@ def task_changes(old: str | None, new: str) -> list[str]:
     if status == "blocked" and old_meta.get("status") != "blocked":
         lines.append(f"{mark}is blocked, can someone help?")
     if status == "done" and old_meta.get("status") != "done":
-        done = "".join(f"\n  - {line}" for line in finished(old_body, body))
-        lines.append("✅ is done, read its For others" + done)
+        by = f" by {actor}" if actor else ""
+        lines.append(f"{DONE}{by}: {solved(old_body, body)}".removesuffix(": "))
     known = set(open_needs(old_body))
     lines += [f"{mark}needs: {need}" for need in open_needs(body) if need not in known]
     return lines
 
 
 def key(line: str) -> str:
-    """A line without its 🚨 and sub-lines, so it stays the same line when those change."""
-    return line.split("\n", 1)[0].removeprefix(CRITICAL)
+    """A line without its 🚨 (a done line: without who and what), so it stays the same line."""
+    return DONE if line.startswith(DONE) else line.removeprefix(CRITICAL)
 
 
 def still_true(new: str) -> set[str]:
@@ -218,7 +216,7 @@ def main() -> None:
             meta, _ = parse_task(new)
             if url:
                 cleanup(state, meta, still_true(new), url, owner_of)
-            if lines := task_changes(old, new):
+            if lines := task_changes(old, new, os.getenv("GITHUB_ACTOR", "")):
                 posts.append((header(meta, os.getenv("GITHUB_ACTOR", "")), lines, meta))
         if not posts:
             print("Nothing to act on, nothing to post.")

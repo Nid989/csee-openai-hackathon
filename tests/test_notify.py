@@ -29,7 +29,7 @@ def test_task_changes_posts_only_what_someone_must_act_on():
     assert notify.task_changes(old, new) == ["needs: T0003 @cy: login"]
     assert notify.task_changes(new, new) == []
     assert notify.task_changes(None, task("next", "")) == []
-    assert notify.task_changes(new, task("done", "")) == ["✅ is done, read its For others"]
+    assert notify.task_changes(new, task("done", "")) == ["✅ done"]
     assert notify.task_changes(new, task("blocked", "")) == ["is blocked, can someone help?"]
 
 
@@ -42,9 +42,7 @@ def test_critical_task_posts_alarm_once_and_marks_its_needs():
     assert notify.task_changes(
         new, task("blocked", "- [ ] T0002 @ben: fix the API", "critical")
     ) == ["🚨 is blocked, can someone help?"]
-    assert notify.task_changes(new, task("done", "", "critical")) == [
-        "✅ is done, read its For others"
-    ]
+    assert notify.task_changes(new, task("done", "", "critical")) == ["✅ done"]
 
 
 def test_new_owner_gets_the_open_lines_again():
@@ -191,18 +189,10 @@ def test_test_post_names_who_triggered_it_and_deletes_itself(monkeypatch):
     assert delete == ("DELETE", "/messages/9", None)
 
 
-def test_done_message_says_what_was_finished():
-    old = task("doing", "") + "## Log\n- 01:00 claimed\n"
-    log = "## Log\n- 01:00 claimed\n- 09:00 done: upload works, 5 tests\n"
-    new = task("done", "") + log
-    assert notify.task_changes(old, new) == [
-        "✅ is done, read its For others\n  - 09:00 done: upload works, 5 tests"
-    ]
-    goal = task("doing", "").replace("## Needs", "## Goal\nUsers upload a file.\n\n## Needs")
-    assert notify.task_changes(goal, goal.replace("doing", "done")) == [
-        "✅ is done, read its For others\n  - Users upload a file."
-    ]
-    assert notify.key(notify.task_changes(old, new)[0]) == "✅ is done, read its For others"
-    assert notify.render("head", notify.task_changes(old, new)).endswith(
-        "- ✅ is done, read its For others\n  - 09:00 done: upload works, 5 tests"
-    )
+def test_done_line_says_who_and_what_got_solved():
+    old = task("doing", "").replace("## Needs", "## Goal\nUsers upload a file. Fast.\n\n## Needs")
+    new = old.replace("doing", "done")
+    assert notify.task_changes(old, new, "octocat") == ["✅ done by octocat: Users upload a file"]
+    log = task("done", "") + "## Log\n- 09:00 done: upload works\n"  # no Goal: the push's Log line
+    assert notify.task_changes(task("doing", ""), log) == ["✅ done: 09:00 done: upload works"]
+    assert notify.key(notify.task_changes(old, new, "octocat")[0]) == notify.DONE
