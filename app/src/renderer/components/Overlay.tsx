@@ -290,6 +290,11 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {watchEars && !card && (
               <GlassButton size={small} icon="x" tone="stop" label="Stop watching" onClick={() => onWatch(false)} />
             )}
+            {hidden && settingsOpen && ( // T0031: the home's one action while off: start
+              <button type="button" className="ear-assist" onClick={() => onWatch(true)} onPointerEnter={() => host.setHit(true)}>
+                <span className="dot dot-rec" aria-hidden="true" />Assist me
+              </button>
+            )}
             {card === 'offer' && suggestion && !view.preparing && <span className="ear-pill ear-pill-news">Found a routine</span>}
             {phase === 'working' && run && (
               <>
@@ -463,7 +468,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           {activity && <Activity run={run} plan={plan} paused={phase === 'paused'} pet={pet} top={menuBar} unfolded={unfolded} />}
 
           {settingsOpen && settings && (
-            <NotchPanel key={view.settingsTab ?? 'start'} settings={settings} top={menuBar} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Learning'}
+            <NotchPanel key={view.settingsTab ?? 'start'} settings={settings} top={menuBar} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Watching'}
               home={view.home} tab={view.settingsTab} />
           )}
 

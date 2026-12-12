@@ -13,17 +13,17 @@ describe('settings registry', () => {
 
   it('puts every setting and every pet in the tray menu, in order', () => {
     const labels = trayItems(state, { toggle() {}, choose() {}, action() {} }).filter((i) => i.label).map((i) => i.label);
-    assert.deepEqual(labels, ['Learning Mode', 'Felix', 'Pip', 'Clippy', 'Quit Pet']);
+    assert.deepEqual(labels, ['Assist me', 'Felix', 'Pip', 'Clippy', 'Quit Pet']);
   });
 
   it('reflects the state and routes clicks', () => {
     const calls = [];
     const items = trayItems(state, { toggle: (...a) => calls.push(['toggle', ...a]), choose: (...a) => calls.push(['choose', ...a]), action: (...a) => calls.push(['action', ...a]) });
     const by = (l) => items.find((i) => i.label === l);
-    assert.equal(by('Learning Mode').checked, true);
+    assert.equal(by('Assist me').checked, true);
     assert.equal(by('Pip').checked, true);
     assert.equal(by('Felix').checked, false);
-    by('Learning Mode').click(); by('Clippy').click(); by('Quit Pet').click();
+    by('Assist me').click(); by('Clippy').click(); by('Quit Pet').click();
     assert.deepEqual(calls, [['toggle', 'watching', false], ['choose', 'pet', 'clippy'], ['action', 'quit']]);
   });
 });

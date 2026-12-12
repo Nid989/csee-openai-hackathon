@@ -20,7 +20,7 @@ export type Setting = { tab: 'start' | 'settings' } & (
   | { kind: 'action'; id: ActionId; label: string; needsWatching?: boolean; quiet?: boolean });
 
 export const SETTINGS: Setting[] = [
-  { tab: 'start', kind: 'toggle', id: 'watching', label: 'Learning Mode', hint: 'Watches allowed apps to learn your routines', accelerator: 'Cmd+Shift+.' },
+  { tab: 'start', kind: 'toggle', id: 'watching', label: 'Assist me', hint: 'I watch your apps and offer to take over routines', accelerator: 'Cmd+Shift+.' },
   { tab: 'settings', kind: 'choice', id: 'pet', label: 'Pet', options: [{ id: 'felix', label: 'Felix' }, { id: 'pip', label: 'Pip' }, { id: 'clippy', label: 'Clippy' }] },
   { tab: 'settings', kind: 'action', id: 'quit', label: 'Quit Pet', quiet: true },
 ];

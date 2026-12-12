@@ -34,6 +34,10 @@ const forecast: Forecast = {
   ],
 };
 
+// T0031: the recorded CRM workflow (use cases/crm/workflow/steps, cut from the cua-driver video), loaded from disk next to dist/
+const recorded = { steps: [{ label: "Copy company name", app: 'browser' as const }, { label: "Copy the city", app: 'browser' as const }, { label: "Copy the industry", app: 'browser' as const }, { label: "Copy the domain", app: 'browser' as const }, { label: "Copy the headcount", app: 'browser' as const }, { label: "Copy the phone", app: 'browser' as const }, { label: "Save the company", app: 'browser' as const }, { label: "Copy contact name", app: 'browser' as const }, { label: "Copy the e-mail", app: 'browser' as const }, { label: "Copy the job title", app: 'browser' as const }, { label: "Save the contacts", app: 'browser' as const }],
+  frames: ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg", "06.jpg", "07.jpg", "08.jpg", "09.jpg", "10.jpg", "11.jpg"].map((f) => `../../../use%20cases/crm/workflow/steps/${f}`) };
+
 export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Watching', view: { phase: 'watching' } },
   { label: 'Learning', view: { phase: 'watching', learning } },
@@ -45,6 +49,8 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Offer CRM', view: { phase: 'offer', suggestion: { id: 'preview', message: CRM_SCENARIO.message, eligible: 7, workflowName: CRM_SCENARIO.workflowName, workflowKey: CRM_SCENARIO.workflowKey,
     steps: [{ label: 'Copy Name', app: 'sheet' }, { label: 'Open the CRM', app: 'browser' }, { label: 'Fill form', app: 'browser' }, { label: 'Save contact', app: 'browser' }, { label: 'Mark Added', app: 'sheet' }], // T0031: more steps, the strip scrolls
     estimate: { byHandMin: 10, petMin: 1 } } } },
+  { label: 'Offer recorded', view: { phase: 'offer', suggestion: { id: 'preview', message: 'You built 2 CRM records from 4 sources. Do the next account?', eligible: 3, workflowName: 'Sources → CRM',
+    ...recorded, estimate: { byHandMin: 10, petMin: 1 } } } }, // T0031
   { label: 'Preflight CRM', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: CRM_SCENARIO.drafts, flagged: CRM_SCENARIO.flagged } } },
   { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
   { label: 'Preflight', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: SCENARIO.drafts, flagged: SCENARIO.flagged } } },
@@ -58,7 +64,7 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Review frames', view: { phase: 'watching', review: [{ id: 'preview', name: 'Message a lead', summary: 'Copied {Name}, searched it, sent greeting', count: 5, totalS: 720, offeredLive: false, frames: [1, 2, 3, 4, 5, 6].map(frame) }] } },
   { label: 'Not now', view: { phase: 'muted' } },
   { label: 'Off', view: { phase: 'off' } },
-  { label: 'Settings', view: { phase: 'watching', settingsOpen: true, home: { ...home, stats: { runs: 0, rowsDone: 0, secondsSaved: 0, since: 0 }, recording: { on: false } } } }, // T0020
+  { label: 'Settings', view: { phase: 'off', settingsOpen: true, home: { ...home, stats: { runs: 0, rowsDone: 0, secondsSaved: 0, since: 0 }, recording: { on: false } } } }, // T0020
   { label: 'Settings start', view: { phase: 'watching', learning, settingsOpen: true, home } }, // T0021: notch tabs
   { label: 'Settings apps', view: { phase: 'watching', settingsOpen: true, settingsTab: 'apps', home } },
   { label: 'Settings routines', view: { phase: 'watching', settingsOpen: true, settingsTab: 'routines', home } },

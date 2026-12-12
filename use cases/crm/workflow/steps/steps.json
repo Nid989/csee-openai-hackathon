@@ -1,0 +1,68 @@
+[
+ {
+  "label": "Copy company name",
+  "app": "browser",
+  "file": "01.jpg",
+  "t_s": 14.5
+ },
+ {
+  "label": "Copy the city",
+  "app": "browser",
+  "file": "02.jpg",
+  "t_s": 21.0
+ },
+ {
+  "label": "Copy the industry",
+  "app": "browser",
+  "file": "03.jpg",
+  "t_s": 27.0
+ },
+ {
+  "label": "Copy the domain",
+  "app": "browser",
+  "file": "04.jpg",
+  "t_s": 37.5
+ },
+ {
+  "label": "Copy the headcount",
+  "app": "browser",
+  "file": "05.jpg",
+  "t_s": 47.0
+ },
+ {
+  "label": "Copy the phone",
+  "app": "browser",
+  "file": "06.jpg",
+  "t_s": 57.0
+ },
+ {
+  "label": "Save the company",
+  "app": "browser",
+  "file": "07.jpg",
+  "t_s": 66.0
+ },
+ {
+  "label": "Copy contact name",
+  "app": "browser",
+  "file": "08.jpg",
+  "t_s": 72.5
+ },
+ {
+  "label": "Copy the e-mail",
+  "app": "browser",
+  "file": "09.jpg",
+  "t_s": 81.0
+ },
+ {
+  "label": "Copy the job title",
+  "app": "browser",
+  "file": "10.jpg",
+  "t_s": 91.5
+ },
+ {
+  "label": "Save the contacts",
+  "app": "browser",
+  "file": "11.jpg",
+  "t_s": 136.0
+ }
+]

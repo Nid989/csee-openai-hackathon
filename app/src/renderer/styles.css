@@ -367,3 +367,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .offer-foot .icon-btn { width: 36px !important; height: 36px !important; }
 .offer-busy { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #c7c7cc; }
 @media (prefers-reduced-motion: reduce) { .offer, .offer-step, .app-tile, .ear-pet { animation: none; } }
+.ear-assist { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; border: 0; border-radius: 13px; background: #fff; color: #000; font: 600 12.5px var(--font); letter-spacing: -0.01em; animation: rise 0.3s var(--spring) both; transition: transform 0.15s var(--spring), background 0.15s; }
+.ear-assist:hover { background: #e9e9ee; }
+.ear-assist:active { transform: scale(0.95); }
+.ear-assist .dot { width: 7px; height: 7px; }

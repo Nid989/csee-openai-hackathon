@@ -46,6 +46,7 @@ from brain.mining_trace import MiningTrace
 from brain.plan import RoutinePlan, build_plan, sop_to_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
 from brain.skills import SkillStore, add_rule_to_sop, pick_skill
+from brain.step_shots import offer_shots  # T0031
 from review.digest import digest_session
 from review.mine import mine_routine_candidates
 from review.refine import key_frames, refine_candidate
@@ -895,6 +896,8 @@ class Brain:
             by_hand_s=getattr(d.routine, "mean_duration_s", None),
         )
         self.watcher.busy = True
+        shot_steps, shot_frames = offer_shots(
+            step_chips(list(getattr(d.routine, "tokens", None) or cand.signature)))
         await self.send(
             {
                 "type": "pet:suggest",
@@ -906,7 +909,9 @@ class Brain:
                 "eligibleCount": n,
                 "traceId": trace_id,
                 "choices": ["accept", "not_now", "never"],
-                "steps": step_chips(list(getattr(d.routine, "tokens", None) or cand.signature)),
+                # T0031: steps + screenshots from the recorded workflow when there is a pack
+                "steps": shot_steps,
+                **({"frames": shot_frames} if shot_frames else {}),
                 "estimate": offer_estimate(getattr(d.routine, "mean_duration_s", None), n),
                 # T0025/T0027: the offer card shows "Leads → CRM" with source/destination icons
                 **({"workflowName": cand.workflow_name} if cand.workflow_name else {}),

@@ -157,3 +157,7 @@
 /* the cat and the close button line up with the panel content */
 .island-settings .ear-right { right: 22px; }
 .island-settings .ear-left { left: 22px; }
+
+/* ---------- T0031: the simple home: Assist me, pet ---------- */
+.status-watching { background: rgba(255, 90, 78, 0.18); color: var(--rec); }
+.notch-quit { align-self: flex-end; margin: -8px 0 0; font-size: 11.5px; padding: 2px 4px; }
