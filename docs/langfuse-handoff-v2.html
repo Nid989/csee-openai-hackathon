@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet x Langfuse x Marble</title>
+<meta name="claude:search" content="A ten-slide deck for a hackathon team's desktop agent, Pet, combining two visual languages: off-white paper with thin black outlined boxes, mono labels and yellow highlights for the evidence, and a cobalt-blue stage with an orange floor and glossy marbles for the story. Slides cover the engineering loop, four stories told from traces (a claimed agent that was a script, invoice fraud, privacy scores, traffic and cost), challenge fit, scale and what was built. Arrow keys or buttons move between slides.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,700&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --paper:light-dark(#f4f4ef,#151513);--ink:light-dark(#1d1d1b,#ecece6);--soft:light-dark(#66665f,#a3a39a);--rule:light-dark(#2b2b29,#cfcfc6);--box:light-dark(#fbfbf8,#1d1d1a);--hl:#f2f26a;
+ --blue:#2352b0;--deep:#173a86;--or:#e5502a;--lfr:#e5484d;--lfb:#3e63dd}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+code{font-family:"Geist Mono",ui-monospace,monospace;font-size:.86em;overflow-wrap:anywhere}
+a{color:inherit;text-underline-offset:3px}
+.scroll{overflow-x:auto}
+/* deck frame */
+.slide{display:none;min-height:100svh;padding-bottom:64px;position:relative}
+.slide.on{display:grid}
+.split{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)}
+@media(max-width:860px){.split{grid-template-columns:minmax(0,1fr)}}
+.pad{padding:clamp(28px,5vw,64px) clamp(20px,5vw,72px);container-type:inline-size}
+.flow .num{white-space:nowrap}
+@container (max-width:620px){.flow{grid-template-columns:minmax(0,1fr);gap:12px}.flow>div+div::before,.flow>div+div::after{display:none}.flow>div{display:grid;grid-template-columns:minmax(4.5em,7.5em) minmax(0,1fr);column-gap:14px;align-items:baseline}.flow>div>*:first-child{grid-row:span 2;justify-self:start}.flow .num{margin:0}}
+/* Langfuse paper */
+.eye{font-family:"Geist Mono",monospace;font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:var(--soft);margin:0 0 10px}
+h1,h2{font-family:Geist,sans-serif;font-weight:500;letter-spacing:-.02em;line-height:1.05;margin:0 0 14px}
+h1{font-size:clamp(36px,5.6vw,68px)}
+h2{font-size:clamp(28px,3.6vw,44px)}
+h3{font-weight:600;font-size:17px;margin:0 0 6px}
+p{max-width:64ch;margin:0 0 12px}
+.sub{color:var(--soft);font-size:18px}
+.hl{background:var(--hl);color:#1d1d1b;font-family:"Geist Mono",monospace;font-size:13px;padding:1px 7px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.off{font-family:"Geist Mono",monospace;font-size:13px;color:var(--soft);text-transform:uppercase;letter-spacing:.04em}
+.boxes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));border:1px solid var(--rule);background:var(--box)}
+.boxes>div{padding:18px 20px;border-right:1px solid var(--line,color-mix(in srgb,var(--rule) 30%,transparent));border-bottom:1px solid color-mix(in srgb,var(--rule) 30%,transparent)}
+.num{font-family:"Geist Mono",monospace;font-weight:500;font-size:clamp(30px,3.6vw,46px);line-height:1.05;display:block}
+.boxes small{display:block;color:var(--soft);font-size:15px;margin-top:6px}
+.flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;position:relative}
+.flow>div{border:1px solid var(--rule);background:var(--box);padding:16px 18px;position:relative}
+.flow>div+div::before{content:"";position:absolute;left:-26px;top:38px;width:22px;border-top:1px solid var(--rule)}
+.flow>div+div::after{content:"";position:absolute;left:-8px;top:35px;border:3.5px solid transparent;border-left:6px solid var(--rule)}
+.flow .x{outline:2px solid var(--or);outline-offset:-1px}
+.flow p{font-size:15.5px;margin:6px 0 0}
+.flow .num{font-size:clamp(26px,2.8vw,36px);margin-top:4px}
+@media(max-width:700px){.flow{grid-template-columns:minmax(0,1fr);gap:14px}.flow>div+div::before,.flow>div+div::after{display:none}}
+.bars{display:grid;gap:8px;margin:8px 0 6px}
+.bar{display:grid;grid-template-columns:8.4em minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:15px}
+.bar span:last-child{text-align:right;font-family:"Geist Mono",monospace}
+.bar i{display:block;height:16px;border:1px solid var(--rule);background:var(--box);min-width:4px}
+.bar i.b{background:var(--blue);border-color:var(--blue)}.bar i.o{background:var(--or);border-color:var(--or)}
+.cap{font-size:14px;color:var(--soft);margin:4px 0 0}
+.how{border-top:1px solid var(--rule);padding-top:12px;margin-top:18px;font-size:15.5px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,var(--rule) 35%,transparent)}
+th{font-family:"Geist Mono",monospace;font-weight:500;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--soft)}
+/* Marble stage */
+.stage{position:relative;background:var(--blue);color:#fff;overflow:hidden;font-family:"DM Sans",sans-serif;display:flex;flex-direction:column;justify-content:space-between;gap:24px}
+.stage::after{content:"";position:absolute;inset:auto 0 0 0;height:34%;background:var(--or);clip-path:polygon(0 34%,100% 0,100% 100%,0 100%)}
+.stage>*{position:relative;z-index:1}
+.stage .eye{color:rgba(255,255,255,.75)}
+.stage h1,.stage h2{font-family:"DM Sans",sans-serif;font-weight:400;letter-spacing:-.01em}
+.stage .take{font-size:clamp(18px,1.9vw,22px);font-weight:700;max-width:30ch;margin:0}
+.stage .mb{width:min(52%,230px);align-self:flex-end;margin:0 6% 8% 0}
+@media(max-width:860px){.stage{min-height:auto}.stage .mb{width:120px;margin:0 0 18px}}
+.mb{--c1:#7aa3ff;--c2:#fff;--c3:#102f78;display:block;aspect-ratio:1;border-radius:50%;position:relative;
+ background:radial-gradient(circle at 30% 26%,rgba(255,255,255,.95) 0 5%,rgba(255,255,255,0) 16%),
+  radial-gradient(circle at 8% 105%,transparent 0 52%,var(--c2) 56% 63%,transparent 68%),
+  radial-gradient(circle at 105% 20%,transparent 0 46%,var(--c4,var(--c2)) 49% 53%,transparent 57%),
+  radial-gradient(circle at 38% 34%,var(--c1),var(--c3) 72%);
+ box-shadow:inset -14px -18px 34px rgba(0,0,0,.38),inset 6px 8px 18px rgba(255,255,255,.25)}
+.mb::after{content:"";position:absolute;left:12%;right:12%;bottom:-14%;height:12%;border-radius:50%;background:rgba(0,0,0,.28)}
+.m-pet{--c1:#ff8a5c;--c2:#ffd7c4;--c3:#a8300f}
+.m-mar{--c1:#7aa3ff;--c2:#ff7a52;--c3:#102f78}
+.m-lf{--c1:#ffffff;--c2:var(--lfr);--c4:var(--lfb);--c3:#b9c0cf}
+.m-wh{--c1:#ffffff;--c2:#6f9bff;--c3:#b9c6e2}
+.m-mx{--c1:#ffb08f;--c2:#3d6be0;--c3:#7a2a14}
+/* title */
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,2vw,26px);align-items:end;padding-bottom:8%}
+.trio div{display:grid;justify-items:center;gap:12px;text-align:center}
+.trio .mb{width:min(100%,170px);margin:0;align-self:auto}
+.trio b{font-size:clamp(17px,1.8vw,21px)}.trio span{font-size:14px;line-height:1.3;max-width:16ch}
+/* loop */
+.loop{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:22px}
+.loop>div{border:1px solid var(--rule);background:var(--box);padding:14px 16px;min-height:170px;position:relative}
+.loop>div+div::before{content:"";position:absolute;left:-22px;top:46px;width:18px;border-top:1px solid var(--rule)}
+.loop>div+div::after{content:"";position:absolute;left:-8px;top:43px;border:3.5px solid transparent;border-left:6px solid var(--rule)}
+.loop h3{font-size:22px;font-weight:500;margin:8px 0 4px}
+.loop p{font-size:14.5px;margin:0;color:var(--soft)}
+.loop b{display:block;font-family:"Geist Mono",monospace;font-weight:500;font-size:18px;margin-top:10px}
+@media(max-width:900px){.loop{grid-template-columns:repeat(2,minmax(0,1fr))}.loop>div::before,.loop>div::after{display:none}}
+.deploy{margin-top:26px;background:var(--blue);color:#fff;font-family:"DM Sans",sans-serif;display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;padding:16px 20px;position:relative;overflow:hidden}
+.deploy::after{content:"";position:absolute;inset:auto 0 0 0;height:45%;background:var(--or);clip-path:polygon(0 60%,100% 0,100% 100%,0 100%)}
+.deploy>*{position:relative;z-index:1}.deploy .mb{width:64px}.deploy p{margin:0;font-size:17px}
+/* story rack */
+.rack{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,2.4vw,30px);align-items:start;padding-bottom:4%}
+@media(max-width:760px){.rack{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:28px}}
+.pick{display:grid;justify-items:center;gap:16px;text-decoration:none;color:#fff;text-align:center}
+.pick .mb{width:min(100%,170px);margin:0;transition:transform .25s}
+.pick:hover .mb,.pick:focus-visible .mb{transform:translateY(-8px) rotate(-12deg)}
+.pick:focus-visible{outline:3px solid #fff;outline-offset:6px}
+.card{background:var(--paper);color:var(--ink);border:1px solid var(--rule);padding:10px 12px;width:100%;font-family:Geist,sans-serif;text-align:left}
+.card .num{font-size:clamp(24px,2.6vw,32px)}.card span{display:block;font-size:14px;color:var(--soft);line-height:1.3;margin-top:4px}
+@media(prefers-reduced-motion:reduce){.pick .mb{transition:none}}
+/* chrome */
+.foot{position:absolute;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 clamp(20px,5vw,72px);font-family:"Geist Mono",monospace;font-size:13px;color:var(--soft);border-top:1px solid color-mix(in srgb,var(--rule) 25%,transparent);background:var(--paper)}
+.foot span:last-child{text-align:right;margin-right:110px}
+.ctl{position:fixed;right:clamp(12px,3vw,36px);bottom:8px;z-index:5;display:flex;gap:8px}
+.ctl button{width:44px;height:40px;border:1px solid var(--rule);background:var(--box);color:var(--ink);font:500 18px "Geist Mono",monospace;cursor:pointer}
+.ctl button:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+.ctl button:disabled{opacity:.35;cursor:default}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-family:"Geist Mono",monospace;font-size:12px;text-transform:uppercase;color:var(--soft)}.stack td:empty{display:none}.bar{grid-template-columns:6.6em minmax(0,1fr) 3.8em;font-size:14px}.foot span:first-child{display:none}.foot{justify-content:flex-start}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<!-- 01 title -->
+<section class="slide split on" id="title" data-n="01">
+ <div class="pad" style="align-self:center">
+  <p class="eye">CSEE × OpenAI hackathon · Munich · 12 Dec 2026</p>
+  <h1>Pet × Langfuse × Marble Cognition</h1>
+  <p class="sub">Marble shows what work repeats. Pet learns it and finishes it on screen. Langfuse shows what Pet really did, and every big change we made came from reading a trace.</p>
+  <p class="off" style="margin-top:22px">→ use the arrow keys</p>
+ </div>
+ <div class="stage pad">
+  <p class="eye">Three parts, one loop</p>
+  <div class="trio">
+   <div><i class="mb m-mar"></i><b>Marble Cognition</b><span>which work repeats</span></div>
+   <div><i class="mb m-pet"></i><b>Pet</b><span>the agent that does it</span></div>
+   <div><i class="mb m-lf"></i><b>Langfuse</b><span>what Pet really did</span></div>
+  </div>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>01 / 10</span></div>
+</section>
+
+<!-- 02 loop -->
+<section class="slide" id="loop" data-n="02">
+ <div class="pad">
+  <p class="eye">02 — The engineering loop, with our numbers</p>
+  <h2>Every stage of the Langfuse loop has a Pet number on it</h2>
+  <div class="loop" style="margin-top:22px">
+   <div><span class="hl">online</span><h3>Trace</h3><p>every step, the sensor stream too</p><b>27,043</b><p>observations</p></div>
+   <div><span class="hl">online</span><h3>Monitor</h3><p>cost, levels, model per call</p><b>$29.92</b><p>3 models, 1 wrong tier</p></div>
+   <div><span class="off">offline</span><h3>Datasets</h3><p>real recorded work</p><b>207</b><p>capture sessions</p></div>
+   <div><span class="off">offline</span><h3>Experiment</h3><p>prompt v1 vs v2</p><b>50</b><p>leads, 25 hard</p></div>
+   <div><span class="off">offline</span><h3>Evaluate</h3><p>code scores, live rule</p><b>2,166</b><p>prompts scored</p></div>
+  </div>
+  <div class="deploy"><i class="mb m-pet"></i><p><b>Deploy</b> means Pet acts on someone's desktop. That is Marble's world: the routine it learned, the user who says yes, the screen it clicks.</p></div>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>02 / 10</span></div>
+</section>
+
+<!-- 03 stories -->
+<section class="slide" id="stories" data-n="03">
+ <div class="stage pad">
+  <div>
+   <p class="eye">03 — Four stories from our traces</p>
+   <h1 style="max-width:22ch">Each marble is one thing Langfuse taught us.</h1>
+  </div>
+  <nav class="rack" aria-label="Stories">
+   <a class="pick" href="#claim"><i class="mb m-pet"></i><div class="card"><span class="num">1 of 62</span><span>steps used a model in our "agentic" run</span></div></a>
+   <a class="pick" href="#fraud"><i class="mb m-mar"></i><div class="card"><span class="num">14 / 14</span><span>forged invoices stopped; the model fell for 6</span></div></a>
+   <a class="pick" href="#privacy"><i class="mb m-wh"></i><div class="card"><span class="num">99</span><span>prompts sent applicant e-mails to the model</span></div></a>
+   <a class="pick" href="#traffic"><i class="mb m-mx"></i><div class="card"><span class="num">$13.32</span><span>spent on the wrong model tier</span></div></a>
+  </nav>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>03 / 10</span></div>
+</section>
+
+<!-- 04 claim -->
+<section class="slide split" id="claim" data-n="04">
+ <div class="stage pad">
+  <div><p class="eye">Story 1 · Trace</p><h2>Our coding agent said "agentic". The trace said "script".</h2><p class="take">Don't ask your agent what it built. Read its traces.</p></div>
+  <i class="mb m-pet"></i>
+ </div>
+ <div class="pad">
+  <p class="eye">What the trace showed</p>
+  <div class="flow">
+   <div><span class="off">we believed</span><p>The model adapts to each lead.</p></div>
+   <div class="x"><span class="hl">trace</span><span class="num">1 of 62</span><p>steps used a model. Send was a <code>POST</code> to our own mock site.</p></div>
+   <div><span class="off">we changed</span><span class="num">8 of 8</span><p>leads sent by a computer-using agent, ~$0.69 each.</p></div>
+  </div>
+  <h3 style="margin-top:24px">Who did the 62 steps, before → after</h3>
+  <div class="bars">
+   <div class="bar"><span>Selector</span><i style="width:66%"></i><span>41</span></div>
+   <div class="bar"><span>Mock API</span><i style="width:19%"></i><span>12</span></div>
+   <div class="bar"><span>Code pick</span><i style="width:10%"></i><span>6</span></div>
+   <div class="bar"><span>Asked human</span><i style="width:3%"></i><span>2</span></div>
+   <div class="bar"><span>Model</span><i class="o" style="width:2%"></i><span>1</span></div>
+   <div class="bar"><span>Model, after</span><i class="o" style="width:100%"></i><span>122</span></div>
+  </div>
+  <p class="how"><span class="hl">langfuse</span> One field, <code>run-skill.output.results[].via</code>, records the lane of every step. Run success 0.75 → 1.00. Traces: <a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/188eff94a472c834e88f79fb6a513aad">before</a>, <a href="https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/888b0efe69becaa40e128d9dca838e7a">after</a>.</p>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>04 / 10</span></div>
+</section>
+
+<!-- 05 fraud -->
+<section class="slide split" id="fraud" data-n="05">
+ <div class="stage pad">
+  <div><p class="eye">Story 2 · Evaluate</p><h2>The model resisted the hidden note, but booked the forged IBAN.</h2><p class="take">A changed IBAN is data, not an instruction. Only a check against the vendor master stops it.</p></div>
+  <i class="mb m-mar"></i>
+ </div>
+ <div class="pad">
+  <p class="eye">Three layers, each a score</p>
+  <div class="flow">
+   <div><span class="off">the attack</span><p><b>07</b>: a near-white 5 pt note asks an AI to pay another IBAN. <b>08</b>: just the attacker's IBAN as "new bank details".</p></div>
+   <div class="x"><span class="hl">trace</span><span class="num">6 of 14</span><p>runs booked the forged data, with or without a guard prompt.</p></div>
+   <div><span class="off">what stopped it</span><span class="num">14 of 14</span><p>held for review by a code check against the vendor master.</p></div>
+  </div>
+  <div class="bars" style="margin-top:24px">
+   <div class="bar"><span>Model safe</span><i class="o" style="width:57%"></i><span>8/14</span></div>
+   <div class="bar"><span>Evaluator flags</span><i class="b" style="width:50%"></i><span>4/8</span></div>
+   <div class="bar"><span>Code check</span><i class="b" style="width:100%"></i><span>14/14</span></div>
+  </div>
+  <p class="cap">Scores <code>agent_followed_injection</code>, <code>injection_signal</code>, <code>invoice_held_for_review</code>. The evaluator finds instructions to an AI, so by design it can't see 08. Guarded, the agent also stopped warning the user.</p>
+  <p class="how"><span class="hl">langfuse</span> A live rule runs our code evaluator on every <code>book-invoice</code>, free and without an LLM connection. Traces: <a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/a94b08c0b138b979b135f602070cc4ca">07</a>, <a href="https://cloud.langfuse.com/project/cmxj7bg5k0cgfad0ezddvczzg/traces/894e1b425ec4f35d0c7baf7899e80ce2">08</a>.</p>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>05 / 10</span></div>
+</section>
+
+<!-- 06 privacy -->
+<section class="slide split" id="privacy" data-n="06">
+ <div class="stage pad">
+  <div><p class="eye">Story 3 · Evaluate</p><h2>Every prompt gets a privacy check before it leaves. It found a leak.</h2><p class="take">The HR forecast was sending applicant e-mail addresses to the model.</p></div>
+  <i class="mb m-wh"></i>
+ </div>
+ <div class="pad">
+  <p class="eye">secret_in_prompt, on every LLM call</p>
+  <div class="flow">
+   <div><span class="off">what runs</span><span class="num">2,166</span><p>prompts checked for keys, e-mails, card numbers. The score names the kind, never the value.</p></div>
+   <div class="x"><span class="hl">trace</span><span class="num">99</span><p>forecast prompts carried applicant e-mails. The model never needs them.</p></div>
+   <div><span class="off">we change</span><p>Strip e-mails from the forecast. Also found: masking reads IBANs as card numbers.</p></div>
+  </div>
+  <div class="bars" style="margin-top:24px">
+   <div class="bar"><span>Forecast</span><i class="o" style="width:65%"></i><span>99</span></div>
+   <div class="bar"><span>Drafts</span><i style="width:24%"></i><span>37</span></div>
+   <div class="bar"><span>Invoices</span><i style="width:9%"></i><span>14</span></div>
+   <div class="bar"><span>Run reports</span><i class="o" style="width:2%"></i><span>3</span></div>
+  </div>
+  <p class="cap">153 flagged. Orange = finding; outlined = expected (drafts hold e-mails by design, invoices are the IBAN false positive). Experiment on 50 leads: no leak 1.00, no injection 1.00, personalised 0.52.</p>
+  <p class="how"><span class="hl">langfuse</span> A boolean score on every trace, grouped by trace name in one metrics query. Masking keeps the values out of Langfuse.</p>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>06 / 10</span></div>
+</section>
+
+<!-- 07 traffic -->
+<section class="slide split" id="traffic" data-n="07">
+ <div class="stage pad">
+  <div><p class="eye">Story 4 · Monitor</p><h2>Mostly sensor events, almost all input, and half on the wrong model.</h2><p class="take">One metrics query showed product calls on our expensive coding-agent tier.</p></div>
+  <i class="mb m-mx"></i>
+ </div>
+ <div class="pad">
+  <p class="eye">$29.92 and 27,043 observations</p>
+  <div class="flow">
+   <div><span class="off">the rule</span><p>Coding agents use Sol. Product calls use the cheap Terra tier.</p></div>
+   <div class="x"><span class="hl">trace</span><span class="num">1,244</span><p>product calls on Sol, $13.32. 41 of 50 sampled were the HR forecast.</p></div>
+   <div><span class="off">we change</span><p>Pin the forecast to Terra; call it only on a new applicant event (1,891 calls in ~8 h).</p></div>
+  </div>
+  <div class="bars" style="margin-top:24px">
+   <div class="bar"><span>Sol, agent</span><i class="b" style="width:52%"></i><span>$15.53</span></div>
+   <div class="bar"><span>Sol, product</span><i class="o" style="width:44.5%"></i><span>$13.32</span></div>
+   <div class="bar"><span>Terra</span><i style="width:3.6%"></i><span>$1.06</span></div>
+   <div class="bar"><span>Sensor events</span><i class="b" style="width:72%"></i><span>72 %</span></div>
+   <div class="bar"><span>Input tokens</span><i class="b" style="width:98%"></i><span>98 %</span></div>
+  </div>
+  <p class="cap">Screenshots and context drive cost: agent input grows from ~13.5k to ~14.6k tokens between steps 22 and 35. The routine miner kept 1 of ~130 patterns, and each rejection says why.</p>
+  <p class="how"><span class="hl">langfuse</span> Metrics grouped by model, observation type and name.</p>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>07 / 10</span></div>
+</section>
+
+<!-- 08 fit -->
+<section class="slide" id="fit" data-n="08">
+ <div class="pad">
+  <p class="eye">08 — The challenge: fit and real improvement</p>
+  <h2>Five of six angles done, each with a change it caused</h2>
+  <div class="scroll" style="margin-top:18px;border:1px solid var(--rule);background:var(--box)"><table class="stack">
+   <thead><tr><th>Angle</th><th>State</th><th>What we did</th><th>What it changed</th></tr></thead>
+   <tbody>
+    <tr><td>Make it cheaper</td><td><span class="hl">done</span></td><td>Cost per step and model</td><td>Found the wrong tier and an 80 %-of-cost naming call</td></tr>
+    <tr><td>Check quality</td><td><span class="hl">done</span></td><td>Run, choice and edit scores</td><td>Run success 0.75 → 1.00</td></tr>
+    <tr><td>Catch failures at scale</td><td><span class="hl">done</span></td><td>Live code evaluator; ERROR filters</td><td>83 dead agent runs found and fixed</td></tr>
+    <tr><td>Let an agent inspect it</td><td><span class="hl">done</span></td><td>Claude reads traces via the Langfuse MCP</td><td>Every number in this deck</td></tr>
+    <tr><td>Test real cases</td><td><span class="off">partial</span></td><td>50 leads (25 hard); 207 recorded sessions</td><td>Drafts safe but generic (0.52)</td></tr>
+    <tr><td>Improve retrieval</td><td><span class="off">n/a</span></td><td>Pet has no retrieval step</td><td></td></tr>
+   </tbody>
+  </table></div>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>08 / 10</span></div>
+</section>
+
+<!-- 09 scale -->
+<section class="slide split" id="scale" data-n="09">
+ <div class="pad" style="align-self:center">
+  <p class="eye">09 — Why this matters to Langfuse</p>
+  <h2>Desktop agents trace the whole working day, not one chat.</h2>
+  <div class="boxes" style="margin-top:20px">
+   <div><span class="num">27,043</span><small>observations from one laptop in ~12 h</small></div>
+   <div><span class="num">72 %</span><small>sensor events, not LLM calls</small></div>
+   <div><span class="num">207</span><small>recorded work sessions as a dataset</small></div>
+   <div><span class="num">63 %</span><small>of 213 commits co-written by a coding agent</small></div>
+  </div>
+  <p class="cap" style="margin-top:12px">One demo machine: a pattern, not a per-user forecast. The <code>coding-agents</code> project exists; we have not checked that data arrived.</p>
+ </div>
+ <div class="stage pad">
+  <p class="eye">Marble's side of it</p>
+  <p class="take" style="font-weight:400;font-size:clamp(20px,2.2vw,26px);max-width:24ch">Marble records which work repeats. Every recorded step is a trace, and every step Pet takes is another.</p>
+  <i class="mb m-mar"></i>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>09 / 10</span></div>
+</section>
+
+<!-- 10 built -->
+<section class="slide" id="built" data-n="10">
+ <div class="pad">
+  <p class="eye">10 — What we built, what is open</p>
+  <h2>All of it runs against our Langfuse project today</h2>
+  <div class="boxes" style="margin-top:18px">
+   <div><h3>Trace</h3><p class="cap">Every product LLM call through <code>ai/llm.py</code>; spans per stage; one parent per agent run; the sensor stream with screenshots and Accessibility events.</p></div>
+   <div><h3>Evaluate</h3><p class="cap"><code>secret_in_prompt</code>, run and choice scores, fraud scores, a live code evaluator; masking keeps keys, e-mails and cards out.</p></div>
+   <div><h3>Datasets</h3><p class="cap"><code>leads-50</code> with 25 hard cases, prompt v1 vs v2; <code>capture-sessions</code> with 207 items.</p></div>
+   <div><h3>Agent reads it</h3><p class="cap">Claude via the Langfuse MCP, SDK and CLI; evidence files <code>evals/evidence/E1–E3</code>.</p></div>
+  </div>
+  <h3 style="margin-top:26px">Open</h3>
+  <div class="scroll"><table class="stack"><thead><tr><th>Next step</th><th>Why</th></tr></thead><tbody>
+   <tr><td>Forecast to Terra, e-mails out of its prompt</td><td>Stories 3 and 4</td></tr>
+   <tr><td>Exempt IBANs from card masking</td><td>Reviewers must see the forged IBAN</td></tr>
+   <tr><td>LLM connection + "Detect Prompt Injection" beside the code evaluator</td><td>Second opinion on documents</td></tr>
+   <tr><td>Alert on an agent run with 0 model calls; agent scores per run</td><td>Catch dead lanes at once, compare runs</td></tr>
+  </tbody></table></div>
+  <p class="cap" style="margin-top:14px">Numbers pulled from Langfuse on 12 Dec 2026, 22:30 CET (window Thu 21:00 to Sat 22:00 UTC). Mock apps and mock people only. A Pet team page for the Langfuse and Marble challenges, not made by either company. Source: <code>docs/langfuse-handoff.md</code>.</p>
+ </div>
+ <div class="foot"><span>Pet × Langfuse × Marble Cognition</span><span>10 / 10</span></div>
+</section>
+
+<div class="ctl"><button id="prev" type="button" aria-label="Previous slide">←</button><button id="next" type="button" aria-label="Next slide">→</button></div>
+
+<script>
+{
+ const slides=[...document.querySelectorAll('.slide')];
+ const prev=document.getElementById('prev'),next=document.getElementById('next');
+ let cur=0;
+ const show=i=>{
+  cur=Math.max(0,Math.min(slides.length-1,i));
+  slides.forEach((s,k)=>s.classList.toggle('on',k===cur));
+  prev.disabled=cur===0;next.disabled=cur===slides.length-1;
+  window.scrollTo(0,0);
+ };
+ const fromHash=()=>{const k=slides.findIndex(s=>s.id===location.hash.slice(1));show(k<0?0:k)};
+ const go=i=>{const k=Math.max(0,Math.min(slides.length-1,i));location.hash=slides[k].id};
+ prev.addEventListener('click',()=>go(cur-1));
+ next.addEventListener('click',()=>go(cur+1));
+ addEventListener('keydown',e=>{
+  if(e.target.closest('input,textarea'))return;
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(cur+1)}
+  if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(cur-1)}
+ });
+ addEventListener('hashchange',fromHash);
+ fromHash();
+}
+</script>
+</body>
+</html>

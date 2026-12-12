@@ -4,7 +4,7 @@ title: Handoff for judges and Langfuse: learnings and hypotheses
 owner: "@Duysburg"
 status: done
 priority: medium
-paths: [docs/handoff.md, docs/handoff.html, docs/handoff-assets/, docs/langfuse-handoff.md, docs/langfuse-handoff.html, docs/marble-sensor-format.md]
+paths: [docs/handoff.md, docs/handoff.html, docs/handoff-assets/, docs/langfuse-handoff.md, docs/langfuse-handoff.html, docs/langfuse-handoff-v2.html, docs/marble-sensor-format.md]
 ---
 
 ## Goal
@@ -39,3 +39,4 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - 22:40 handoff reworked: two flow GIFs from the pet's preview states (`docs/handoff-assets/flow-*.gif`), agent/tool workflow SVG, Langfuse evidence quoted inline from the traces (classic run 7ed7e81c vs. CUA run 02b3e048); judge page republished with the same
 - 22:45 Langfuse challenge page `docs/langfuse-handoff.html` + new sections in `docs/langfuse-handoff.md` (traffic, privacy scores, customer case), numbers from live Langfuse queries
 - 22:55 Langfuse page restyled in the Marble brief colours (cobalt + orange, DM Sans): a start view with four marbles, one sub-page per story (#claim, #fraud, #privacy, #traffic) plus #built
+- 23:00 v2 `docs/langfuse-handoff-v2.html`: 10-slide deck "Pet × Langfuse × Marble Cognition", Langfuse paper for the evidence, Marble stage and marbles for the story
