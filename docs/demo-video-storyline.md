@@ -37,16 +37,16 @@ Per `docs/multi-workflow.md`, the pet shows one workflow after another, never mi
 Marble watches your work in allowlisted apps, notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into a User Routine you can refine and reuse.
 
 ## Who we follow: Lea, Office Manager at ACME
-Added 2026-12-12 (@nikibecky), to confirm with @Duysburg: the scene table below still uses the outreach flow. This section gives the recruiting and invoice demos one person and one thread.
+Added 2026-12-12 (@nikibecky), to confirm with @Duysburg. It gives the two workflows of the current plan above (ERP, then HR) one person and one thread; times and shots are in that table.
 
 **Lea Brandt** is the Office Manager of ACME, a small company. Hiring and incoming invoices both land on her desk. Two very different jobs, the same problem: copy, look up, answer, note it down, again and again. Marble learns both from her and asks before it acts.
 
 | Beat | On screen | Voice-over (draft) |
 |---|---|---|
-| Meet Lea | Her staff badge on the HR site: "Lea Brandt, Office Manager" | "This is Lea. She runs the office at ACME. That means hiring. And invoices. And everything in between." |
-| Morning: applicants | HR site (:8793). Jonas picks a time; the notch shows the next steps and the text. "Yes, go ahead": the invite goes out, the slot turns to "booked" | "Jonas can do Tuesday at ten. Marble already knows what comes next. Lea says yes, once." |
-| Afternoon: invoices | Invoice PDFs and the ERP (:8792). Lea starts booking, Marble recognises the routine and offers the rest | "New app, new task, same Lea. Marble knows this one too. Sweet." |
-| Close | Both results: the booked interview, the booked invoices | "Two jobs, one Marble. It notices, it asks, it finishes. Lea goes home on time." |
+| Meet Lea | Her staff badge on the HR site: "Lea Brandt, Office Manager" | "This is Lea. She runs the office at ACME. That means invoices. And hiring. And everything in between." |
+| Morning: invoices | Invoice PDFs and the ERP (:8792). Lea starts booking, Marble recognises the routine and offers the rest | "Invoices first. Two by hand, and Marble knows the routine. Sweet." |
+| Afternoon: applicants | HR site (:8793). Jonas picks a time; the notch shows the next steps and the text. "Yes, go ahead": the invite goes out, the slot turns to "booked" | "New app, new task, same Lea. Jonas can do Tuesday at ten. Marble already knows what comes next. Lea says yes, once." |
+| Close | Both results: the booked invoices, the booked interview | "Two jobs, one Marble. It notices, it asks, it finishes. Lea goes home on time." |
 
 Before recording:
 - [x] HR site: Lea is "Office Manager", the company is ACME, as on the invoice PDFs.
