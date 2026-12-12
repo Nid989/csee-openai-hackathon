@@ -1,8 +1,8 @@
 import { useCallback, useRef } from 'react';
 
-// A click on the pet "boops" it: a springy move, a soft shockwave ring, a little burst of hearts and
-// sparkles, and one heart that floats away. Every click plays again from the start (no waiting for
-// the last one), the moves take turns, and quick clicks build a combo: every 5th in a row is a twirl.
+// A click on the pet "boops" it: a springy move, a soft shockwave ring and one heart that floats
+// away. Every click plays again from the start (no waiting for the last one), the moves take turns,
+// and quick clicks build a combo: every 5th in a row is a twirl with a small burst of hearts.
 const MOVES: Keyframe[][] = [
   // hop
   [{ transform: 'none' }, { transform: 'translateY(-22%) scale(0.94, 1.08)', offset: 0.35 }, { transform: 'translateY(0) scale(1.12, 0.88)', offset: 0.7 }, { transform: 'none' }],
@@ -75,7 +75,7 @@ export function useBoop<T extends HTMLElement = HTMLSpanElement>() {
     ], twirl ? 620 : 480, undefined, { width: `${ring}px`, height: `${ring}px` });
 
     // Burst: hearts and sparkles fly out in a fan and sink back a little, like confetti.
-    const bits = twirl ? 10 : 5;
+    const bits = twirl ? 4 : 0; // an ordinary click: just the ring and one heart; the combo twirl earns a small burst
     const reach = size * (twirl ? 0.95 : 0.7);
     const spread = low ? Math.PI * 0.9 : Math.PI * 1.5;
     const base = low ? Math.PI / 2 : -Math.PI / 2;
