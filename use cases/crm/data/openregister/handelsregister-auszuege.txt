@@ -1,0 +1,115 @@
+# OpenRegister – meine Notizen (aus Browser kopiert, Dez 2026)
+# TODO: Gesellschafterliste fehlt noch bei den meisten
+
+Hansewerk Logistik GmbH
+Amtsgericht Hamburg · HRB 148223
+Sitz: Hamburg
+Geschäftsanschrift: Am Baakenhafen 14, 20457 Hamburg
+Gegenstand: Road freight & contract logistics – Erbringung von Dienstleistungen und Handel (Auszug)
+Stammkapital: 250.000,00 EUR
+Gründung/Eintragung: 17.03.2011
+Vertretung:
+   - Katrin Hellwig, einzelvertretungsberechtigt
+   - Thomas Brandt, einzelvertretungsberechtigt
+Letzte Änderung: 09.02.2026
+Status: aktiv
+
+-----
+
+FIRMA: HANSEWERK GMBH
+REGISTER: HRB 21877   GERICHT: Amtsgericht Kiel
+ADRESSE: Holtenauer Straße 88 / 24105 Kiel
+KAPITAL: EUR 50000
+WZ-CODE: 62.02 (IT consulting)
+ORGANE: Henning Voß
+USt-ID: DE 812 340 117
+(keine Insolvenzbekanntmachung)
+
+-----
+
+HRB 231455 B - Quellwerk GmbH
+Oranienstraße 185
+10999 Berlin
+
+Rechtsform: GmbH
+Gegründet 2019
+Geschäftsführung: Jana Sandmann, Mehmet Aydın
+
+
+-----
+
+Falkenrath Analytics GmbH
+Amtsgericht München · HRB 267991
+Sitz: München
+Geschäftsanschrift: Leopoldstraße 31, 80802 München
+Gegenstand: Data analytics platform – Erbringung von Dienstleistungen und Handel (Auszug)
+Stammkapital: 100.000,00 EUR
+Gründung/Eintragung: 21.02.2018
+Vertretung:
+   - Dr. Florian Reuter, einzelvertretungsberechtigt
+Letzte Änderung: 05.01.2026
+Status: aktiv
+
+-----
+
+FIRMA: MARKTKORB RETAIL AG
+REGISTER: HRB 98412   GERICHT: Amtsgericht Köln
+ADRESSE: Hohenzollernring 72 / 50672 Köln
+KAPITAL: EUR 120000
+WZ-CODE: 62.01 (Retail technology (POS & e-commerce))
+ORGANE: Sabine Ostermann (Vorstand) | Peter Sjöberg (Vorstand)
+USt-ID: DE 188 530 902
+(keine Insolvenzbekanntmachung)
+
+-----
+
+HRA 31502 - Polarstern Freight Solutions GmbH & Co. KG
+Überseetor 5
+28217 Bremen
+
+Rechtsform: GmbH & Co. KG
+Gegründet 1998
+Geschäftsführung: Polarstern Verwaltungs GmbH (Komplementärin), vertr. d. Joachim Wendt
+Anmerkung: Zweigniederlassung?  ja/nein unklar -> nachfragen
+
+-----
+
+Emscher Energie GmbH
+Amtsgericht Düsseldorf · HRB 77123
+Sitz: Düsseldorf
+Geschäftsanschrift: Kaiserswerther Straße 190, 40474 Düsseldorf
+Gegenstand: Energy management & trading – Erbringung von Dienstleistungen und Handel (Auszug)
+Stammkapital: 500.000,00 EUR
+Gründung/Eintragung: 12.04.2007
+Vertretung:
+   - Ulrich Maaßen, einzelvertretungsberechtigt
+   - Dagmar Tiedemann, einzelvertretungsberechtigt
+Letzte Änderung: 25.01.2026
+Status: aktiv
+
+-----
+
+FIRMA: ZELTNER MASCHINENBAU GMBH
+REGISTER: HRB 211660   GERICHT: Amtsgericht Stuttgart
+ADRESSE: Plochinger Straße 120 / 73730 Esslingen am Neckar
+KAPITAL: EUR 2000000
+WZ-CODE: 28.41 (Machine tools)
+ORGANE: Dr.-Ing. Werner Zeltner | Christiane Zeltner-Maier | Bernd Haas
+USt-ID: DE 147 882 310
+(keine Insolvenzbekanntmachung)
+
+-----
+
+HRB 745612 - Indigo Bridge Software GmbH  (früher: Indigo Systems GmbH)
+Kaiserstraße 201
+76133 Karlsruhe
+
+Rechtsform: GmbH
+Gegründet 2022
+Geschäftsführung: Maximilian Dörr, Svenja Rapp
+
+
+-----
+
+Nicht gefunden: Enzian Consulting (AT), Limmat Robotics (CH) -> kein DE-Register!
+Quellwerk: HRB-Nr. mit 'B' wichtig sonst falsches Gericht

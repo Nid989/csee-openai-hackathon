@@ -1,0 +1,87 @@
+# OCR-Export Visitenkarten-App (Summit, 24.11.) – Qualität: mittel
+
+
+[Card 01 | conf 82%]
+KOLIBRI PAY
+Oliver Strehl
+VP Sales EMEA
+T +49 30 2275613020
+oliver@kolibri-pay.com
+TorstraBe 1
+10119 Berlin
+www.kolibri-pay.com
+
+[Card 02 | conf 76%]
+QUELLWERK
+Jens Albrecht
+Head of Sales
+T +49 30 9201447016
+jens@quellwerk.io
+Oranienstraße 185
+10999 Berlin
+www.quellwerk.io
+
+[Card 03 | conf 74%]
+QUlRIN CAPITAL
+Dr. Elena Brandt-Wolf
+Partner
+e.brandt-wolf@quirin-capital.de
+Maximilianstraße 35
+80539 München
+www.quirin-capital.de
+
+[Card 04 | conf 72%]
+LIMMAT ROBOTICS
+Dr. Reto Ammann
+CEO
+T +49 44 517092070
+Hardturmstrasse 161
+8005 Zürich
+www.limmat-robotics.ch
+
+[Card 05 | conf 74%]
+EMSCHER ENERGIE
+Dagmar Tiedemann
+Leiterin Vertrieb Geschäftskunden
+d.tiedemann@emscher-energie.de
+Kaiserswerther Straße 190
+40474 Dusseldorf
+www.emscher-energie.de
+
+[Card 06 | conf 92%]
+EMSCHER ENERGIE
+Ulrich Maaßen
+Geschaftsführer
+T +49 211 440217577
+u.maassen@emscher-energie.de
+Kaiserswerther Straße 190
+40474 Düsseldorf
+www.emscher-energie.de
+
+[Card 07 | conf 64%]
+QUELLWERK
+Tarek Haddad
+Senior Account Executive
+tarek@quellwerk.io
+Oranienstraße 185
+10999 Berlin
+www.quellwerk.io
+
+[Card 08 | conf 97%]
+MARLOWE HEALTH
+Dr. Annika Marlowe
+CEO
+T +49 69 7305441070
+annika.marlowe@mar1owe-health.com
+60325 Frankfurt am Main
+www.marlowe-health.com
+
+[Card 09 | conf 85%]
+HANSEWERK LOGISTIK
+Thomas Brandt
+Managing Director Sales
+T +49 40 3057221050
+thomas.brandt@hansewerk-logistik.de
+Am Baakenhafen 14
+20457 Hamburg
+www.hansewerk-logistik.de

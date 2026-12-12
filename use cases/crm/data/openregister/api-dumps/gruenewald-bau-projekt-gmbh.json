@@ -1,0 +1,37 @@
+{
+  "id": "DE-A094511D64",
+  "name": "Gr\u00fcnewald Bau & Projekt GmbH",
+  "legal_form": "GmbH",
+  "register": {
+    "court": "Amtsgericht Dresden",
+    "type": "HRB",
+    "number": "12044"
+  },
+  "address": {
+    "street": "K\u00f6nigsbr\u00fccker Stra\u00dfe 74",
+    "postal_code": "01099",
+    "city": "Dresden",
+    "country": "DE"
+  },
+  "capital": {
+    "amount": 1500000,
+    "currency": "EUR"
+  },
+  "incorporated": "1994-12-05",
+  "status": "active",
+  "nace": "41.20",
+  "officers": [
+    {
+      "name": "Frank Gr\u00fcnewald",
+      "role": "Gesch\u00e4ftsf\u00fchrer",
+      "since": null
+    },
+    {
+      "name": "Heike Ulbricht",
+      "role": "Gesch\u00e4ftsf\u00fchrer",
+      "since": "1999-10-15"
+    }
+  ],
+  "retrieved_at": "2026-12-04T09:35:00Z",
+  "_note": "partial: shareholders require paid extract"
+}
