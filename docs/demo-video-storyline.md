@@ -38,6 +38,7 @@ Say "User Routine", never "SOP", on screen and in the voice-over. Code and older
 ## Voice and tone (intro and voice-over)
 - **Say "sweet" often.** It is our word: "Sweet, it noticed." "Sweet, 8 drafts." Use it at the moments the product does something for you, not in every line.
 - **Introduction line about Langfuse:** "Langfuse was for us SO DOPE!" Say it in the intro (scene 0 or the start of scene 2b), with real energy, then show the trace.
+- **The Langfuse moment (2026-12-12 17:40, @Duysburg):** after the night session our coding agent told us the workflow was heavily agentic. The first trace showed 1 of 62 steps used a model. Tell it in that order: the agent's claim, then the lane table, then "Langfuse was for us SO DOPE!" Lesson line: "Don't ask your agent what it built. Read its traces." Details: `docs/langfuse-handoff.md`.
 
 ## Scenes
 Status: ✅ exists · 🟡 planned in a task · ❌ gap

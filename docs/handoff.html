@@ -93,7 +93,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
  <div class="key">
   <div><b>Fast lane</b>The open problem is the moment: acting on a known routine while the user is doing it. Marble already does the slow lane.</div>
   <div><b>UX first</b>Users must take part in building the routine data set, and get a suggestion fast, without being interrupted.</div>
-  <div><b>1 of 62</b>steps of our first "agent" used a model. Langfuse showed it. Every big change after that came from a trace.</div>
+  <div><b>1 of 62</b>steps of our first "agent" used a model. Our coding agent had called it heavily agentic; Langfuse showed the truth. Every big change after that came from a trace.</div>
  </div>
 </div></section>
 
@@ -142,6 +142,8 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
 
 <section id="langfuse"><div class="w">
  <h2>Langfuse was for us SO DOPE: it showed our agent was not an agent</h2>
+ <p>After the night session we asked our coding agent how the workflow runs. Its answer: heavily agentic, the model adapts to each lead. Saturday morning we opened the first fully traced run and asked which lane each step used. The demo ran fine; only the trace showed that it was a well-built script with a model as last-resort fallback. That was our "oh no" moment.</p>
+ <p class="rule">Don't ask your agent what it built. Read its traces.</p>
  <p>Run <code>run-d5d3770c</code>, 62 executed steps, by lane:</p>
  <div class="bars" id="lanes"></div>
  <table class="stack"><thead><tr><th>We believed</th><th>The trace showed</th><th>We changed</th></tr></thead><tbody id="finds"></tbody></table>

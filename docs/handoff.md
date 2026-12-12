@@ -6,7 +6,7 @@ Written for the judges and for whoever builds on this. The Langfuse part is in `
 ## The conclusion first
 - **Marble already learns routines from hours of recorded work (the slow lane). The open problem is the moment: acting on a routine while the user is doing it.** We built that fast lane: a desktop pet that watches a short live window, recognises a known routine, forecasts the next steps, asks, and lets a computer-using agent finish the work.
 - **The hard part is UX, not detection.** A user must be able to take part in building the routine data set, and must get a suggestion fast and without being interrupted.
-- **Langfuse showed us that our first "agent" barely used AI** (1 of 62 steps). Every big change after that came from reading a trace.
+- **Our coding agent told us the workflow was heavily agentic. Langfuse showed us that it barely used AI** (1 of 62 steps). Every big change after that came from reading a trace.
 
 ## 1. How the architecture changed
 
