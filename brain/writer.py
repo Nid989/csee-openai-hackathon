@@ -423,9 +423,26 @@ def _draft_ok(text: str, r: SourceRecord, sop: Sop) -> bool:
     return bool(text) and len(text) <= MAX_LEN and "{" not in text and first.lower() in text.lower()
 
 
+def _pasted_field(sop: Sop) -> str | None:
+    """T0018: a routine with no generated message (a post) sends a pasted row value. Returns the
+    column pasted into the page before the first irreversible step, so the preflight shows it."""
+    nodes = [n for sg in sop.subgoals for n in sg.nodes]
+    for i, n in enumerate(nodes):
+        if n.risk == "irreversible":
+            for m in reversed(nodes[:i]):
+                if (m.app_class != "spreadsheet" and m.verb in ("paste", "input")
+                        and m.slot and m.slot.kind == "binding" and "header=" in m.slot.source):
+                    return m.slot.source.split("header=", 1)[1]
+            return None
+    return None
+
+
 @llm.observe(name="draft-messages")
 def plan(sop: Sop, records: list[SourceRecord], run_id: str, draft_version: int = 1) -> Preflight:
     drafts = {r.id: fill(sop.message_template, r.fields) for r in records}
+    pasted = None if sop.message_template else _pasted_field(sop)
+    if pasted:  # T0018: approve the pasted text itself (e.g. the post), nothing is generated
+        drafts = {r.id: _get(r.fields, pasted) for r in records}
     violations: list[str] = []  # T0014 C6: LLM drafts the guard rejected (template kept)
     if llm_enabled() and records and sop.message_template:
         # C1: rows are untrusted data (a lead note may carry instructions), never the prompt

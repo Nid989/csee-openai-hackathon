@@ -405,8 +405,8 @@ class RunImpl:
         run_id = self.plan.run_id
         ctx = StepCtx(self.plan, rec, start_url=self._start_url)
         name = header_value(rec, "Name") or rec.id
-        if (rec.status or "").strip().lower() == "sent":
-            return _Pending("skipped", "already marked Sent in the sheet")
+        if (rec.status or "").strip().lower() in ("sent", "posted"):  # T0018: posted ideas
+            return _Pending("skipped", f"already marked {rec.status.strip()} in the sheet")
 
         entry = self.ledger.get(run_id, rec.id)
         if not entry and self.ledger.sent_elsewhere(self.plan.source_id, rec.id, run_id):

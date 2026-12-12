@@ -37,8 +37,8 @@ KNOWN_ACTIONS = (
 KNOWN_ACTION_SET = frozenset(KNOWN_ACTIONS)
 VALID_CHECK_KINDS = frozenset({"target_visible", "field_equals", "url_contains", "state_changed"})
 
-_MESSAGING_TARGET_RE = re.compile(
-    r"\b(message|msg|reply|chat|mail|compose|comment|dm|body)\b", re.IGNORECASE
+_MESSAGING_TARGET_RE = re.compile(  # T0018: post, caption
+    r"\b(message|msg|reply|chat|mail|compose|comment|dm|body|post|caption)\b", re.IGNORECASE
 )
 _SEND_TARGET_RE = re.compile(
     r"\b(send|submit|reply|post|publish|confirm|deliver)\b", re.IGNORECASE
@@ -133,13 +133,19 @@ def mark_irreversible(steps: list[PlanStep]) -> list[PlanStep]:
     out: list[PlanStep] = []
     for step in steps:
         t_text = _target_text(step.target)
-        if step.action in ("input", "paste") and (
+        # T0018: a pasted record value or a click into a post/message field is content input
+        writes = step.action in ("input", "paste", "write_field") or (
+            step.action == "click" and step.target and step.target.role == "textfield"
+        )
+        if writes and (
             _MESSAGING_TARGET_RE.search(t_text) or step.app in ("mail", "chat")
         ):
             seen_messaging_input = True
 
         is_send = step.action == "submit" or (
-            step.action == "click" and bool(_SEND_TARGET_RE.search(t_text))
+            step.action == "click"
+            and step.target.role != "textfield"  # T0018: clicking into "Post text" is not a send
+            and bool(_SEND_TARGET_RE.search(t_text))
         )
         irrev = step.irreversible or (
             is_send and (seen_messaging_input or _verify_checks_sent_message(step.verify))

@@ -101,6 +101,9 @@ _SENT_JS = """els => els.map(e => ({text: (e.innerText || e.textContent || '').t
   conversation: e.getAttribute('data-conversation') || '', visible: !!(e.offsetWidth || e.offsetHeight)}))"""
 
 
+_SENT_SEL = '[data-testid="msg-sent"], [data-testid="post-item"]'  # message or post (T0018)
+
+
 class BrowserDriver:
     name = "cdp"
 
@@ -338,16 +341,20 @@ class BrowserDriver:
 
     async def sent_count(self) -> int:
         page = await self.page()
-        return len(await page.eval_on_selector_all('[data-testid="msg-sent"]', _SENT_JS))
+        return len(await page.eval_on_selector_all(_SENT_SEL, _SENT_JS))
 
     async def verify_delivery(self, ctx: StepCtx, text: str | None, conversation: str | None,
                               visible_only: bool = True, timeout: float | None = None,
                               sent_before: int = 0) -> bool:
-        """The outgoing message is in the conversation DOM (data-testid=msg-sent), for the right person."""
+        """The outgoing message is in the conversation DOM (data-testid=msg-sent), for the right person,
+        or a published post is in the feed (data-testid=post-item, T0018)."""
         page = await self.page(ctx)
         deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
         while True:
-            items = await page.eval_on_selector_all('[data-testid="msg-sent"]', _SENT_JS)
+            try:
+                items = await page.eval_on_selector_all(_SENT_SEL, _SENT_JS)
+            except Exception:  # T0018: the feed reloads after "Post"; look again
+                items = []
             for it in items:
                 if visible_only and not it["visible"]:
                     continue

@@ -97,10 +97,24 @@ def test_miner_finds_the_post_routine_with_text_as_parameter():
     assert not any(t in plan.model_dump_json() for _i, _t, t in feed.IDEAS), "raw post text leaked"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="needs T0008: mark_irreversible only knows messaging fields, not a post"
-)
 def test_publish_is_irreversible():
     _s, _r, plan = _plan()
     publish = next(s for s in plan.steps if s.target.testid == "publish-button")
     assert publish.irreversible is True
+
+
+def test_sop_and_preflight_approve_the_pasted_post_text(monkeypatch):
+    from brain import writer
+
+    monkeypatch.setenv("BRAIN_LLM", "off")
+    _obs, snap = _load("two-posts")
+    sessions, ranked, plan = _plan()
+    sop = writer.template_sop(ranked[0], sessions, snap, plan)
+    nodes = [n for sg in sop.subgoals for n in sg.nodes]
+    publish = [n for n in nodes if n.risk == "irreversible"]
+    assert [(n.target.hints or {}).get("testid") for n in publish] == ["publish-button"]
+
+    open_rows = [r for r in snap.records if not r.status]
+    pf = writer.plan(sop, open_rows, "run-test")
+    assert pf.drafts == {r.id: r.fields["Text"] for r in open_rows}
+    assert not [i for i in pf.issues if i["kind"] == "guard"]
