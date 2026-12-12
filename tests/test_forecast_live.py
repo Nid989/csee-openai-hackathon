@@ -831,3 +831,20 @@ def test_the_open_question_follows_what_she_types_in_excel():
         await w.live.sync()
         assert w.last["type"] == "forecast:clear" and not w.allowed
     asyncio.run(go())
+
+
+def test_a_slot_taken_meanwhile_is_planned_again_and_never_sent():
+    async def go():
+        w = World()
+        await w.human(obs("/messages/A01"))
+        took = w.inbox["A01"].model_copy(update={"busy": ["Tue 15 Dec 10:00"]})
+        w.live.cases["A01"] = w.inbox["A01"] = took  # booked for someone else after the forecast
+        before = len(w.calls)
+        await finish(w)
+        await w.until(lambda: not w.live.running)
+        assert [a for a, _ in w.acted] == ["check_calendar"]
+        await w.live.sync()
+        await w.until(lambda: len(w.calls) > before and not w.live.thinking)
+        assert w.live.case.busy == ["Tue 15 Dec 10:00"] and w.steps()
+        await w.live.reset()
+    asyncio.run(go())

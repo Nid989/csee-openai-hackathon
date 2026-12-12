@@ -155,7 +155,7 @@ def add(s, **values):
 
 
 def test_a_person_typed_in_excel_becomes_a_new_applicant(sync):
-    add(sync, Name="Nina Vogel", Role="data engineer", Company="Kranich", Notes="met at a meetup")
+    add(sync, Name="Nina Vogel", Role="data engineer", Notes="met at a meetup")
     asyncio.run(sync.once())
     assert "E01" not in site.BY_ID  # maybe still being typed
     tick(sync)

@@ -84,10 +84,20 @@ def test_an_invite_books_the_slot_and_a_new_one_moves_it():
     assert "Added to your calendar: Tue 15 Dec 10:00" in page and "done-create_invite-A14" in page
     assert 'value="Wed 16 Dec 14:00" selected' in page  # the next free one
     assert site.act("A14", "create_invite", "Wed 16 Dec 14:00")
-    assert site.bookings() == {"Wed 16 Dec 14:00": ["Hannah Reuter"]}
+    assert site.bookings() == {"Wed 16 Dec 14:00": "A14"}
+    assert not site.act("A02", "create_invite", "Wed 16 Dec 14:00")  # never two people in one slot
+    busy = {c["id"]: c["busy"] for c in site.cases()}
+    assert busy["A02"] == ["Wed 16 Dec 14:00"] and busy["A14"] == []
+    assert 'value="Wed 16 Dec 14:00" disabled' in site.route("/calendar", {})
     site.reset()
     assert site.bookings() == {}
 
 
 def test_there_is_no_team_chat():
     assert site.route("/chat", {}) is None and "Team chat" not in site.route("/messages", {})
+
+
+def test_companies_are_not_shown_next_to_the_names():
+    pages = [site.route(p, q) for p, q in (("/messages", {}), ("/messages/A02", {}),
+                                           ("/people", {"q": ["Jonas"]}), ("/people/A02", {}))]
+    assert all("Jonas Adler" in p and "Farbraum" not in p for p in pages)

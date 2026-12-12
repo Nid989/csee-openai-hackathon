@@ -24,7 +24,7 @@ Before recording:
 - [x] HR site: Lea is "Office Manager", the company is ACME, as on the invoice PDFs.
 - [ ] ERP badge (`demo/erp/app/shell.tsx`, @nidhirbhavsar): still "Klaus Weber, Kreditorenbuchhaltung", change to "Lea Brandt, Office Manager".
 - [ ] One language: the HR site is English, the ERP in the repo is German.
-- [ ] Check in the HR calendar that the slot is free before the take: Marble does not know yet which slots are booked.
+- [x] Marble offers and books only free calendar slots. Reset between takes, else Jonas may find Tuesday taken.
 
 ## Terms (use these words in the video, voice-over and UI)
 Decided 2026-12-12 12:06 (@Duysburg).

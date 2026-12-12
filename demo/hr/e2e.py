@@ -268,7 +268,7 @@ async def main(dist: Path, shots: Path) -> int:
             wb = load_workbook(book.path)
             new = ["Nina Vogel", "Omar Haddad", "Pia Lohse", "Quentin Maar"]
             for name in new:
-                wb.active.append([None, name, "Seewind", "Data Engineer", None, None, None, None])
+                wb.active.append([None, name, "Data Engineer", None, None, None, None])
             wb.save(book.path)
 
             async def keep_in_step() -> None:
@@ -278,7 +278,7 @@ async def main(dist: Path, shots: Path) -> int:
 
             def excel() -> list[str]:
                 rows = load_workbook(book.path).active.iter_rows(min_row=2, values_only=True)
-                return [r[5] or "" for r in rows if r[1] in new]
+                return [r[4] or "" for r in rows if r[1] in new]
 
             async def look_up(name: str) -> None:
                 brain.ingest(Observation(
@@ -310,7 +310,7 @@ async def main(dist: Path, shots: Path) -> int:
             got = next(r for r in load_workbook(book.path).active.iter_rows(
                 min_row=2, values_only=True) if r[1] == "Nina Vogel")
             check("Excel: last contact and follow-up are filled in too",
-                  bool(got[6]) and str(got[7]).startswith("Follow up on"))
+                  bool(got[5]) and str(got[6]).startswith("Follow up on"))
             await look_up("Omar Haddad")
             offer = ui.get_by_text("Same steps as for Nina?")
             await offer.wait_for()

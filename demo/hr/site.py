@@ -78,14 +78,26 @@ def ask_applicant(case: dict, sent: list[str]) -> str:
 answer_fn: Callable[[dict, list[str]], str] = ask_applicant
 
 
-def cases() -> list[dict]:
-    """Every applicant, the latest message first."""
+def _booked() -> dict[str, str]:
+    """Slot -> case id, call with the lock. A new invite moves the applicant: only their latest counts."""
+    latest = {e["case"]: e["text"] for e in _log if e["action"] == "create_invite" and e["case"] in BY_ID}
+    return {slot: case_id for case_id, slot in latest.items()}
+
+
+def bookings() -> dict[str, str]:
     with _lock:
+        return _booked()
+
+
+def cases() -> list[dict]:
+    """Every applicant, the latest message first. `busy` = slots that someone else has."""
+    with _lock:
+        taken = _booked()
         how: dict[str, str] = {}
         for e in _log:
             if e["action"] in CONTACT:
                 how.setdefault(e["case"], e["action"])
-        return sorted(({**c, "new": is_new(c["id"]), "status": _tracker.get(c["id"]) or "", "contacted": how.get(c["id"], "") if "notes" in c else ""} for c in BY_ID.values()), key=lambda c: -c["at"])
+        return sorted(({**c, "busy": sorted(s for s, i in taken.items() if i != c["id"]), "new": is_new(c["id"]), "status": _tracker.get(c["id"]) or "", "contacted": how.get(c["id"], "") if "notes" in c else ""} for c in BY_ID.values()), key=lambda c: -c["at"])
 
 
 def is_new(case_id: str) -> bool:
@@ -150,6 +162,8 @@ def act(case_id: str, action: str, text: str) -> bool:
     if case_id not in BY_ID or action not in ACTIONS or (action in NEEDS_TEXT and not text):
         return False
     with _lock:
+        if action == "create_invite" and _booked().get(text, case_id) != case_id:
+            return False  # someone else has this slot
         case = BY_ID[case_id]
         _log.append({"case": case_id, "action": action, "text": text, "turn": case["turn"]})
         if action in ("create_invite", "set_reminder"):
@@ -226,7 +240,7 @@ def sheet_rows() -> tuple[str, dict[str, dict]]:
     with _lock:
         return _run["id"], {
             i: {"name": c["applicant"], "role": role_of(c), "channel": c["channel"],
-                "company": c["current_company"], "status": _tracker.get(i), "contact": _contact.get(i, ""),
+                "status": _tracker.get(i), "contact": _contact.get(i, ""),
                 "next": _next.get(i, "")}
             for i, c in BY_ID.items()}
 
@@ -405,7 +419,7 @@ def inbox(section: str) -> str:
         ("new", sum(c["unread"] for c in mine)), ("gone quiet", sum(bool(c.get("waiting_days")) for c in mine))) if n)]
     items = "".join(
         f'<a class="item" data-testid="open-{c["id"]}" href="/{section}/{c["id"]}">{face(c["applicant"], mood(c))}<div class="grow"><div class="row">{'<span class="dot" title="New"></span>' if c["unread"] else ""}<b>{esc(c["applicant"])}</b>'
-        f'<span class="muted">{esc(c["current_company"])}</span><span class="tag end">{esc(role_of(c))}</span>{waiting(c)}</div><div class="prev">{esc(last_line(c))}</div></div></a>'
+        f'<span class="tag end">{esc(role_of(c))}</span>{waiting(c)}</div><div class="prev">{esc(last_line(c))}</div></div></a>'
         for c in mine
     )
     title = dict(NAV)[section]
@@ -423,7 +437,7 @@ def bubbles(c: dict, *sent: str) -> str:
 
 def head(c: dict) -> str:
     return (f'<div class="hello"><div>{face(c["applicant"], mood(c), "l")}<div class="grow"><h1>{esc(c["applicant"])}</h1>'
-            f'<div class="muted">{esc(c["current_company"])}</div></div><span class="tag">{esc(role_of(c))}</span></div></div>')
+            f'</div><span class="tag">{esc(role_of(c))}</span></div></div>')
 
 
 def conversation(section: str, c: dict) -> str:
@@ -443,33 +457,22 @@ def picked_form(action: str, button: str, testid: str, inner: str) -> str:
     return f'<form data-action="{action}"><div class="row">{inner}<button data-testid="{testid}">{button}</button></div></form>'
 
 
-def bookings() -> dict[str, list[str]]:
-    """Slot -> who has it. A new invite moves the applicant: only their latest one counts."""
-    with _lock:
-        latest = {e["case"]: e["text"] for e in _log if e["action"] == "create_invite" and e["case"] in BY_ID}
-        out: dict[str, list[str]] = {}
-        for case_id, slot in latest.items():
-            out.setdefault(slot, []).append(BY_ID[case_id]["applicant"])
-    return out
-
-
-def slot_card(s: str, who: list[str]) -> str:
-    people = f'<div class="muted">{esc(", ".join(who))}</div>' if who else ""
+def slot_card(s: str, who: str) -> str:
+    person = f'<div class="muted">{esc(who)}</div>' if who else ""
     pill = '<span class="tag booked">booked</span>' if who else '<span class="tag">free</span>'
     return (f'<div class="card row"><span class="day" data-day="{esc(s.split()[1])}" aria-hidden="true"></span>'
-            f'<div class="grow"><b>{esc(s)}</b>{people}</div>{pill}</div>')
+            f'<div class="grow"><b>{esc(s)}</b>{person}</div>{pill}</div>')
 
 
 def calendar() -> str:
     taken = bookings()
-    slots = "".join(slot_card(s, taken.get(s, [])) for s in INFO["free_slots"])
+    slots = "".join(slot_card(s, BY_ID[taken[s]]["applicant"] if s in taken else "") for s in INFO["free_slots"])
     free = next((s for s in INFO["free_slots"] if s not in taken), "")
-    # a booked slot stays selectable: Marble picks from the same fixed list and would get stuck
-    opts = "".join(f'<option value="{esc(s)}"{" selected" if s == free else ""}>{esc(s)}{" (booked)" if s in taken else ""}</option>' for s in INFO["free_slots"])
+    opts = "".join(f'<option value="{esc(s)}"{" selected" if s == free else " disabled" if s in taken else ""}>{esc(s)}{" (booked)" if s in taken else ""}</option>' for s in INFO["free_slots"])
     i = _last["case"]
     inv = picked_form("create_invite", "Send invite", "invite-send", pick("invite") + f'<select data-testid="invite-slot" name="text" aria-label="Slot">{opts}</select>')
     rem = picked_form("set_reminder", "Set reminder", "reminder-save", pick("reminder") + '<input class="grow" style="width:auto" data-testid="reminder-note" name="text" aria-label="Reminder" placeholder="When and why">')
-    slot = next((s for s, who in taken.items() if BY_ID[i]["applicant"] in who), "")
+    slot = next((s for s, who in taken.items() if who == i), "")
     ok = ticks(i, create_invite=f"Invite sent. Added to your calendar: {slot}", set_reminder="Reminder set")
     return page("calendar", "Calendar", f'<h1>Calendar</h1>{ok}<div class="slots">{slots}</div><div class="card"><h2>Invite</h2>{inv}</div><div class="card"><h2>Reminder</h2>{rem}</div>')
 
@@ -518,7 +521,7 @@ def role(k: str) -> str:
 def people(q: str) -> str:
     words = q.lower().split()
     hits = [c for c in cases() if words and all(w in c["applicant"].lower() for w in words)]
-    items = "".join(f'<a class="item" data-testid="person-{c["id"]}" href="/people/{c["id"]}">{face(c["applicant"], mood(c))}<b>{esc(c["applicant"])}</b> <span class="muted">{esc(c["current_company"])}</span></a>' for c in hits)
+    items = "".join(f'<a class="item" data-testid="person-{c["id"]}" href="/people/{c["id"]}">{face(c["applicant"], mood(c))}<b>{esc(c["applicant"])}</b></a>' for c in hits)
     body = (f'<h1 class="intro">People</h1><form class="card row" action="/people"><input class="grow" style="width:auto" name="q" value="{esc(q)}" data-testid="people-search" aria-label="Search people" placeholder="Search by name">'
             f'<button data-testid="people-search-submit">Search</button></form><div class="card list">{items}</div>')
     return page("people", "People", body)
