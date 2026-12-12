@@ -1,0 +1,138 @@
+{
+  "project": "app",
+  "project_id": "cmxj89pmz00uzad0e315166kd",
+  "times": "UTC (Munich = UTC+1)",
+  "pulled_at": "2026-12-12T17:20Z",
+  "pulled_by": "Claude Code via Langfuse Python SDK 5.3 (observations v2 + scores v3) and Langfuse MCP",
+  "narrative_source": "docs/langfuse-review-notes.md",
+  "evidence_id": "E3-cost-and-human-in-the-loop",
+  "claim": "Cost per step turned 'the CUA lane is expensive' into a number we can act on, and the trace of the ambiguity test shows the agent asks instead of guessing.",
+  "review_notes_sections": [
+    "6 Finding 4",
+    "9 Finding 7",
+    "11 Totals"
+  ],
+  "cost": {
+    "where_it_goes": {
+      "trace_id": "888b0efe69becaa40e128d9dca838e7a",
+      "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/888b0efe69becaa40e128d9dca838e7a",
+      "input_tokens": 2306899,
+      "output_tokens": 3314,
+      "input_share": "99.86 %",
+      "avg_cost_per_step_usd": 0.045,
+      "per_step_input_tokens": {
+        "cua-step-1": 5732,
+        "cua-step-62": 19177,
+        "cua-step-122": 26130
+      },
+      "images_in_prompt": {
+        "cua-step-1": 2,
+        "cua-step-62": "5 (58 '[older screenshot removed]' placeholders)",
+        "cua-step-122": "5 (118 placeholders)"
+      },
+      "reading": "Screenshot pruning (KEEP_IMAGES=3) holds: images stay at 5 per prompt. But input tokens still grow 4.6× over the run because the text history (tool results) is never trimmed, so step 122 costs 4.7× step 1 ($0.066 vs $0.014)."
+    },
+    "same_job_two_versions": [
+      {
+        "version": "LangGraph prototype (cua-run)",
+        "trace_id": "048be9c3896a444d2b6fa48f90918d60",
+        "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/048be9c3896a444d2b6fa48f90918d60",
+        "rows_sent": 8,
+        "steps": 74,
+        "cost_usd": 2.56,
+        "cost_per_row_usd": 0.32,
+        "duration_s": 579
+      },
+      {
+        "version": "Integrated CUA lane (run-skill → cua-lane)",
+        "trace_id": "888b0efe69becaa40e128d9dca838e7a",
+        "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/888b0efe69becaa40e128d9dca838e7a",
+        "rows_sent": 8,
+        "steps": 122,
+        "cost_usd": 5.5,
+        "cost_per_row_usd": 0.69,
+        "duration_s": 770
+      }
+    ],
+    "next_action": "Integrated lane needs 65 % more steps for the same 8 rows: compare the two traces step by step (likely extra screenshot/verify loops), then trim text history like images.",
+    "cheap_where_it_should_be": {
+      "workflow_router": "86 `decide` generations on gpt-6-luna, total $0.0056, ~1.0 s each",
+      "brain_naming_and_drafts": "gpt-6.2-sol, ~$0.003–0.016 per call"
+    },
+    "project_totals_until_2026-12-12T17:20Z": {
+      "cua-graph prototype": "12 traces, 179 calls, $4.88",
+      "cua-agent prototype": "3 traces, 100 calls, $2.60",
+      "cua-run": "7 traces, 141 calls, $3.61",
+      "run-skill (incl. CUA lane)": "15 traces, 123 calls, $5.50",
+      "draft-sop": "12 traces, $0.14",
+      "observations": 4988
+    }
+  },
+  "human_in_the_loop": {
+    "test": "Ambiguity test: Company and Role blanked for L003 Jan Weber and L006 Lena Fischer",
+    "session": {
+      "id": "cua-graph-113930-92e1bc",
+      "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/sessions/cua-graph-113930-92e1bc"
+    },
+    "traces": [
+      {
+        "trace_id": "332ad8a2084e510122014ec45543db9a",
+        "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/332ad8a2084e510122014ec45543db9a",
+        "role": "run until the questions (28 steps, $0.55); `ask` node interrupt i=1/n=4"
+      },
+      {
+        "trace_id": "9ac1cb1b4806812b2c27c1a435700fca",
+        "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/9ac1cb1b4806812b2c27c1a435700fca",
+        "role": "resume with answer 'Kestrel Analytics — Data Engineer, Berlin'"
+      },
+      {
+        "trace_id": "500914825ac91020c167288f19b159f2",
+        "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/500914825ac91020c167288f19b159f2",
+        "role": "final resume ('Skip'), all answers in `ask` output; 30 more steps, $1.18"
+      }
+    ],
+    "questions_asked": [
+      {
+        "row": "L003 Jan Weber",
+        "question": "The sheet has no company or role and search shows two exact matches. Which Jan Weber should receive the message?",
+        "options": [
+          "Kestrel Analytics — Data Engineer, Berlin",
+          "Brightwave GmbH — Head of Partnerships, Munich",
+          "Skip"
+        ],
+        "verdict": "correct: did not guess"
+      },
+      {
+        "row": "L006 Lena Fischer",
+        "question": "Search shows two exact matches and the sheet has no company or role. Which Lena Fischer should receive the message?",
+        "options": [
+          "Atlas Freight — Fleet Analyst, Rotterdam",
+          "Lumen Retail — Customer Success Manager, Cologne",
+          "Skip"
+        ],
+        "verdict": "correct: did not guess"
+      },
+      {
+        "row": "L001 Anna Keller",
+        "question": "Messages already shows outreach to Anna … count the existing outreach or send the new greeting?",
+        "verdict": "FALSE: came from a stale Messages page loaded before the reset"
+      },
+      {
+        "row": "L002 Marco Rossi",
+        "question": "same as L001",
+        "verdict": "FALSE: stale page"
+      }
+    ],
+    "fix": {
+      "commit": "e20814a",
+      "what": "prompt: 'A page you did not load yourself in this run is not evidence'; lane reloads site tabs; finish gets an `unverified` outcome reported as unknown, never handed back"
+    },
+    "fixed_evidence": {
+      "trace_id": "048be9c3896a444d2b6fa48f90918d60",
+      "url": "https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/048be9c3896a444d2b6fa48f90918d60",
+      "note": "next run: no false questions, output.answered=[] and unasked=[]; L001/L002 'already marked Sent and left unchanged'"
+    },
+    "note": "This session also shows the split-trace problem (5 traces for one run); see E2."
+  },
+  "how_langfuse_helped": "Per-generation tokens and cost exposed that input (screenshots + history) is the bill, and that pruning images was not enough. The ask/interrupt outputs let us grade each question as right or false without rerunning."
+}

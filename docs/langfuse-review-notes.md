@@ -276,3 +276,26 @@ About 2,600 observations in total.
 - [ ] Add scores to the CUA lane (`rows_sent`, `questions_asked`, `unverified`, `stopped_by_human`, cost per row), so runs can be compared on a dashboard and not only by reading traces.
 - [ ] Turn the ambiguity test into a small Langfuse dataset (namesakes with and without company, stale page, blank screenshot), so prompt changes can be checked against it.
 - [ ] Add a Langfuse alert for "a `cua-lane` trace with 0 generations", so a dead lane is caught at once.
+
+---
+
+## 13. Trace references (evidence)
+
+Pulled from Langfuse on 2026-12-12 at 17:20 UTC. Full evidence with numbers, scores and links: [`evals/evidence/`](../evals/evidence/) (E1 = before/after, E2 = failures caught, E3 = cost and HITL).
+Link pattern: `https://cloud.langfuse.com/project/cmxj89pmz00uzad0e315166kd/traces/<trace id>`.
+
+| Finding | Before (trace) | After / fix (trace) | File |
+|---|---|---|---|
+| 1. Not really an agent | `188eff94a472c834e88f79fb6a513aad` run-skill, run-d5d3770c: 62 steps, 1 model call, 6/8 | `888b0efe69becaa40e128d9dca838e7a` run-skill → cua-lane, run-d27b79a3: 122 model calls, **8/8, 0 handed back** | E1 |
+| 2. SOP thrown away, most expensive call | `07b2aa5c8688f24913d5b3bb8e556dfd` `name-routine` → `ask_json`: 1,094 output tokens, $0.0163, 14.3 s | CUA lane reads the SOP text itself (`bf2e83b90c381a5f53c69bfd94871025` cua-agent input = SOP) | E1 |
+| 3. Demo script vs reality | session `s-8e36c846`, explain-run `25947e482532b0b4765c82dc1626690e` (run_success_rate 0.75) | session `s-e93e7b4b`, explain-run `1e0d0168b72b8262f03fa257cf2b5607` (1.0) | E1 |
+| 4. Cost of CUA | `bf2e83b90c381a5f53c69bfd94871025` HITL prototype, 55 calls, $1.48 | `888b0efe…` step 1 → 122: images stay at 5, input tokens 5.7k → 26k | E3 |
+| 5. One run split across traces | session `cua-graph-111417-34932c` (5 root traces) | `12a3601457759a3775d6be93804970f3` nest check; `048be9c3896a444d2b6fa48f90918d60` one `cua-run`, 372 observations | E2 |
+| 6. Blank screenshots | `b1417f8e115176fdae995490a5792d94`, `68b8b3a0870a37f54d72d520c22a22eb` (ERROR "No content produced") | `888b0efe…` 0 ERROR observations (commit `e20814a`) | E2 |
+| 6. Dead CUA lane | 83 `cua-lane` root traces with 0 generations | `888b0efe…` (commit `f239c2b`) | E2 |
+| 6. Stopped by the human | `bf2e83b90c381a5f53c69bfd94871025` WARNING "stopped by the human" | kept (safe outcome) | E2 |
+| 7. Ambiguity test | session `cua-graph-113930-92e1bc`: `332ad8a2…`, `9ac1cb1b…`, `50091482…` (4 questions, 2 false from a stale page) | `048be9c3…`: no false questions, L001/L002 left unchanged | E3 |
+
+### Two new findings from this pass
+- **Text history is the new cost driver.** Screenshot pruning works: at most 5 images per prompt, with 118 placeholders by step 122. But the text history keeps growing, so step 122 costs 4.7× step 1. The integrated lane needed 122 steps ($5.50, $0.69 per row) for the same 8 rows that the graph prototype did in 74 steps ($2.56, $0.32 per row). Next: compare the two traces step by step, and trim the text history the way we trim images.
+- **`secret_in_prompt` = true (`card_number`) on 3 `explain-run` traces:** `351047b5b7ae5f40bc71713c098da9f8`, `3224e09ecebd…`, `75a2839a45a6…`. A true outside `draft-messages` is a finding (evals/README.md). It is probably a false positive from a run of digits, but still unchecked.
