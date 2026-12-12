@@ -1,0 +1,62 @@
+{
+  "id": "hr_set_reminder",
+  "name": "Set a follow-up reminder for an applicant",
+  "status": "live",
+  "kind": "HR demo: same screen as the invite",
+  "per_week": 10,
+  "typical_s": 40,
+  "apps": [
+    {
+      "role": "source",
+      "app": "hr_recruit",
+      "what": "where the information is read: recruit.demo (HR demo, demo/hr)",
+      "screens": {
+        "hr_conversation": 1.0
+      }
+    },
+    {
+      "role": "target",
+      "app": "hr_recruit",
+      "what": "where it is entered: recruit.demo (HR demo, demo/hr)",
+      "screens": {
+        "hr_calendar": 1.0
+      }
+    }
+  ],
+  "fields": {
+    "hr_calendar": [
+      {
+        "concept": "applicant",
+        "label": "Applicant",
+        "shape": "choice"
+      },
+      {
+        "concept": "note",
+        "label": "Reminder",
+        "shape": "text"
+      }
+    ]
+  },
+  "finish": {
+    "hr_calendar": "Set reminder"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Read the applicant's message"
+    },
+    {
+      "id": "open_form",
+      "label": "Open the calendar"
+    },
+    {
+      "id": "fill",
+      "label": "Pick applicant, write the reminder"
+    },
+    {
+      "id": "save",
+      "label": "Set the reminder",
+      "irreversible": true
+    }
+  ]
+}

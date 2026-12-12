@@ -1,0 +1,58 @@
+{
+  "id": "hr_recruit",
+  "name": "recruit.demo (HR demo, demo/hr)",
+  "bundle": "com.google.Chrome",
+  "host": "127.0.0.1:8793",
+  "title_suffix": "recruit.demo",
+  "screens": [
+    {
+      "id": "hr_calendar",
+      "url_re": "/calendar",
+      "title_re": "Calendar",
+      "heading_re": "^Calendar$",
+      "coverage": 0.9,
+      "labels": [
+        {
+          "label": "Applicant",
+          "shape": "choice"
+        },
+        {
+          "label": "Slot",
+          "shape": "choice"
+        },
+        {
+          "label": "Reminder",
+          "shape": "text"
+        }
+      ]
+    },
+    {
+      "id": "hr_applicants",
+      "url_re": "/applicants",
+      "title_re": "Applicants",
+      "heading_re": "^Applicants$",
+      "coverage": 0.8,
+      "labels": [
+        {
+          "label": "Status",
+          "shape": "text"
+        }
+      ]
+    },
+    {
+      "id": "hr_conversation",
+      "url_re": "/(messages|mail)/[^/]+$",
+      "coverage": 0.5,
+      "labels": [
+        {
+          "label": "Write a message",
+          "shape": "text"
+        },
+        {
+          "label": "Reply by email",
+          "shape": "text"
+        }
+      ]
+    }
+  ]
+}

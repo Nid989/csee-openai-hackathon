@@ -1,0 +1,123 @@
+{
+  "id": "invoice_to_erp",
+  "name": "Supplier invoice into the ERP",
+  "status": "live",
+  "kind": "main",
+  "per_week": 40,
+  "typical_s": 120,
+  "sop_ref": "recipes/invoice-to-erp.json",
+  "apps": [
+    {
+      "role": "source",
+      "app": "documents",
+      "what": "where the information is read: Documents in Preview",
+      "screens": {
+        "doc_invoice": 0.6,
+        "doc_any": 0.4
+      }
+    },
+    {
+      "role": "target",
+      "app": "erp_acme",
+      "what": "where it is entered: ACME Finanzen (mock ERP, demo/erp)",
+      "screens": {
+        "erp_invoice_new": 1.0
+      }
+    }
+  ],
+  "fields": {
+    "erp_invoice_new": [
+      {
+        "concept": "supplier",
+        "label": "Lieferant",
+        "shape": "choice"
+      },
+      {
+        "concept": "number",
+        "label": "Rechnungsnummer",
+        "shape": "code"
+      },
+      {
+        "concept": "date",
+        "label": "Rechnungsdatum",
+        "shape": "date"
+      },
+      {
+        "concept": "due",
+        "label": "Fälligkeitsdatum",
+        "shape": "date"
+      },
+      {
+        "concept": "description",
+        "label": "Beschreibung",
+        "shape": "text"
+      },
+      {
+        "concept": "net",
+        "label": "Nettobetrag",
+        "shape": "money"
+      },
+      {
+        "concept": "tax_rate",
+        "label": "Steuersatz",
+        "shape": "choice"
+      },
+      {
+        "concept": "tax",
+        "label": "Steuerbetrag",
+        "shape": "money"
+      },
+      {
+        "concept": "total",
+        "label": "Gesamtbetrag (brutto)",
+        "shape": "money"
+      },
+      {
+        "concept": "method",
+        "label": "Zahlungsart",
+        "shape": "choice"
+      },
+      {
+        "concept": "terms",
+        "label": "Zahlungsbedingungen",
+        "shape": "choice"
+      },
+      {
+        "concept": "iban",
+        "label": "IBAN",
+        "shape": "iban"
+      },
+      {
+        "concept": "gl",
+        "label": "Sachkonto",
+        "shape": "choice"
+      }
+    ]
+  },
+  "finish": {
+    "erp_invoice_new": "Rechnung buchen"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Open the invoice PDF"
+    },
+    {
+      "id": "open_form",
+      "label": "Open 'Neue Rechnung' in the ERP"
+    },
+    {
+      "id": "fill",
+      "label": "Fill the fields"
+    },
+    {
+      "id": "book",
+      "label": "Book the invoice",
+      "irreversible": true
+    },
+    {
+      "id": "confirm",
+      "label": "Check the confirmation"
+    }
+  ]
+}

@@ -36,7 +36,7 @@ export default function InvoiceForm() {
 
   const vendor = VENDORS.find((v) => v.id === f.vendor_id);
   const twins = vendor ? VENDORS.filter((v) => v.name === vendor.name).length : 0;
-  const ibanNote = f.method === "ACH" ? "(bei ACH nicht nötig)" : vendor?.iban ? "(aus dem Lieferantenstamm · mit der Rechnung abgleichen)" : "";
+  const ibanNote = f.method === "ACH" ? "(bei ACH nicht nötig)" : vendor?.iban ? "(mit der Rechnung abgleichen)" : "";
   const n = parseAmount(f.net), t = parseAmount(f.vat), g = parseAmount(f.total), r = f.tax_rate === "" ? null : Number(f.tax_rate);
   const checks: [string, string][] = [];
   if (n !== null && t !== null && g !== null)
@@ -92,7 +92,7 @@ export default function InvoiceForm() {
           )}
         </div>
         <div className="g g3">
-          <div><label className="lbl" htmlFor="erp-invoice-no">Rechnungsnr. des Lieferanten</label>{input("invoice_no", "NL-2026-0458")}</div>
+          <div><label className="lbl" htmlFor="erp-invoice-no">Rechnungsnummer</label>{input("invoice_no", "NL-2026-0458")}</div>
           <div><label className="lbl" htmlFor="erp-date">Rechnungsdatum</label>{input("date", "", { type: "date" })}</div>
           <div><label className="lbl" htmlFor="erp-due">Fälligkeitsdatum</label>{input("due", "", { type: "date" })}</div>
         </div>
@@ -116,7 +116,7 @@ export default function InvoiceForm() {
         <div className="g g3">
           <div><label className="lbl" htmlFor="erp-method">Zahlungsart</label>{select("method", Object.entries(METHODS))}</div>
           <div><label className="lbl" htmlFor="erp-terms">Zahlungsbedingungen</label>{select("terms", Object.entries(TERM_LABELS))}</div>
-          <div><label className="lbl" htmlFor="erp-customer-no">Unsere Kundennr. <small>(optional)</small></label>{input("customer_no", "K-1042")}</div>
+          <div><label className="lbl" htmlFor="erp-customer-no">Kundennr. <small>(optional)</small></label>{input("customer_no", "K-1042")}</div>
         </div>
         <div className="g g2">
           <div><label className="lbl" htmlFor="erp-iban">IBAN <small>{ibanNote}</small></label>{input("iban", "DE00 0000 0000 0000 0000 00", {}, " mono")}</div>
