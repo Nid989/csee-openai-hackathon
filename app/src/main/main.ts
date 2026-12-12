@@ -161,6 +161,13 @@ ipcMain.on('run:active', (_e, active: boolean) => {
   }
 });
 
+// The overlay never takes focus (it must not steal typing), except while the CUA ask card's text box is in use.
+ipcMain.on('overlay:focus', (_e, on: boolean) => {
+  if (!win || win.isDestroyed() || mode !== 'overlay') return;
+  win.setFocusable(on);
+  if (on) { app.focus({ steal: true }); win.focus(); } else win.blur();
+});
+
 ipcMain.handle('pet:get', () => pet);
 ipcMain.on('pet:set', (_e, next: PetKind) => setPet(next));
 ipcMain.on('watch:changed', (_e, next: boolean) => { watching = next; buildTray(); });

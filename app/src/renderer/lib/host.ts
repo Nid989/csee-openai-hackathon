@@ -6,6 +6,8 @@ export interface PetHost {
   /** Clickable areas as [x, y, w, h] in window pixels; main polls the cursor against them. */
   setRects(rects: number[][]): void;
   setRunActive(active: boolean): void;
+  /** The overlay is not focusable; true while a text box in it needs the keyboard, false after. */
+  setFocus(on: boolean): void;
   setPet(pet: string): void;
   watchChanged(watching: boolean): void;
   onPet(fn: (pet: string) => void): Off;
@@ -23,7 +25,7 @@ export interface PetHost {
 
 const noop = () => () => {};
 export const host: PetHost = (window as unknown as { petHost?: PetHost }).petHost ?? {
-  setHit() {}, setRects() {}, setRunActive() {}, setPet() {}, watchChanged() {},
+  setHit() {}, setRects() {}, setRunActive() {}, setFocus() {}, setPet() {}, watchChanged() {},
   onPet: noop, onWatch: noop, onEscape: noop, onRestart: noop, onReview: noop, onDetailed: noop, onHover: noop,
   detailedChanged() {}, quit() {},
 };

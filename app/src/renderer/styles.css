@@ -247,4 +247,16 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .did { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; }
 .did-title { font-size: 12px; font-weight: 600; color: #c7c7cc; margin-bottom: 2px; }
 .did-row { display: flex; align-items: center; gap: 8px; }
+.cua-row { align-items: flex-start; gap: 4px; font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cua-row b { font-weight: 600; }
 .did-n { width: 18px; height: 18px; flex: none; border-radius: 50%; background: rgba(255, 255, 255, 0.22); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* CUA HITL prototype: the agent asks, the human picks an option or writes back */
+.ask-card { display: flex; flex-direction: column; gap: 8px; }
+.ask-prompt { font-size: 14px; line-height: 1.35; color: #fff; }
+.ask-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-pill { border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.1); color: #fff; border-radius: 999px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+.ask-pill:hover { background: rgba(255, 255, 255, 0.22); }
+.ask-reply { display: flex; align-items: center; gap: 8px; }
+.ask-reply input { flex: 1; min-width: 0; height: 32px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: #fff; padding: 0 10px; font-size: 13px; outline: none; }
+.ask-reply input:focus { border-color: rgba(48, 209, 88, 0.8); }

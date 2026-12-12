@@ -161,11 +161,21 @@ def openpyxl_snapshot(scope: Scope) -> SourceSnapshot | None:
 
 
 def default_run_factory():
+    """The run class: the CUA lane by default; PET_LANE=classic for the step lanes
+    (API -> selector -> vision)."""
     if os.getenv("PET_FAKE_EXECUTOR") == "1":
         from brain.sim import SimRun
 
         log("PET_FAKE_EXECUTOR=1: simulated run, no real clicks or Excel writes")
         return SimRun
+    if os.getenv("PET_LANE", "cua").lower() != "classic":
+        try:
+            from executor.cua_lane import CuaRun
+
+            log("lane: CUA (gpt-6.2-sol + cua-driver); PET_LANE=classic for the step lanes")
+            return CuaRun
+        except Exception as err:
+            log(f"CUA lane not importable ({err!r}), falling back to the step lanes")
     try:
         from executor.api import Run
 
@@ -481,6 +491,8 @@ class Brain:
             "run:pause": self._pause,
             "run:resume": self._resume,
             "run:cancel": self._cancel,
+            "cua:reply": self._cua_reply,
+            "cua:stop": self._cancel,
             "skill:rule-decision": self._rule_decision,
             "skills:decision": self._skills_decision,
             "review:list": self._review_list,
@@ -1121,6 +1133,10 @@ class Brain:
                          input={"record_id": q.record_id, "node_id": q.node_id, "text": q.text},
                          output={"options": [o.get("title") for o in q.options],
                                  "suggested": q.suggested_option_id, "blocking": q.blocking})
+        if q.node_id == "cua":  # the CUA lane: the island's ask card (options and/or a typed reply)
+            await self.send({"type": "cua:ask", "runId": q.run_id, "askId": q.id, "prompt": q.text,
+                             "options": [o.get("title", "") for o in q.options]})
+            return
         await self.send(
             {
                 "type": "run:question",
@@ -1170,6 +1186,20 @@ class Brain:
         task = asyncio.create_task(self._propose_rule(run, q, pick, prior))
         run.setdefault("bg", set()).add(task)
         task.add_done_callback(run["bg"].discard)
+
+    async def _cua_reply(self, msg: dict) -> None:
+        """The island's ask card: an option's text or a typed reply, for a CUA lane question."""
+        run = self.run
+        if not run or run["phase"] != "running" or msg.get("runId") != run["run_id"]:
+            return
+        q: Question | None = run["questions"].get(msg.get("askId"))
+        if not q:
+            return
+        answer = str(msg.get("answer", ""))
+        pick = next((o["id"] for o in q.options if o.get("title") == answer), answer)
+        run["answers"].append((q, pick))
+        run["open"].discard(q.id)
+        run["runner"].answer(q.id, pick)
 
     async def _propose_rule(self, run: dict, q: Question, pick: str, prior: list) -> None:
         session = self.session_id

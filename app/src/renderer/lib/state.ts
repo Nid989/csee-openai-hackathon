@@ -19,6 +19,10 @@ export interface View {
   /** Routines from the after-review, first one is on the card. */
   review?: Routine[];
   result?: { runId: string; verified: number; failed: number; skipped: number; handedBack: number; canSave: boolean; saved?: boolean; removed?: string[]; refused?: string };
+  /** CUA HITL: the agent waits for the human on this question. */
+  ask?: { runId: string; askId: string; prompt: string; options: string[] };
+  /** CUA lane: the agent's summary and the rows it skipped, with the reason. */
+  cua?: { runId: string; summary: string; rows: Array<{ rowId: string; reason: string; options?: string[] }> };
   /** Rows the guard held back (never sent), shown as a note. */
   held?: number;
   /** "Do it" was clicked: the brain drafts the messages until run:preflight arrives. */
@@ -69,6 +73,10 @@ function step(view: View, msg: BrainMsg): View {
     }
     case 'run:question-cleared':
       return dropQuestions(view, (q) => q.id === msg.questionId);
+    case 'cua:result':
+      return { ...view, phase: 'done', ask: undefined, cua: { runId: msg.runId, summary: msg.summary, rows: msg.rows } };
+    case 'cua:ask':
+      return { ...view, ask: { runId: msg.runId, askId: msg.askId, prompt: msg.prompt, options: msg.options } };
     case 'run:held':
       return { ...view, held: (view.held ?? 0) + msg.rows.length };
     case 'skill:rule-proposed':
@@ -77,7 +85,7 @@ function step(view: View, msg: BrainMsg): View {
       if (msg.reason === 'guard') return { ...view, held: (view.held ?? 0) + (msg.guard?.length ?? 1) };
       return { ...view, phase: 'paused' };
     case 'run:done':
-      return { ...view, phase: 'done', question: undefined, queue: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave, removed: msg.removed, refused: msg.saveRefused } };
+      return { ...view, phase: 'done', question: undefined, queue: undefined, ask: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave, removed: msg.removed, refused: msg.saveRefused } };
     case 'pet:muted':
       return { phase: 'muted' };
     case 'review:list':

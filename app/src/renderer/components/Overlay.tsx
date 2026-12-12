@@ -37,21 +37,28 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const routine = review?.[0];
   const [laterId, setLaterId] = useState<string | null>(null); // a parked question the user put aside
   const [remember, setRemember] = useState(true);
+  const [cuaSeen, setCuaSeen] = useState<string | null>(null); // the CUA result card was closed
+  const [askDone, setAskDone] = useState<string | null>(null); // the ask the human just answered, until the next one
+  const [reply, setReply] = useState('');
   const [snoozing, setSnoozing] = useState<string | null>(null); // "Not now" was clicked: pick 1, 2 or 5 min
   const acting = phase === 'working' || phase === 'paused';
 
   // Which card the island shows, most urgent first. A parked question rides on top of the running work.
   const card =
-    phase === 'offer' && suggestion ? 'offer'
+    view.ask && askDone !== view.ask.askId ? 'ask'
+    : phase === 'offer' && suggestion ? 'offer'
     : phase === 'preflight' && preflight ? 'preflight'
     : rule ? 'rule' // short-lived and answers the question that caused it, so it goes first
     : question && laterId !== question.id ? 'question'
+    : view.cua && cuaSeen !== view.cua.runId ? 'cua'
     : phase === 'done' && result?.canSave ? 'save'
     : routine && !acting ? 'review'
     : null;
   const cardH = card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76
     : card === 'offer' && detailed ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0)
+    : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
+    : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
     : card === 'save' && detailed && view.did?.length ? 60 + 16 + view.did.length * 20
     : card === 'review' && routine!.frames?.length ? 60 + 48
     : card ? 60 : 0;
@@ -327,6 +334,52 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
               <Actions
                 no={{ label: 'Just this once', onClick: () => { send({ type: 'skill:rule-decision', runId: run.id, ruleId: rule.id, decision: 'once' }); onAnswered('rule'); } }}
                 yes={{ label: 'Save rule', onClick: () => { send({ type: 'skill:rule-decision', runId: run.id, ruleId: rule.id, decision: 'save' }); onAnswered('rule'); } }} />
+            </Card>
+          )}
+
+          {card === 'ask' && view.ask && (() => {
+            const a = view.ask;
+            const answer = (text: string) => {
+              if (!text.trim()) return;
+              send({ type: 'cua:reply', runId: a.runId, askId: a.askId, answer: text.trim() });
+              setAskDone(a.askId); setReply(''); host.setFocus(false);
+            };
+            const stop = () => { send({ type: 'cua:stop', runId: a.runId }); setAskDone(a.askId); setReply(''); host.setFocus(false); };
+            return (
+              <div className="panel ask-card">
+                <span className="did-title"><span className="warn">?</span>Not sure, need you</span>
+                <span className="ask-prompt">{a.prompt}</span>
+                {!!a.options.length && (
+                  <div className="ask-options">
+                    {a.options.map((o) => <button key={o} className="ask-pill" onClick={() => answer(o)}>{o}</button>)}
+                  </div>
+                )}
+                <form className="ask-reply" onSubmit={(e) => { e.preventDefault(); answer(reply); }}>
+                  <input value={reply} placeholder="Or write back…" onChange={(e) => setReply(e.target.value)}
+                    onFocus={() => host.setFocus(true)} onBlur={() => host.setFocus(false)}
+                    onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); (e.target as HTMLInputElement).blur(); } }} />
+                  <GlassButton icon="check" tone="go" label="Send" onClick={() => answer(reply)} />
+                  <GlassButton icon="x" tone="stop" label="Cancel" onClick={stop} />
+                </form>
+              </div>
+            );
+          })()}
+
+          {card === 'cua' && view.cua && (
+            <Card top={
+              <div className="did">
+                <span className="did-title">{view.cua.rows.length ? `Skipped ${view.cua.rows.length}, not sure` : 'Nothing skipped'}</span>
+                {view.cua.rows.map((r) => (
+                  <span key={r.rowId} className="did-row cua-row" title={r.options?.join(' · ')}>
+                    <span className="warn">!</span><b>{r.rowId}</b>&nbsp;{r.reason}
+                  </span>
+                ))}
+              </div>
+            }>
+              <Line title="Done" sub={view.cua.summary} small />
+              <div className="actions">
+                <GlassButton icon="check" tone="go" label="Got it" onClick={() => setCuaSeen(view.cua!.runId)} />
+              </div>
             </Card>
           )}
 
