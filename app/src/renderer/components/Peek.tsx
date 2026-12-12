@@ -18,9 +18,11 @@ const PEEK: Record<PetKind, { hide: number; show: number; scale: number }> = {
   clippy: { hide: 0.18, show: 0.72, scale: 1.3 },
 };
 
-export function Peek({ pet, edge, menuBar, asleep, onPull, onRect }: {
+export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
   pet: PetKind;
-  /** x of the island's right edge, window px: the cat hides left of it. */
+  /** Which side of the notch it peeks from: the side its docked seat is on. */
+  side: 'left' | 'right';
+  /** x of the island's edge on that side, window px: the pet hides behind it. */
   edge: number; menuBar: number; asleep: boolean;
   /** Pulled out: `at` is where it was let go (window px), none for a plain click. */
   onPull: (at?: { x: number; y: number }) => void;
@@ -37,7 +39,9 @@ export function Peek({ pet, edge, menuBar, asleep, onPull, onRect }: {
   const [pulled, setPulled] = useState(false);
   const grab = useRef<{ x: number; y: number } | null>(null);
 
-  useEffect(() => { onRect([edge, 0, showW + 4, menuBar]); }, [edge, showW, menuBar]);
+  const boxW = showW + 4;
+  const boxX = side === 'right' ? edge : edge - boxW;
+  useEffect(() => { onRect([boxX, 0, boxW, menuBar]); }, [boxX, boxW, menuBar]);
 
   const down = (e: ReactPointerEvent) => {
     if (asleep || e.button !== 0) return;
@@ -46,7 +50,8 @@ export function Peek({ pet, edge, menuBar, asleep, onPull, onRect }: {
   };
   const move = (e: ReactPointerEvent) => {
     if (!grab.current) return;
-    setDrag({ dx: Math.max(0, e.clientX - grab.current.x), dy: Math.max(0, e.clientY - grab.current.y) });
+    const dx = e.clientX - grab.current.x;
+    setDrag({ dx: side === 'right' ? Math.max(0, dx) : Math.min(0, dx), dy: Math.max(0, e.clientY - grab.current.y) });
   };
   const up = (e: ReactPointerEvent) => {
     if (!grab.current) return;
@@ -62,16 +67,17 @@ export function Peek({ pet, edge, menuBar, asleep, onPull, onRect }: {
 
   const stretch = drag ? Math.min(1, Math.hypot(drag.dx, drag.dy) / PULL) : 0;
   return (
-    <div className={`peek ${asleep ? 'peek-asleep' : ''} ${pulled ? 'peek-pulled' : ''} ${drag ? 'is-pulling' : ''}`}
-      style={{ left: edge, width: showW + 4, height: menuBar }}
+    <div className={`peek peek-${side} ${asleep ? 'peek-asleep' : ''} ${pulled ? 'peek-pulled' : ''} ${drag ? 'is-pulling' : ''}`}
+      style={{ left: boxX, width: boxW, height: menuBar }}
       role={asleep ? 'img' : 'button'}
       aria-label={asleep ? 'Learning paused: a private app is in front' : 'Pull the cat out to start Learning Mode'}
       title={asleep ? 'Paused: a private app is in front' : 'Pull me out to start learning'}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
       <div className="peek-cat" style={{
-        left: -hideW, width: w, height: h,
-        transform: drag ? `translate(${drag.dx * 0.5}px, ${drag.dy * 0.5}px) rotate(${stretch * 8}deg)` : undefined,
+        // Left side: the mirror slice, so the face (not the tail) peeks out.
+        left: side === 'right' ? -hideW : boxW - (w - hideW), width: w, height: h,
+        transform: drag ? `translate(${drag.dx * 0.5}px, ${drag.dy * 0.5}px) rotate(${(side === 'right' ? 1 : -1) * stretch * 8}deg)` : undefined,
       }}>
         <Pet kind={pet} mood={asleep ? 'sulk' : stretch > 0.6 ? 'attentive' : 'idle'} height={h} />
       </div>

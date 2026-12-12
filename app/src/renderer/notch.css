@@ -72,3 +72,15 @@
 
 /* Pulled out of the notch: the pet pops up at the drop point instead of sliding there. */
 .pet-seat.pet-landing { transition: opacity 0.25s, transform 0.45s var(--spring); }
+
+/* Left of the notch: lean and wiggle the other way. */
+.peek-left .peek-cat { transform-origin: 100% 100%; }
+.peek-left .peek-cat { animation-name: peek-wiggle-left; }
+.peek-left:not(.peek-asleep):hover .peek-cat { transform: translate(-4px, -2px); }
+.peek-left.peek-pulled .peek-cat { transform: translate(-28px, 18px) scale(1.1); }
+.peek-left .peek-z { right: auto; left: 1px; }
+@keyframes peek-wiggle-left {
+  0%, 70%, 100% { transform: none; }
+  76% { transform: translate(-4px, -2px); }
+  84% { transform: translate(-3px, -1px); }
+}

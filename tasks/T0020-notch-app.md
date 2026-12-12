@@ -20,6 +20,7 @@ Plan: tray menu was the only settings UI (`main.ts` buildTray); the hidden cat (
 - **Adding a setting:** add one entry to `SETTINGS` in `app/src/shared/settings.ts` (kind `toggle` | `choice` | `action`), then handle its id in `main.ts` `buildTray` (tray clicks) and in `App.tsx` `settings` (panel clicks). Tray menu and notch panel both render from the list; `app/tests/settings.test.mjs` checks the tray order.
 - **Notch panel:** hover the island ~90 ms (closes 300 ms after leaving) (main's cursor poll, rect index 0) → it grows into `NotchPanel` (`NOTCH_PANEL_H` = 206 px below the menu bar). Cards always win; it stays shut while the pet acts. Preview: stage "Settings" button, `?preview=settings`, `npm run shoot` → `*-settings.png`.
 - **Peek:** `Peek.tsx` shows when the cat is hidden (`phase: 'off'` or `learning.paused`). Off: click → `onWatch(true)` in its usual seat; pulled out ≥36 px → the pet appears where it was let go (saved as its position). The peek slice per pet is `PEEK` in `Peek.tsx` and stays inside the menu bar. Paused: asleep (sulk mood, greyed, zz), not pullable.
+- **Dock seats:** left and right of the notch; a pet dropped within 70 px of either docks there (`pet-side` in localStorage). The peek and the hide slide follow that side.
 - **Rect indices in Overlay:** 0 island (always, also when off), 1 pet or peek (placeholder `NO_RECT` when neither), 2 step list.
 - **IPC added:** `settings:detailed` (renderer → main, keeps tray checkbox in sync), `settings:quit`. Tray "Quit Pet" is now `app.quit()` instead of `role: 'quit'`.
 
@@ -27,3 +28,4 @@ Plan: tray menu was the only settings UI (`main.ts` buildTray); the hidden cat (
 - created, plan approved by @diersmann
 - settings registry + tray built from it, NotchPanel on notch hover, Peek (pull/click to learn, asleep when paused); typecheck, 16 app tests and build green; stage screenshots checked for all 3 pets. Not yet tried live in overlay mode on a notch Mac.
 - peek fits inside the menu bar (per-pet slice: Felix ear + eye, Pip half face, Clippy eyes), panel opens after 90 ms, pulled-out pet lands at the drop point
+- pet docks on the nearer side of the notch (was: always left); peek comes out on the docked side, mirrored on the left

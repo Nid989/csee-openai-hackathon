@@ -28,6 +28,7 @@ const PANEL = 460;
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const STEPS_W = 250;
 const POS_KEY = 'pet-position';
+const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet sits on
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
 const SNOOZE_MIN = [1, 2, 5]; // "Not now" choices, in minutes
 
@@ -98,7 +99,10 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const [dragging, setDragging] = useState(false);
   const [landing, setLanding] = useState(false); // T0020: pulled out of the notch, no slide
   const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
-  const dockX = width - petRight - petW;
+  // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
+  const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
+  const seatX = (s: 'left' | 'right') => s === 'left' ? width - petRight - petW : left + islandW - petH * overlap;
+  const dockX = seatX(side);
   const pos = free ? { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) } : { x: dockX, y: 2 };
 
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
@@ -147,7 +151,9 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     if (!g) return;
     if (!g.moved) return onPetClick();
     setDragging(false);
-    const near = Math.hypot(pos.x - dockX, pos.y - 2) < DOCK_SNAP;
+    const nearest = (['left', 'right'] as const).reduce((a, b) => Math.hypot(pos.x - seatX(a), pos.y - 2) <= Math.hypot(pos.x - seatX(b), pos.y - 2) ? a : b);
+    const near = Math.hypot(pos.x - seatX(nearest), pos.y - 2) < DOCK_SNAP;
+    if (near) { setSide(nearest); try { localStorage.setItem(SIDE_KEY, nearest); } catch { /* lasts until restart */ } }
     setFree(near ? null : pos);
     savePos(near ? null : pos);
   };
@@ -320,7 +326,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
         hover={stepsHover} onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
 
       {peeking && (
-        <Peek pet={pet} edge={left + islandW} menuBar={menuBar} asleep={!hidden} onRect={setPeekRect}
+        <Peek pet={pet} side={side} edge={side === 'right' ? left + islandW : left} menuBar={menuBar} asleep={!hidden} onRect={setPeekRect}
           onPull={(at) => {
             // Dragged out: the pet appears where it was let go (centred under the pointer), without
             // sliding over from its old seat. A click keeps its usual seat.
@@ -333,7 +339,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       )}
 
       <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''} ${dragging ? 'is-dragging' : ''} ${landing ? 'pet-landing' : ''}`} aria-hidden={catHidden}
-        style={{ left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round(free ? 24 : petW)}px` }}
+        style={{ left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round((free ? 24 : petW) * (side === 'right' && !free ? -1 : 1))}px` }}
         role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
