@@ -59,6 +59,10 @@
 }
 
 
-/* Boop: a click on the pet (seat, ear, picker) plays a springy move (pets/boop.ts) and a heart floats up. */
+/* Boop: a click on the pet plays a springy move and a burst of effects (pets/boop.ts). The effects sit on
+   the page itself (position: fixed), so a hiding pet or an island edge never cuts them off. */
 .boop { display: block; height: 100%; transform-origin: 50% 100%; }
-.boop-heart { position: fixed; z-index: 50; pointer-events: none; line-height: 1; color: #ff5fa2; -webkit-text-stroke: 2px #fff; paint-order: stroke fill; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35)); transform: translate(-50%, 0); }
+.boop-fx { position: fixed; z-index: 50; pointer-events: none; line-height: 1; }
+.boop-heart { color: #ff5fa2; -webkit-text-stroke: 2px #fff; paint-order: stroke fill; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35)); transform: translate(-50%, 0); }
+.boop-bit { -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.9); paint-order: stroke fill; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3)); }
+.boop-ring { border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 0 12px rgba(255, 95, 162, 0.6), inset 0 0 10px rgba(255, 95, 162, 0.45); }

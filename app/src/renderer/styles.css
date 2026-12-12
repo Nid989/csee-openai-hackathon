@@ -112,6 +112,13 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 
 .pet-seat { position: absolute; z-index: 11; cursor: grab; touch-action: none; transform-origin: right center; transition: left 0.45s var(--spring), top 0.45s var(--spring), opacity 0.4s, transform 0.45s var(--spring); }
 .pet-seat.is-dragging { cursor: grabbing; transition: opacity 0.4s; transform: scale(1.06); filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.35)); }
+/* Roaming while a run works: click-through, a little bob while it walks, faces where it goes. */
+.pet-seat.is-roaming { pointer-events: none; }
+.pet-face, .pet-body { display: block; width: 100%; height: 100%; }
+.pet-face { transition: transform 0.25s ease-out; }
+.pet-seat.face-left .pet-face { transform: scaleX(-1); }
+.pet-seat.is-walking .pet-body { animation: pet-walk 0.44s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes pet-walk { 0%, 100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-3px) rotate(-3deg); } 75% { transform: translateY(-3px) rotate(3deg); } }
 /* Slides right, under the island (z 10), and fades: the cat hides behind the notch. */
 .pet-hidden { z-index: 9; opacity: 0; transform: translateX(var(--hide-x, 24px)) scale(0.7); pointer-events: none; }
 
@@ -164,6 +171,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel, .act-steps, .step-live, .marble-ripple { animation: none; }
   .island, .island-wrap, .pet-seat, .marble-cursor { transition-duration: 0.01s; }
+  .pet-seat.is-walking .pet-body { animation: none; }
   .island-wrap { --island-t: 0.01s; }
 }
 
@@ -315,8 +323,8 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .ear-pet { position: relative; display: inline-flex; align-items: center; padding: 0 2px; border: 0; background: none; border-radius: 10px; transition: transform 0.2s var(--spring), filter 0.3s; animation: ear-pet-in 0.5s var(--spring) both; }
 .ear-pet:hover { transform: scale(1.08); }
 .ear-pet:active { transform: scale(0.95); }
+.ear-pet .boop { display: inline-flex; align-items: flex-end; }
 .ear-pet.is-dozing { filter: grayscale(1) brightness(0.7); }
-.ear-rec { position: absolute; right: -3px; bottom: 5px; width: 7px; height: 7px; box-shadow: 0 0 0 2px #000; }
 .ear-z { position: absolute; right: -6px; top: 1px; font-size: 10px; font-weight: 700; color: var(--muted); animation: breathe 2s ease-in-out infinite; }
 .ear-pill-news { background: rgba(140, 190, 255, 0.16); color: var(--live); padding: 0 10px; }
 @keyframes ear-pet-in { from { opacity: 0; transform: translateX(28px) scale(0.6); } to { opacity: 1; transform: none; } }
@@ -326,7 +334,10 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .offer-hero { position: absolute; left: 18px; top: 2px; width: 120px; }
 .offer-orbit { position: absolute; left: 0; top: 4px; overflow: visible; }
 .offer-orbit ellipse { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 1; stroke-dasharray: 3 4; }
-.offer-pet { position: absolute; left: 50%; top: 58px; transform: translate(-50%, -50%); filter: drop-shadow(0 4px 12px rgba(140, 190, 255, 0.25)); }
+.offer-pet { position: absolute; left: 50%; top: 58px; transform: translate(-50%, -50%); filter: drop-shadow(0 4px 12px rgba(140, 190, 255, 0.25)); cursor: pointer; }
+/* The island opens and the pet grows into it, from ear size to full size, with a little overshoot. */
+.offer-pet-in { display: block; transform-origin: 50% 100%; animation: pet-grow 0.6s var(--spring) 0.08s both; }
+@keyframes pet-grow { from { opacity: 0; transform: scale(0.4) translateY(-30%); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
 .app-tile {
   position: absolute; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: #fff;
   box-shadow: 0 0 0 2px #000, 0 4px 10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.25);
@@ -366,8 +377,14 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .offer-foot .text-btn-primary { height: 36px; padding: 0 22px; font-size: 14px; }
 .offer-foot .icon-btn { width: 36px !important; height: 36px !important; }
 .offer-busy { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #c7c7cc; }
-@media (prefers-reduced-motion: reduce) { .offer, .offer-step, .app-tile, .ear-pet { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .offer, .offer-step, .app-tile, .ear-pet, .offer-pet-in { animation: none; } }
 .ear-assist { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; border: 0; border-radius: 13px; background: #fff; color: #000; font: 600 12.5px var(--font); letter-spacing: -0.01em; animation: rise 0.3s var(--spring) both; transition: transform 0.15s var(--spring), background 0.15s; }
 .ear-assist:hover { background: #e9e9ee; }
 .ear-assist:active { transform: scale(0.95); }
 .ear-assist .dot { width: 7px; height: 7px; }
+/* Stop Assist me: the quiet twin of the white "Assist me" pill, a stop square instead of a red × */
+.ear-stop { display: inline-flex; align-items: center; gap: 7px; padding: 0 12px 0 10px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.86); font: 600 12.5px var(--font); letter-spacing: -0.01em; animation: rise 0.3s var(--spring) both; transition: transform 0.15s var(--spring), background 0.15s, color 0.15s; }
+.ear-stop:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.ear-stop:active { transform: scale(0.95); }
+.ear-stop:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+.ear-stop-glyph { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }

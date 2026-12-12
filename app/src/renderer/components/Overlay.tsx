@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { PET_BOX, Pet } from '../pets/Pet';
+import { useBoop } from '../pets/boop';
 import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
 import { host, launch } from '../lib/host';
@@ -34,6 +35,12 @@ const POS_KEY = 'pet-position';
 const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet sits on
 const NEAR = 14; // T0031: px around the shut island that count as hovering it
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
+// Roaming while a run works: walking speed, how far one walk goes, the rests between walks.
+const ROAM_SPEED = 140; // px per second
+const ROAM_REACH = 420; // px: the next spot is near the last one, so it wanders instead of jumping
+const ROAM_MARGIN = 24;
+const ROAM_EASE = 'cubic-bezier(0.37, 0, 0.63, 1)'; // ease-in-out: sets off and arrives softly
+const REDUCED_MOTION = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAnswered, settings }: Props) {
   const { phase, run, question, rule, result, suggestion, preflight, review } = view;
@@ -172,16 +179,26 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat (index 0 and 1). The marble never blocks the desktop.
-  const petShown = !catHidden && !inIsland;
+  const seated = !catHidden && !inIsland;
+  // Roaming while it works: the cat leaves the notch and wanders the screen, so you see the work is
+  // happening and that the pet is doing it. When the run pauses, asks or ends it walks back to its
+  // seat, at walking speed, and only then tucks into the notch: it never jumps or vanishes far away.
+  const roaming = phase === 'working' && !card && !question && !dragging && seated && !REDUCED_MOTION;
+  const roam = useRoam(roaming, pos, { width, height, petW, petH, top: islandH + ROAM_MARGIN });
+  const petShown = seated || !!roam; // out roaming (or walking home): stays visible until it is back
+  const at = roam ?? pos; // where the cat is drawn (and where the marble flies out of)
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
     host.setRects(dragging ? [[0, 0, width, height]] : [
       // T0031: the shut island catches the pointer a little around it too (hover near the notch opens it)
-      wide ? [left, 0, islandW, islandH] : [left - NEAR, 0, islandW + NEAR * 2, islandH + NEAR], !petShown ? NO_RECT : [pos.x, pos.y, petW, petH],
+      wide ? [left, 0, islandW, islandH] : [left - NEAR, 0, islandW + NEAR * 2, islandH + NEAR], !petShown || roam ? NO_RECT : [pos.x, pos.y, petW, petH], // roaming: click-through, the run's real clicks never land on it
     ]);
-  }, [petShown, dragging, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
+  }, [petShown, !!roam, dragging, wide, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height]);
 
+  const [seatBoop, boopSeat] = useBoop();
+  const [earBoop, boopEar] = useBoop();
   const onPetClick = () => {
+    boopSeat(); // every click gets a little reaction, whatever the click then does
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
     if (acting && run) return setStepsPinned((p) => !p); // the cat pins the unfolded step list
     if (phase === 'watching' || phase === 'muted') onWatch(false);
@@ -242,12 +259,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           )}
           {watchEars && (
             <div className="ear ear-left" style={{ height: menuBar }}>
-              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => setPanelOpen((o) => !o)}
+              <button type="button" className={`ear-pet ${view.learning?.paused || phase === 'muted' ? 'is-dozing' : ''}`} onClick={() => { boopEar(); setPanelOpen((o) => !o); }}
                 aria-label={view.learning?.paused ? 'Assist me is paused: a private app is in front. Open home' : 'Assist me is on. Open home'}
                 title={view.learning?.paused ? 'Assist me is paused: a private app is in front' : 'Assist me is on · hover or click for home'}
                 onPointerEnter={() => host.setHit(true)}>
-                <Pet kind={pet} mood={view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 6} />
-                {view.learning?.paused ? <span className="ear-z" aria-hidden="true">z</span> : <span className="dot dot-rec ear-rec" aria-hidden="true" />}
+                <span className="boop" ref={earBoop}><Pet kind={pet} mood={view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 6} /></span>
+                {view.learning?.paused && <span className="ear-z" aria-hidden="true">z</span>}
               </button>
             </div>
           )}
@@ -260,7 +277,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               <span className="count count-news" aria-label={`${review.length} routines found`}>{review.length} found</span>
             )}
             {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
-              <GlassButton size={small} icon="x" tone="stop" label="Stop Assist me" onClick={stopAssist} />
+              <button type="button" className="ear-stop" style={{ height: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
+                aria-label="Stop Assist me" title="Stop Assist me">
+                <span className="ear-stop-glyph" aria-hidden="true" />Stop
+              </button>
             )}
             {hidden && settingsOpen && ( // T0031: the home's one action while off: start
               <button type="button" className="ear-assist" onClick={assist} onPointerEnter={() => host.setHit(true)}>
@@ -448,19 +468,20 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         </div>
       </div>
 
-      <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dragging ? 'is-dragging' : ''}`} aria-hidden={!petShown}
+      <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dragging ? 'is-dragging' : ''} ${roam ? 'is-roaming' : ''} ${roam?.walking ? 'is-walking' : ''} ${roam?.faceLeft ? 'face-left' : ''}`} aria-hidden={!petShown}
         style={{
-          left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round((free ? 24 : petW) * (side === 'right' && !free ? -1 : 1))}px`,
+          left: at.x, top: at.y, width: petW, height: petH,
+          ...(roam && { transition: `left ${roam.ms}ms ${ROAM_EASE}, top ${roam.ms}ms ${ROAM_EASE}, opacity 0.4s` }), ['--hide-x' as string]: `${Math.round((free ? 24 : petW) * (side === 'right' && !free ? -1 : 1))}px`,
         }}
         role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : 'Stop Assist me (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onPointerEnter={() => host.setHit(true)} onPointerLeave={() => { if (!grab.current) host.setHit(false); }}>
-        <Pet kind={pet} mood={moodOf(view)} height={petH} />
+        <span className="pet-face"><span className="pet-body"><span className="boop" ref={seatBoop}><Pet kind={pet} mood={moodOf(view)} height={petH} /></span></span></span>
         {parked && <span className="badge" aria-hidden="true">{run?.parked || 1}</span>}
       </div>
 
-      {forecasting && view.forecast?.target && <MarbleCursor pet={pet} start={{ x: pos.x + petW * 0.3, y: pos.y + petH * 0.8 }} target={{ x: view.forecast.target.fx * width, y: view.forecast.target.fy * height }} paused={view.forecast.status === 'ask'} />}
-      {acting && <MarbleCursor pet={pet} start={{ x: pos.x + petW * 0.3, y: pos.y + petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
+      {forecasting && view.forecast?.target && <MarbleCursor pet={pet} start={{ x: at.x + petW * 0.3, y: at.y + petH * 0.8 }} target={{ x: view.forecast.target.fx * width, y: view.forecast.target.fy * height }} paused={view.forecast.status === 'ask'} />}
+      {acting && <MarbleCursor pet={pet} start={{ x: at.x + petW * 0.3, y: at.y + petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
     </div>
   );
 }
@@ -556,6 +577,60 @@ function useGrowing(v: number) {
   const last = useRef({ v, grow: true });
   if (v !== last.current.v) last.current = { v, grow: v > last.current.v };
   return last.current.grow;
+}
+
+type Roam = { x: number; y: number; ms: number; walking: boolean; faceLeft: boolean };
+
+/** While `on`: the cat steps out from `from` (its seat), then walks to a random nearby spot, rests,
+ * and walks on. When `on` ends it walks back to `from` at the same speed; null once it is there.
+ * Every move is a walk (a CSS transition from wherever it is), so it never teleports. */
+function useRoam(on: boolean, from: { x: number; y: number },
+  area: { width: number; height: number; petW: number; petH: number; top: number }): Roam | null {
+  const [roam, setRoam] = useState<Roam | null>(null);
+  const live = useRef({ from, area });
+  live.current = { from, area };
+  const cur = useRef<{ x: number; y: number } | null>(null); // where the last walk ends (null = seated)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const go = (next: { x: number; y: number }, then: () => void) => {
+      const here = cur.current ?? live.current.from;
+      const ms = clamp((Math.hypot(next.x - here.x, next.y - here.y) / ROAM_SPEED) * 1000, 500, 6000);
+      setRoam({ ...next, ms, walking: true, faceLeft: next.x < here.x - 1 });
+      cur.current = next;
+      timer = setTimeout(then, ms);
+    };
+    if (!on) {
+      if (!cur.current) return; // already home
+      const home = () => {
+        const seat = live.current.from;
+        const c = cur.current!;
+        if (Math.hypot(seat.x - c.x, seat.y - c.y) > 2) return go(seat, home); // the seat moved: walk on
+        cur.current = null;
+        setRoam(null); // drawn at the seat now, exactly where the walk ended
+      };
+      go(live.current.from, home);
+      return () => clearTimeout(timer);
+    }
+    let first = !cur.current; // coming out of the seat (not resuming mid-screen)
+    const wander = () => {
+      const a = live.current.area, c = cur.current ?? live.current.from;
+      const maxX = Math.max(ROAM_MARGIN, a.width - a.petW - ROAM_MARGIN);
+      const minY = Math.min(a.top, a.height - a.petH - ROAM_MARGIN), maxY = a.height - a.petH - ROAM_MARGIN;
+      const angle = Math.random() * Math.PI * 2, dist = ROAM_REACH * (0.4 + Math.random() * 0.6);
+      // First a hop straight down, clear of the island; every spot after that is below it too, so
+      // no walk ever crosses the notch.
+      const next = first ? { x: c.x, y: minY + Math.random() * 40 }
+        : { x: clamp(c.x + Math.cos(angle) * dist, ROAM_MARGIN, maxX), y: clamp(c.y + Math.sin(angle) * dist, minY, maxY) };
+      first = false;
+      go(next, () => {
+        setRoam((r) => r && { ...r, walking: false });
+        timer = setTimeout(wander, 800 + Math.random() * 2200); // sits a moment, then walks on
+      });
+    };
+    timer = setTimeout(wander, cur.current ? 300 : 600); // first it pops out beside the notch
+    return () => clearTimeout(timer);
+  }, [on]);
+  return roam;
 }
 
 function clamp(v: number, lo: number, hi: number) {
