@@ -17,6 +17,9 @@ How it maps onto the brain's run contract:
     keeps everything, resume() continues from it. cancel(): stops and hands back every row not verified.
   * Report: the agent's `finish` lists each row's outcome; a row counts as verified only if the agent says sent
     AND the sheet's Status for it reads "Sent" afterwards (checked in code, not by the model).
+  * One message per person: the ledger (executor/ledger.py) gets `pending` before a message is typed or sent.
+    The next run never gives the agent a row an earlier run delivered, and asks the human first about a row
+    an earlier run may have delivered (crash, stop or unconfirmed send).
 """
 
 from __future__ import annotations
@@ -40,11 +43,14 @@ from brain.schema import Progress, Question, RunPlan, RunReport
 from executor.api import RunHooks
 from executor.cua_agent import STEPS, Screen, Stopped, build_graph, image_items
 from executor.excel import ExcelBook
+from executor.ledger import Ledger
 
 HERE = Path(__file__).resolve().parent
 DB = HERE / ".cua" / "checkpoints.sqlite"
 SKILLS = HERE.parent / "skills"
 HAND_BACK = {"skip", "self", "none"}
+ARRIVED = "It arrived, don't send again"
+SEND_IT = "It's not there, send it"
 HAND_BACK_TEXT = "Leave this row unchanged; the human will handle it themself."
 
 
@@ -119,12 +125,14 @@ class CuaRun:
     steps = STEPS  # the brain sends these to the pet instead of the mined SOP steps
 
     def __init__(self, plan: RunPlan, hooks: RunHooks, *, screen: Screen | None = None, db: Path | None = None,
-                 book: ExcelBook | None = None, max_steps: int | None = None) -> None:
+                 book: ExcelBook | None = None, max_steps: int | None = None, ledger: Ledger | None = None) -> None:
         self.plan, self.hooks = plan, hooks
         self.rows = [(r, plan.drafts[r.id]) for r in plan.records if plan.drafts.get(r.id)]
         self.by_id = {r.id: r for r in plan.records}
         self._screen, self._db = screen, db or DB
         self._book = book
+        self.ledger = ledger or Ledger()
+        self._held: dict[str, tuple[str, str]] = {}  # row id -> (outcome, why): approved, but not given to the agent
         self.max_steps = max_steps or int(os.getenv("PET_CUA_MAX_STEPS", "150"))
         self.effort = os.getenv("PET_CUA_EFFORT", "low")
         self.bridge = _Bridge(self)
@@ -192,6 +200,46 @@ class CuaRun:
             self._step = a["step"]
         if name == "type_text" and a.get("app") == "browser" and self._step == "write":
             self._text = str(a.get("text") or "").strip() or self._text
+        self._record_send(name, a)
+
+    def _record_send(self, name: str, a: dict) -> None:
+        """Before the action runs: write `pending` for a row whose message is about to be typed or sent, so a crash
+        from here on can never lead to a second message. The typed text counts too, whatever step the model names."""
+        if a.get("app") != "browser" or name not in ("type_text", "click", "press_key"):
+            return
+        rids = {self._row} if self._step == "send" or (name == "type_text" and self._step == "write") else set()
+        if name == "type_text":
+            text = " ".join(str(a.get("text") or "").split())
+            same = {r.id for r, draft in self.rows if " ".join(draft.split()) == text}
+            rids |= same if self._row not in same else {self._row}
+        for rid in rids & {r.id for r, _ in self.rows}:
+            if self.ledger.get(self.plan.run_id, rid) is None:
+                self._mark(rid, "pending", text=self.plan.drafts[rid])
+
+    def _mark(self, rid: str, state: str, **extra: object) -> None:
+        self.ledger.mark(self.plan.run_id, rid, state, source=self.plan.source_id, record=rid, **extra)
+
+    def _hold_earlier_sends(self) -> None:
+        """Take rows out of the agent's plan that an earlier run messaged; ask the human where it is not certain."""
+        unsure = []
+        for rec, _ in self.rows:
+            earlier = self.ledger.earlier(self.plan.source_id, rec.id, self.plan.run_id)
+            if not earlier:
+                continue
+            if earlier["state"] == "verified":
+                self._held[rec.id] = ("skipped", "already sent in an earlier run")
+            else:
+                self._held[rec.id] = ("unverified", "an earlier run may have sent this; not sent again")
+                unsure.append(rec.id)
+        for i, rid in enumerate(unsure, 1):
+            pick = self._ask({"i": i, "n": len(unsure), "row": f"{rid} {self._name(rid)}", "options": [ARRIVED, SEND_IT],
+                              "question": "An earlier run may have messaged them already. Please check the conversation: did it arrive?"})
+            if pick == SEND_IT:
+                del self._held[rid]
+            elif pick == ARRIVED:
+                self._held[rid] = ("skipped", "you confirmed that the earlier message arrived")
+                self._mark(rid, "verified")
+        self.rows = [(r, d) for r, d in self.rows if r.id not in self._held]
 
     def _progress(self, label: str, row: str | None, verified: bool = False, point: tuple[float, float] | None = None) -> None:
         self._row = self._row_id(row) or self._row
@@ -232,6 +280,12 @@ class CuaRun:
 
     def _work(self) -> dict:
         p = self.plan
+        try:
+            self._hold_earlier_sends()
+        except Stopped:
+            return {"summary": None, "rows": [], "cancelled": True}
+        if self._held and not self.rows:
+            return {"summary": "Nothing sent: every approved row was messaged, or may have been, in an earlier run.", "rows": []}
         screen = self._screen or Screen(HERE / ".cua" / p.run_id, p.run_id, False,
                                         {"sheet": sheet_title(p.source_id), "browser": browser_title()})
         if self._screen is None:
@@ -297,14 +351,23 @@ class CuaRun:
         for rec in self.plan.records:
             r = said.get(rec.id) or next((v for k, v in said.items() if self._row_id(k) == rec.id), None)
             outcome = (r or {}).get("outcome")
-            if rec.id not in approved:
+            if rec.id in self._held:
+                outcome, why = self._held[rec.id]
+                r = {"note": why}
+                (skipped if outcome == "skipped" else unknown).append(rec.id)
+            elif rec.id not in approved:
                 handed.append(rec.id)  # no approved draft: never touched
             elif outcome == "sent":
-                (verified if (await self._status(rec.id)).lower() == "sent" else unknown).append(rec.id)
+                ok = (await self._status(rec.id)).lower() == "sent"
+                (verified if ok else unknown).append(rec.id)
+                self._mark(rec.id, "verified" if ok else "unknown")
             elif outcome == "unverified":
                 unknown.append(rec.id)  # maybe sent: never handed back as untouched, so nobody sends twice
+                self._mark(rec.id, "unknown")
             elif outcome == "skipped":
                 skipped.append(rec.id)
+            elif not outcome and self.ledger.get(self.plan.run_id, rec.id):
+                unknown.append(rec.id)  # stopped between typing and the agent's report: maybe sent
             else:
                 handed.append(rec.id)
             results.append({"record_id": rec.id, "node_id": "cua", "ok": rec.id in verified, "via": "cua",

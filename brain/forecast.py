@@ -44,6 +44,9 @@ ACTIONS: dict[str, tuple[str, str, bool]] = {
     "set_reminder": ("Set a reminder", "calendar", False),
 }
 WRITES_TO_APPLICANT = {"reply_linkedin", "reply_email"}
+LEARNED = "L"  # ids of cases Marble learned by watching start with this, the old ones with "H"
+OWN_WAY = ("Past cases whose id starts with L are what this recruiter did today. "
+           "If one of them is the same situation, follow it and list it first.\n")
 
 
 class Case(BaseModel):
@@ -59,9 +62,13 @@ class Case(BaseModel):
     turn: int = 0  # how often the applicant has answered since the case started
     cv_read: bool = False  # the recruiter opened the CV in an earlier turn
     waiting_days: int = 0  # days since the recruiter wrote last, without an answer
+    new: bool = False  # added in Excel, nobody has written to them yet
+    notes: str = ""  # the recruiter's own notes from Excel
+    status: str = ""  # as in the applicant sheet
+    contacted: str = ""  # someone from Excel: the action they were first contacted with
 
 
-NOT_FOR_MODEL = {"turn", "cv_read"}
+NOT_FOR_MODEL = {"turn", "cv_read", "new", "notes", "contacted", "status"}
 
 
 class RawStep(BaseModel):
@@ -76,6 +83,7 @@ class RawForecast(BaseModel):  # what the model returns
     draft: str
     manager_note: str
     slot: str
+    opening: str  # last: written first, it made the choice of similar cases worse
 
 
 class Step(BaseModel):
@@ -91,6 +99,8 @@ class Step(BaseModel):
 class Forecast(BaseModel):
     case_id: str
     situation: str
+    opening: str = ""  # the news in one spoken sentence
+    like: str = ""  # the applicant this was learned from, if it was learned today
     similar_cases: list[str]
     steps: list[Step]
     cut: list[str] = Field(default_factory=list)  # predicted, but too weak to show
@@ -120,6 +130,28 @@ def support(path: list[str], similar: list[Case]) -> int:
     )
 
 
+def offer(actions: list[str], nudge: bool = False) -> str:
+    """What Marble offers to do. Written by code from the steps that are really left, so it never
+    promises a step that was cut."""
+    if not actions:
+        return ""
+    if "open_cv" in actions:
+        return "Shall I open the CV first?"
+    if "create_invite" in actions:
+        return "Shall I set it up?"
+    if "ask_hiring_manager" in actions:
+        return "Shall I check with the hiring manager?"
+    write = next((i for i, a in enumerate(actions) if a in WRITES_TO_APPLICANT), None)
+    if write is not None:
+        if nudge:
+            return "Shall I write a short nudge?"
+        times = "check_calendar" in actions[:write]
+        return "Shall I suggest some times?" if times else "Shall I answer?"
+    if "send_connection" in actions:
+        return "Shall I get in touch?"
+    return "Shall I take care of the rest?"
+
+
 def cv_unread(case: Case, done: list[str]) -> bool:
     return bool(case.cv) and "open_cv" not in done and not case.cv_read
 
@@ -140,9 +172,12 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
     """Code's verdict on the model's prediction."""
     by_id = {c.id: c for c in past}
     similar = [by_id[i] for i in dict.fromkeys(raw.similar_cases) if i in by_id][:3]
+    # what this recruiter did today counts more than the old cases
+    similar = [c for c in similar if c.id.startswith(LEARNED)] or similar
+    like = similar[0].applicant if similar and similar[0].id.startswith(LEARNED) else ""
     unread = cv_unread(case, done) and not case.thread  # later the conversation decides
     if unread:  # nobody knows yet what the CV says: count every application, whatever came of it
-        similar = [c for c in past if c.cv]
+        similar, like = [c for c in past if c.cv], ""
     steps: list[Step] = []
     cut: list[str] = []
     path = list(done)
@@ -169,7 +204,11 @@ def check(raw: RawForecast, case: Case, done: list[str], past: list[Case]) -> Fo
     more = ""
     if cut and steps:
         more = "Then it depends on the CV" if unread else "After that I'm not sure yet"
-    return Forecast(case_id=case.id, situation=raw.situation[:120],
+    opening = " ".join(raw.opening.split())[:90]
+    if not check_draft(opening, {"Name": case.applicant, "Company": case.current_company})[0]:
+        opening = ""  # the card falls back to the situation
+    return Forecast(case_id=case.id, situation=raw.situation[:120], opening=opening,
+                    like=like if steps else "",
                     similar_cases=[c.id for c in similar], steps=steps, cut=cut,
                     draft=draft, draft_problem=problem, manager_note=note, slot=slot, more=more)
 
@@ -187,7 +226,8 @@ def build_prompt(case: Case, done: list[str], past: list[Case]) -> str:
         "actions": ", ".join(ACTIONS),
         "slots": ", ".join(info["free_slots"]),
         "role": json.dumps(info["roles"][case.role], ensure_ascii=False),
-        "past": wrap_untrusted([for_model(c) for c in past]),
+        "past": (OWN_WAY if any(c.id.startswith(LEARNED) for c in past) else "")
+        + wrap_untrusted([for_model(c) for c in past]),
         "case": wrap_untrusted(current),
     }
     text = PROMPT.read_text()
@@ -205,7 +245,9 @@ def predict(case: Case, done: list[str] | None = None, past: list[Case] | None =
 
 
 def show(case: Case, fc: Forecast) -> str:
-    out = [f'{case.applicant}: "{case.message}"', f"Situation: {fc.situation}", ""]
+    ask = offer([s.action for s in fc.steps], bool(case.waiting_days))
+    out = [f'{case.applicant}: "{case.message}"', f"Situation: {fc.situation}",
+           f"Marble: {fc.opening} {ask}", ""]
     for i, s in enumerate(fc.steps, 1):
         ok = "  [needs your OK]" if s.needs_ok else ""
         out.append(f"  {i}. {s.label}: {s.detail}  (seen {s.seen} of {s.of}){ok}")

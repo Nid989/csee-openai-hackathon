@@ -406,6 +406,24 @@ def test_a_record_sent_by_an_earlier_run_is_never_sent_again(tmp_path):
     assert any("earlier run" in (r.get("note") or "") for r in report.results)
 
 
+def test_an_unconfirmed_send_of_an_earlier_run_is_checked_never_resent(tmp_path):
+    """SPEC A5: the earlier run crashed after the click (pending) and the new run has a new run_id."""
+    for delivered in (False, True):
+        path = tmp_path / str(delivered)
+        path.mkdir()
+        led = Ledger(path / "ledger.json")
+        led.mark("run-a", "L004", "pending", target="p-priya-nair", text="Hi Priya, quick hello.",
+                 source=make_plan("L004").source_id, record="L004")
+        browser = FakeBrowser()
+        if delivered:
+            browser.sent.append(("p-priya-nair", "Hi Priya, quick hello."))
+        run, _rec, _, xlsx = build(path, "L004", browser=browser, ledger=led, run_id="run-b")
+        report = asyncio.run(run.execute())
+        assert len(browser.sent) == int(delivered) and browser.steps == []  # nothing new was sent
+        assert (report.verified_ids if delivered else report.unknown_ids) == ["L004"]
+        assert status_by_id(xlsx)["L004"] == ("Sent" if delivered else None)
+
+
 def test_a_step_no_lane_can_do_parks_the_lead_and_try_again_finishes_it(tmp_path):
     """L007-like page without a Message button and no vision lane: the lead is not dropped as
     "failed". The user is asked; "Try again" (after fixing the page) reruns it, "self" hands it back,

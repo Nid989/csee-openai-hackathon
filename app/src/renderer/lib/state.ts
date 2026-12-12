@@ -1,5 +1,5 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Pattern, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
 import type { Tab } from '../../shared/settings';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
@@ -42,6 +42,8 @@ export interface View {
   forecast?: Forecast;
   /** T0030: applicants who have gone quiet; gone as soon as a forecast is shown. */
   due?: Quiet[];
+  /** With `due`: the steps the recruiter repeated for new people; the card offers to do the rest. */
+  pattern?: Pattern;
 }
 
 export const initialView: View = { phase: 'off' };
@@ -53,14 +55,14 @@ export function reduce(view: View, msg: BrainMsg): View {
     return { ...view, home };
   }
   if (msg.type === 'forecast:clear') return { ...view, forecast: undefined, due: undefined };
-  if (msg.type === 'forecast:due') return { ...view, forecast: undefined, due: msg.people };
+  if (msg.type === 'forecast:due') return { ...view, forecast: undefined, due: msg.people, pattern: msg.pattern };
   if (msg.type === 'forecast:state') {
     const { type: _type, ...forecast } = msg;
     return { ...view, forecast, due: undefined };
   }
   const next = step(view, msg);
   const home = next.home || !view.home ? next : { ...next, home: view.home };
-  const kept = home.phase === 'off' ? { ...home, forecast: undefined, due: undefined } : { ...home, forecast: home.forecast ?? view.forecast, due: home.due ?? view.due };
+  const kept = home.phase === 'off' ? { ...home, forecast: undefined, due: undefined } : { ...home, forecast: home.forecast ?? view.forecast, due: home.due ?? view.due, pattern: home.pattern ?? view.pattern };
   return kept.phase === 'off' || kept.learning ? kept : { ...kept, learning: view.learning };
 }
 

@@ -61,6 +61,7 @@ from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
 
 TICK_S = 0.25
 SNAPSHOT_EVERY_S = 3.0
+HR_WORKBOOK = "applicants.xlsx"  # T0033: its routine belongs to brain/forecast_live.py
 USER_ID = "demo-user"
 AX_FEED_MINER = os.getenv("AX_FEED_MINER", "off").lower() in ("on", "1", "true")
 CHOICE_SCORE = {"accept": "do_all", "not_now": "not_now", "never": "never"}
@@ -211,6 +212,7 @@ def allowed_workbooks() -> list[str]:
     them is the active workbook in Excel, so opening the fresh sheet keeps the pet watching."""
     raw = os.getenv("PET_WORKBOOKS") or ",".join(
         dict.fromkeys([os.getenv("PET_WORKBOOK", "leads.xlsx"), "leads-fresh-reordered.xlsx",
+                       HR_WORKBOOK,
                        NOTES_PREFIX + os.getenv("PET_NOTES_FOLDER", "Post ideas"),  # T0018
                        invoices_source()])  # T0024
     )
@@ -527,7 +529,7 @@ class Brain:
         self.clients.add(ws)
         await ws.send(json.dumps({"type": "watch:state", "watching": self.watching}))
         await ws.send(json.dumps(self.home_state()))  # T0021
-        if self.forecast.case:  # T0030: a pet that reconnects sees the open forecast
+        if self.forecast.case or self.forecast.batch:  # T0030: a pet that reconnects sees it
             await ws.send(json.dumps(self.forecast.state()))
         try:
             async for raw in ws:
@@ -567,6 +569,8 @@ class Brain:
             "forecast:finish": self.forecast.finish,  # T0030
             "forecast:ok": self.forecast.ok,
             "forecast:followup": self.forecast.follow_up,
+            "forecast:contact": self.forecast.contact,
+            "forecast:dismiss": self.forecast.dismiss,
             "forecast:stop": self.forecast.stop,
         }
         fn = handlers.get(kind)
@@ -684,9 +688,10 @@ class Brain:
         self.recorder.add(obs)
         if obs.actor == "human":
             self._review_obs.append(obs)
-        if self.watching and obs.app.app_class == "browser":
-            self.forecast.observe(obs)  # T0030
-        self.watcher.ingest(obs)
+        if self.watching and obs.app.app_class in ("browser", "spreadsheet"):
+            self.forecast.observe(obs)  # T0030, T0033: a name copied from the applicant sheet
+        if self.scope.workbook != HR_WORKBOOK:  # else the miner would offer the same a second time
+            self.watcher.ingest(obs)
 
     async def _replay(self, path: str) -> None:
         """Play a fixture as if it were live (PET_REPLAY), 4x faster, re-stamped to now."""
