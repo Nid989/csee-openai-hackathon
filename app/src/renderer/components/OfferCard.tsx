@@ -25,10 +25,11 @@ export function offerH(menuBar: number, hasSteps: boolean): number {
 
 type Suggestion = NonNullable<View['suggestion']>;
 
-export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onSteer, sub, busyText }: {
+export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onSteer, onLearn, sub, busyText }: {
   s: Suggestion; pet: PetKind; menuBar: number; preparing?: boolean;
   /** T0030: the HR offer says who is next instead of the count and estimate */ sub?: ReactNode; busyText?: string;
   onAccept: () => void; onDiscard: () => void; /** the steer field: how to change this offer, in the person's words */ onSteer?: (text: string) => void;
+  /** no agent for this workflow: "Show me once" (the person does it by hand while the pet watches) */ onLearn?: () => void;
 }) {
   const [text, setText] = useState('');
   const [steering, setSteering] = useState(false); // sent; waiting for the adjusted offer
@@ -78,7 +79,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
       {steps.length > 0 && (
         <div className="offer-strip" style={{ top: stripTop }}>
           <div className="offer-strip-head">
-            <span>Steps I’ll take</span>
+            <span>{s.learnOnly ? 'The steps, as stored' : 'Steps I’ll take'}</span>
             <span className="count">{steps.length} steps · from your recording</span>
           </div>
           <div className="offer-cards" ref={strip} onWheel={onWheel} role="list">
@@ -110,7 +111,9 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
                   onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setText(''); field.current?.blur(); } }} />
               </form>
             )}
-            <TextButton primary label={text.trim() ? 'Adjust' : 'Do for me'} onClick={text.trim() ? sendSteer : onAccept} />
+            {s.learnOnly && onLearn
+              ? <TextButton primary label="Show me once" onClick={onLearn} />
+              : <TextButton primary label={text.trim() ? 'Adjust' : 'Do for me'} onClick={text.trim() ? sendSteer : onAccept} />}
           </>
         )}
       </div>

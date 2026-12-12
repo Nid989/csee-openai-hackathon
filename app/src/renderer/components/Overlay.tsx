@@ -373,7 +373,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             <OfferCard s={suggestion} pet={pet} menuBar={menuBar} preparing={view.preparing}
               onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck(true); }}
               onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }}
-              onSteer={(text) => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'steer', editedText: text })} />
+              onSteer={(text) => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'steer', editedText: text })}
+              onLearn={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'learn' }); setAck(true); }} />
           )}
 
           {card === 'maybe' && ( // T0035

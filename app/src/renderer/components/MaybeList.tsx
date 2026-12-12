@@ -12,7 +12,7 @@ import type { End } from '../lib/workflows';
 export const MAYBE_W = 440;
 const SEARCH_H = 34;
 const ROW_H = 46;
-const EMPTY_H = 30;
+const EMPTY_H = 46; // two lines: "nothing matches" says how to show it once
 const MAX_ROWS = 4;
 
 /** The rows the list shows: the hits for `query` while there is one, else the candidates. busy = still waiting for the brain. */
@@ -39,7 +39,7 @@ export function MaybeList({ view, pet, query, onType, onPick, onClose }: {
   const { rows, from, busy } = maybeRows(view, query);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => () => host.setFocus(false), []); // never leave the overlay holding the keyboard
-  const empty = !query.trim() ? 'Not sure yet: describe what you are doing' : busy ? 'Looking…' : `Nothing stored matches “${query.trim()}”`;
+  const empty = !query.trim() ? 'Not sure yet: describe what you are doing' : busy ? 'Looking…' : `Nothing stored matches “${query.trim()}”. Show me once: do it by hand while I watch, then save it under Routines.`;
 
   return (
     <div className="maybe">

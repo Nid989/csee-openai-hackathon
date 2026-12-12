@@ -11,14 +11,16 @@ It reads the frontmost app (Quartz), Preview's front document (AppleScript) and 
   - prints every observation with the probabilities of the stored workflows (recipes/workflows/*.json),
   - prints the candidates once a stored workflow is likely, and the definitive one at 95 %,
   - sends ONE `pet:suggest` when a workflow is definitive and its steps happened in order.
-  - T0035: before that, while it is unsure, sends `pet:candidates` (the notch shows a marble ×N and, on hover,
+  - T0035: before that, while it is unsure, sends `pet:candidates` (the notch shows a marble xN and, on hover,
     the list). `pet:pick` from that list (or its search) offers that workflow at once.
   - X on the offer (not_now) goes straight back to that list, open: the two best other workflows and the search
     ("Other"). Watching goes on, nothing is muted; the declined workflow is not offered again this session.
   - The offer has a steer field: the typed words adjust its steps (`brain/workflow_steer.py`) and the pet gets
     a new offer with them; accept hands the words and the adjusted steps to the agent (env PET_STEER).
 
-"Accept" starts the agent for the workflows in AGENTS (invoice, HR outreach); for the others it is logged.
+"Accept" starts the agent for the workflows in AGENTS (invoice, HR outreach). The others are offered without
+Accept or steer field: "I can't do this one yet", choice "learn" (Show me once). The person does it by hand while
+Assist me watches, and the Routines review can save it as a User Routine.
 
 Env: PET_DECIDE=0 turns the decision model off (gpt-6-luna, asked once per unknown document or screen).
      WATCH_FRONT_FILE: a JSON file {"bundle", "title"} read instead of asking macOS (scripted checks only).
@@ -352,7 +354,9 @@ class WorkflowWatch(RecipeWatch):
         d, lv = self.M.wfs[w], self.live
         self.declined = None
         self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w, "steps": [label for _sid, label, _irr in d["steps"]], "said": []}
-        if w in lv.finished and w in AGENTS:  # the person did one round by hand (one applicant, one invoice): offer the others
+        if w not in AGENTS:  # recognised, but nothing can run it: no "Shall I finish it?" and no Accept
+            msg = f"This looks like: {d['name']}. I can't do this one yet. Do it once by hand while I watch, then save it under Routines."
+        elif w in lv.finished:  # the person did one round by hand (one applicant, one invoice): offer the others
             msg = f"This looks like: {d['name']}. You did one by hand. Shall I do the others the same way?"
         else:
             msg = f"This looks like: {d['name']}. {lv.pet_line(w).capitalize()}. Shall I finish it?"
@@ -362,9 +366,10 @@ class WorkflowWatch(RecipeWatch):
     async def _suggest(self, msg: str) -> None:
         """The offer as the pet shows it: the steps as they stand (adjusted by the steer field, if it was used)."""
         w = self.offer["item"]
+        choices = ["accept", "not_now", "never", "steer"] if w in AGENTS else ["learn", "not_now", "never"]  # no agent: show me once
         await self.send({
             "type": "pet:suggest", "suggestionId": self.offer["id"], "origin": "recall", "skillId": w, "sopReady": True, "message": msg,
-            "eligibleCount": 1, "traceId": None, "choices": ["accept", "not_now", "never", "steer"], "workflowName": self.M.wfs[w]["name"], "workflowKey": w,
+            "eligibleCount": 1, "traceId": None, "choices": choices, "workflowName": self.M.wfs[w]["name"], "workflowKey": w,
             "steps": [{"label": label, "app": "sheet" if i == 0 else "browser"} for i, label in enumerate(self.offer["steps"])],
         })
 
@@ -411,8 +416,8 @@ class WorkflowWatch(RecipeWatch):
             self.run = {"id": "starting"}  # no second offer while it starts
             self.run_task = asyncio.create_task(self._run())  # never block the pet's socket: Stop must get through
             return
-        if choice == "accept":
-            say("   >>> ACCEPTED, but no agent exists for this workflow yet. Carry on by hand.")
+        if choice in ("accept", "learn"):  # no agent: the person does it by hand; Assist me keeps watching, Routines can save it
+            say("   >>> SHOW ME ONCE: no agent for this workflow. The person does it by hand while the pet watches.")
         elif choice == "never":
             self.off = True
             say("   >>> NEVER: no more offers in this session")

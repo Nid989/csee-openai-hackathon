@@ -371,7 +371,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .maybe-bar i { display: block; height: 100%; border-radius: 2px; background: var(--live); }
 .maybe-p { flex: none; width: 38px; text-align: right; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .maybe-row:hover .maybe-p { color: #fff; }
-.maybe-empty { margin: 0; height: 30px; display: flex; align-items: center; padding: 0 6px; font-size: 12px; color: var(--muted); }
+.maybe-empty { margin: 0; height: 46px; display: flex; align-items: center; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .ear-maybe, .maybe, .maybe-rows li { animation: none; } }
 
 /* The offer's steer field: adjust the steps in words before the agent runs */

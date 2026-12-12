@@ -17,7 +17,7 @@ def _watch():
 
 def test_not_now_opens_the_list_of_the_two_best_others_and_mutes_nothing():
     w, sent = _watch()
-    keys = list(w.M.wfs)[:3]
+    keys = ["invoice_to_erp", *[k for k in w.M.wfs if k != "invoice_to_erp"][:2]]  # the first one has an agent
     w.live.p.update({keys[0]: 0.97, keys[1]: 0.02, keys[2]: 0.01})
     asyncio.run(w._offer(keys[0]))
     sid = sent[-1]["suggestionId"]
@@ -65,3 +65,18 @@ def test_steer_without_a_model_keeps_the_steps():
         assert workflow_steer.steer("X", ["a", "b"], ["skip b"]) == {"steps": ["a", "b"], "note": "skip b"}
     finally:
         workflow_steer._steer_model = orig
+
+
+def test_a_workflow_without_an_agent_is_offered_as_show_me_once():
+    from brain.workflow_watch import AGENTS
+    w, sent = _watch()
+    key = next(k for k in w.M.wfs if k not in AGENTS)
+    asyncio.run(w._offer(key))
+    offer = sent[-1]
+    assert offer["choices"] == ["learn", "not_now", "never"]  # no Accept, no steer field
+    assert "can't do this one yet" in offer["message"] and "Shall I" not in offer["message"]
+    sent.clear()
+
+    asyncio.run(w.choice({"suggestionId": offer["suggestionId"], "choice": "learn"}))
+    assert [m["type"] for m in sent] == ["watch:state"]  # the card closes, the list does not reopen
+    assert w.run is None and w.offer is None and key in w.answered
