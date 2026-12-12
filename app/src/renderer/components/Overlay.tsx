@@ -26,7 +26,7 @@ interface Props {
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
 const EAR = 84;              // visible black beside the notch, room for two controls
 const PANEL = 460;
-const EAR_OPEN = 150;        // T0032: hovered, the ears widen for the gear and Assist me / stop
+const EAR_OPEN = 150;        // T0032: hovered, the ears widen for the bigger pet and Assist me / stop
 const CHIN = 14;             // T0032: hovered, the island hangs a little below the menu bar, so the pet can grow
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const ACT_H = 48;          // the live activity row under the menu bar
@@ -121,7 +121,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   }, [starting, phase]);
   const assist = () => { setPanelOpen(false); setHoverBlocked(true); setStarting(true); onWatch(true); };
   const stopAssist = () => { setStarting(false); onWatch(false); };
-  // T0032: hover only widens the island (pet, gear, Assist me / stop); the gear opens the pet picker below.
+  // T0032: hover only widens the island (pet, Assist me / stop); a click on the pet opens the pet picker below.
   const expanded = !!settings && ((panelOK && panelOpen) || (!card && !!(view.settingsOpen || view.peek)));
   const [gearOn, setGearOn] = useState(false);
   useEffect(() => { if (!expanded) setGearOn(false); }, [expanded]);
@@ -206,9 +206,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // The marble cursor comes out of the pet and rolls back into it: from the ear while the pet sits there.
   const marbleHome = petShown ? { x: at.x + petW * 0.3, y: at.y + petH * 0.8 } : { x: left + 28, y: menuBar * 0.6 };
   const handTarget = acting ? run?.target : view.forecast?.target;
-  const idleH = Math.round(menuBar * 1.15);
-  const idleW = Math.round(idleH * box.ratio);
-  const idle = useNotchIdle(idleNotch, { width, notch: NOTCH, menuBar, petW: idleW, petH: idleH });
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
     host.setRects(dragging ? [[0, 0, width, height]] : [
@@ -259,6 +256,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     savePos(near ? null : pos);
   };
 
+  // The ear pet grows 1.3x from its left edge when the island opens; a transform does not push
+  // its neighbours, so the recording dot moves out by the growth to keep its distance.
+  const earGap = 4 + (expanded ? Math.round((menuBar - 2) * box.ratio * 0.3) : 0);
   // T0020: ear buttons keep at least 6 px above and below inside the menu bar.
   const small = Math.min(26, menuBar - 12);
 
@@ -293,7 +293,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                 <span className={`ear-pet-art ${expanded ? 'is-big' : ''}`}>
                   <Pet kind={pet} mood={hidden ? 'idle' : view.learning?.paused || phase === 'muted' ? 'sulk' : moodOf(view)} height={menuBar - 2} />
                 </span>
-                {!hidden && (view.learning?.paused ? <span className="ear-z" aria-hidden="true">z</span> : <span className="dot dot-rec ear-rec" aria-hidden="true" />)}
+                {!hidden && (view.learning?.paused ? <span className="ear-z" aria-hidden="true">z</span> : <span className="dot dot-rec ear-rec" aria-hidden="true" style={{ marginLeft: earGap }} />)}
               </button>
             </div>
           )}
@@ -304,9 +304,6 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             )}
             {learning && !!review?.length && (
               <span className="count count-news" aria-label={`${review.length} skills found`}>{review.length} found</span>
-            )}
-            {expanded && !card && ( // T0032: the small settings gear; it opens the pet picker
-              <GlassButton size={small} icon="gear" label="Choose your pet" pressed={gearOn} onClick={() => setGearOn((o) => !o)} />
             )}
             {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
               <button type="button" className="ear-stop" style={{ height: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
