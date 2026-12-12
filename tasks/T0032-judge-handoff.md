@@ -40,3 +40,4 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - 22:45 Langfuse challenge page `docs/langfuse-handoff.html` + new sections in `docs/langfuse-handoff.md` (traffic, privacy scores, customer case), numbers from live Langfuse queries
 - 22:55 Langfuse page restyled in the Marble brief colours (cobalt + orange, DM Sans): a start view with four marbles, one sub-page per story (#claim, #fraud, #privacy, #traffic) plus #built
 - 23:00 v2 `docs/langfuse-handoff-v2.html`: 10-slide deck "Pet × Langfuse × Marble Cognition", Langfuse paper for the evidence, Marble stage and marbles for the story
+- 23:05 v1 extended: motto "Pet × Langfuse × Marble Cognition" with Langfuse and Marble logos (cut from the partner PDFs), a Marble Cognition section (timing, trust, depth, fit), Langfuse mark in the "How Langfuse showed it" boxes. v2 stays as an alternative
