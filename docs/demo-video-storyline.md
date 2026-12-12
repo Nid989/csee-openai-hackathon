@@ -5,6 +5,34 @@
 > `DEMO.md` (T0005) overlaps with it and is older. Where they differ, this file wins. Revise the video story here, together with @Duysburg; `DEMO.md` follows it.
 > Length target: **2:30** (main video). The 1-minute Langfuse video is T0011 and reuses scene 2b.
 
+## Current plan: 5-minute showcase, two workflows (ERP, then HR)
+Added 2026-12-12 (for the team). **This section is the current plan.** The scene table further down is the earlier outreach version, kept as the fallback cut. Length cap: 5:00, target 4:50.
+
+Per `docs/multi-workflow.md`, the pet shows one workflow after another, never mixed. Outreach and CRM are not in this video. Every shot is the real app running, no mockups.
+
+| Time | Scene | On screen (real app) | Note |
+|---|---|---|---|
+| 0:00–0:20 | Hook | A person copying invoice numbers and totals from PDFs into an ERP form, one by one | Same pain as the outreach story |
+| 0:20–0:40 | Problem and promise | Title card: "Marble learns the routine and finishes it with you." | |
+| 0:40–1:10 | Stays out of the way | Mail open, notch grey "Paused". Then Preview opens an invoice folder and the notch wakes | "Stay quiet otherwise" |
+| 1:10–1:50 | **Workflow 1, Notice** | Two invoices booked by hand. Overlay shows the triggers (copy from Preview, paste into ERP field, click Book) | Real computer use |
+| 1:50–2:20 | **Workflow 1, Offer** | Cat asks "Book the other 4 invoices?". Card says "Invoice → ERP" | Names the workflow |
+| 2:20–2:50 | **Workflow 1, Ask and verify** | Preflight: invoice 5 has no total, flagged. "Nordlicht GmbH" appears twice, parked for a choice. Approve. Run at real speed. ERP shows Booked, folder sidecar says Booked | Verified in the ERP |
+| 2:50–3:20 | **Workflow 2, Applicant arrives** | Mock LinkedIn or email: an applicant's message | The text drives the forecast |
+| 3:20–3:50 | **Workflow 2, Forecast** | Notch shows the next steps predicted several ahead, with what needs an OK | Predicts, not a fixed routine |
+| 3:50–4:15 | **Workflow 2, Human in charge** | A rejection-related step is left for a person, labelled as theirs. "Finish this one", then "Yes, go ahead" | "Marble never predicts a rejection" |
+| 4:15–4:35 | Recall | Back to the invoice folder, a new batch: "Use your saved invoice routine?" | Shows the two workflows stay separate |
+| 4:35–4:50 | Close | Privacy in one line, end card with name and link | |
+
+**Recording:** each workflow as its own block at 1440p. Cached runs (`LLM_CACHE=on`) for rehearsal and everything except the live ERP booking. Zoom on the notch and the cursor. Captions and voice-over as below.
+
+**Readiness (2026-12-12 18:30):**
+- ERP booking is a form-fill run: **T0026, `next`**. Biggest gap; without it the pet can't fill the ERP form.
+- Copying from Preview: **T0024, `doing`**.
+- HR forecast: **T0030, `doing`**.
+- ERP mock, invoices and reset: **done** (T0028, T0029).
+- Fallback: show the ERP run as a recorded cut, or keep HR as a short section.
+
 ## The story in one line
 Marble watches your work in allowlisted apps, notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into a User Routine you can refine and reuse.
 
@@ -58,7 +86,7 @@ Say "User Routine", never "SOP", on screen and in the voice-over. Code and older
 - **Introduction line about Langfuse:** "Langfuse was for us SO DOPE!" Say it in the intro (scene 0 or the start of scene 2b), with real energy, then show the trace.
 - **The Langfuse moment (2026-12-12 17:40, @Duysburg):** after the night session our coding agent told us the workflow was heavily agentic. The first trace showed 1 of 62 steps used a model. Tell it in that order: the agent's claim, then the lane table, then "Langfuse was for us SO DOPE!" Lesson line: "Don't ask your agent what it built. Read its traces." Details: `docs/langfuse-handoff.md`.
 
-## Scenes
+## Scenes (fallback: earlier outreach version, 2:30)
 Status: ✅ exists · 🟡 planned in a task · ❌ gap
 
 | # | Time | Step | On screen | Voice-over (draft) | Status |
