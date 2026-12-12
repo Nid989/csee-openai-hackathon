@@ -89,6 +89,18 @@ sensor events ──► local store (events.jsonl / SQLite) = source of truth
 
 **Small DB (SQLite):** `windows(id, start, end, status, trace_id, cost_usd)`, `candidates(signature, name, step_keys, support, first_seen, last_seen, status)`. `status`: `new | offered | saved | dismissed`, so a dismissed pattern is never offered again.
 
+## Learnings and hypotheses for the video (2026-12-12 17:20, @Duysburg)
+Full write-up for the judges: `docs/handoff.md`. What the video must carry from it:
+
+1. **Our first design had two lanes.** A *fast lane* sees a short live window (about 5–10 min: the human attention span; nobody plans further ahead without intent) and reacts at once. A *slow lane* sees hours of everything (screenshots, AX trees, clipboard, key events), filters out interruptions (a 10-min YouTube break between copy and paste) and extracts User Routines. A connector gives the fast lane the slow lane's routines as context, so it triggers earlier and makes the CUA run faster. The CUA agent runs only when the fast lane triggers it.
+2. **Marble (CEO + CTO, Sat afternoon) already runs the slow lane.** A local collector records the sensor data (mainly key logs, they are cheap) and uploads a ~3 h dump, continuously; their server extracts processes into a database. No public API; they will send us a sample sensor data set.
+3. **So we build the fast lane, and mock the slow lane as a User Routine DB.** The fast lane matches the live window against known User Routines and forecasts the next steps. Say this in the video: "Marble already learns your routines. We built the part that acts on them in the moment."
+4. **The pet is the trigger UI, quiet by default.** Sleeping in the notch = not watching. Out of the notch = watching. Pointing at something while it stands next to the notch = it has a suggestion. No pop-up, no sound: attention by gesture and face.
+5. **Hypothesis: context makes forecasts better.** Division, time, weekday and user habits ("Friday afternoon you book invoices") as features of the match. Not built; say "next" only if shown.
+6. **Show at least one routine the code never saw before** (Flow B posts needed no code change). It proves the fast lane is general, not hard-coded per mock app.
+
+Video beat to add (scene 2a or 3): the pet pops out of the notch when watching starts, then points at the offer. Voice-over: "It does not interrupt you. It points."
+
 ## Open decisions (team, before recording)
 - [x] Flow B (post content): build it as the second test case (2026-12-12 09:20, T0018; replaces the 09:10 teaser decision).
 - [ ] Window job: build it (new task), or show today's per-session mining and the diagram only?

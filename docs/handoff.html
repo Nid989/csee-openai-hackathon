@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet: learnings and hypotheses</title>
+<meta name="claude:search" content="A handoff page for hackathon judges about a desktop pet that watches allowlisted apps, recognises known work routines in a short live window and lets a computer-using agent finish them. It shows the fast and slow lane architecture, hypotheses with tests, what is real versus mocked, and how Langfuse traces changed the design. Map-like colours, a lane diagram up top, tables below.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--sea:light-dark(#bfe3ee,#123341);--ink:light-dark(#13242e,#e6efe9);--soft:light-dark(#4a5a63,#a9bcc4);--line:light-dark(#d9d6c4,#24414f);--brown:light-dark(#a8551b,#e0965c);--mag:light-dark(#d6127e,#ff5fb0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em}html{scroll-padding-top:72px}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--sea);padding:36px 0 28px}
+h1{font-weight:800;font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 12px}
+h2{font-weight:800;font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0 0 14px}
+h3{font-size:18px;margin:18px 0 6px}
+.lead{font-size:18px;max-width:70ch;margin:0}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+svg text{font-family:Overpass,sans-serif;fill:var(--ink)}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+nav .scroll{display:flex;gap:20px;white-space:nowrap;padding:12px 20px;max-width:1240px;margin:0 auto}
+nav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}nav a:hover{color:var(--mag)}
+@media(max-width:900px){nav{position:static}}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+p,li{max-width:72ch}
+.key{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px;margin-top:22px}
+.key div{border-top:3px solid var(--brown);padding-top:10px}
+.key b{display:block;font-size:30px;font-weight:800;color:var(--brown);line-height:1.1}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:800}
+.tag{font-weight:800;font-size:13px;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.real{background:var(--sea)}.mock{background:var(--brown);color:#fff}.no{border:1px solid var(--mag);color:var(--mag)}
+.bars{display:grid;gap:8px;max-width:640px;margin:14px 0}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;background:var(--line);border-radius:3px}.bar i.m{background:var(--mag)}
+.rule{font-size:20px;font-weight:800;color:var(--mag)}
+footer{padding:28px 0;color:var(--soft);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header><div class="w hero">
+ <div>
+  <h1>Marble learns your routines. We built the part that acts on them in the moment.</h1>
+  <p class="lead">Pet watches a short live window in the apps you allow, recognises a known routine, forecasts the next steps, asks, and lets a computer-using agent finish the work. CSEE × OpenAI hackathon, Munich, 11–12 Dec 2026. Track: Marble Cognition, plus the Langfuse challenge.</p>
+ </div>
+ <svg viewBox="0 0 560 330" role="img" aria-label="Sensors feed a fast lane of 5 to 10 minutes. Marble's slow lane over hours feeds User Routines as context. The fast lane triggers the pet, the pet asks, the CUA agent acts.">
+  <rect x="0" y="0" width="560" height="330" rx="10" fill="var(--bg)"/>
+  <g font-size="14">
+   <rect x="16" y="120" width="110" height="88" rx="8" fill="none" stroke="var(--ink)" stroke-width="2"/>
+   <text x="71" y="146" text-anchor="middle" font-weight="800">Sensors</text>
+   <text x="71" y="166" text-anchor="middle" font-size="12">DOM · Excel · AX</text>
+   <text x="71" y="182" text-anchor="middle" font-size="12">clipboard</text>
+   <text x="71" y="198" text-anchor="middle" font-size="12">shot per action</text>
+   <path d="M126 150 C170 150 170 92 214 92" fill="none" stroke="var(--mag)" stroke-width="4"/>
+   <path d="M126 180 C170 180 170 262 214 262" fill="none" stroke="var(--brown)" stroke-width="2" stroke-dasharray="6 5"/>
+   <rect x="214" y="58" width="150" height="70" rx="8" fill="var(--mag)"/>
+   <text x="289" y="88" text-anchor="middle" font-weight="800" fill="#fff" style="fill:#fff">FAST lane</text>
+   <text x="289" y="108" text-anchor="middle" font-size="12" style="fill:#fff">5–10 min live window</text>
+   <rect x="214" y="226" width="150" height="72" rx="8" fill="none" stroke="var(--brown)" stroke-width="2" stroke-dasharray="6 5"/>
+   <text x="289" y="252" text-anchor="middle" font-weight="800">SLOW lane</text>
+   <text x="289" y="270" text-anchor="middle" font-size="12">hours · Marble's server</text>
+   <text x="289" y="286" text-anchor="middle" font-size="12">mocked by our miner</text>
+   <path d="M289 226 L289 134" stroke="var(--brown)" stroke-width="2" marker-end="url(#a)"/>
+   <text x="298" y="184" font-size="12">User Routines</text>
+   <text x="298" y="199" font-size="12">as context</text>
+   <path d="M364 92 L420 92" stroke="var(--mag)" stroke-width="4" marker-end="url(#a)"/>
+   <circle cx="462" cy="92" r="36" fill="var(--sea)"/>
+   <text x="462" y="89" text-anchor="middle" font-weight="800">Pet</text>
+   <text x="462" y="106" text-anchor="middle" font-size="12">points, asks</text>
+   <path d="M462 128 L462 186" stroke="var(--ink)" stroke-width="2" marker-end="url(#a)"/>
+   <rect x="402" y="192" width="122" height="54" rx="8" fill="var(--ink)"/>
+   <text x="463" y="216" text-anchor="middle" font-weight="800" style="fill:var(--bg)">CUA agent</text>
+   <text x="463" y="234" text-anchor="middle" font-size="12" style="fill:var(--bg)">finishes the work</text>
+   <text x="214" y="40" font-size="13" font-weight="600" fill="var(--mag)" style="fill:var(--mag)">what we built</text>
+  </g>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="var(--ink)"/></marker></defs>
+ </svg>
+</div></header>
+
+<nav><div class="scroll">
+ <a href="#arch">Architecture</a><a href="#hyp">Hypotheses</a><a href="#real">Real vs. mocked</a><a href="#privacy">Privacy</a><a href="#ux">UX</a><a href="#langfuse">Langfuse</a><a href="#next">Next</a>
+</div></nav>
+
+<section><div class="w">
+ <h2>Three things to take away</h2>
+ <div class="key">
+  <div><b>Fast lane</b>The open problem is the moment: acting on a known routine while the user is doing it. Marble already does the slow lane.</div>
+  <div><b>UX first</b>Users must take part in building the routine data set, and get a suggestion fast, without being interrupted.</div>
+  <div><b>1 of 62</b>steps of our first "agent" used a model. Langfuse showed it. Every big change after that came from a trace.</div>
+ </div>
+</div></section>
+
+<section id="arch"><div class="w">
+ <h2>The architecture changed after we talked to Marble</h2>
+ <h3>First design: two lanes</h3>
+ <p>The <b>fast lane</b> gets cheap, fast inputs (DOM events, Excel cells, clipboard, a screenshot per key action) and reacts within a 5–10 minute window: about the span a person plans ahead without explicit intent. The <b>slow lane</b> gets everything for hours, removes interruptions (copy, 10 minutes of YouTube, paste is one step, not three) and extracts procedures. A connector gives the fast lane those procedures as context: new triggers, and a faster agent run because the steps are known. The computer-using agent runs only when the fast lane triggers it.</p>
+ <h3>Then: Marble already runs the slow lane</h3>
+ <p>Marble's CEO and CTO told us their local collector records keys, Accessibility data, clipboard and screen, uploads a ~3 hour dump continuously, and their server extracts processes into a database. There is no public API, so we mock that database; they will send us a sample sensor data set.</p>
+ <h3>Now: we build the fast lane</h3>
+ <p>Our own miner (PrefixSpan over the session, zero LLM calls) fills the User Routine database during the demo, in place of Marble's server. The fast lane matches the live window against it and forecasts the next steps.</p>
+</div></section>
+
+<section id="hyp"><div class="w">
+ <h2>Six hypotheses, each with a test</h2>
+ <table class="stack"><thead><tr><th>#</th><th>Hypothesis</th><th>Why we believe it</th><th>How to test</th></tr></thead><tbody id="hyps"></tbody></table>
+</div></section>
+
+<section id="real"><div class="w">
+ <h2>Mock the world, never the intelligence</h2>
+ <p>We worried that mocking ERP, CRM and a LinkedIn-like site misses the point. Our rule: the apps are the environment the agent works in, so mocks are fine there. Perception, matching and execution are real and know no specific app.</p>
+ <table class="stack"><thead><tr><th>Part</th><th>State</th><th>Notes</th></tr></thead><tbody id="parts"></tbody></table>
+ <p><b>The test of generality:</b> a routine the code has never seen must work without a code change. Flow B (posting ideas from Apple Notes) passed it. The next test is Marble's real sensor data.</p>
+ <p><b>Where we could still be hard-coding:</b> a table of known sites in the miner, a recruiting-specific forecast, hand-extracted step screenshots. Fine for a demo; each is a place to check before calling the system general.</p>
+</div></section>
+
+<section id="privacy"><div class="w">
+ <h2>An allowlist is the right privacy default</h2>
+ <ul>
+  <li><b>Opt-in per app and per web origin.</b> Anything else produces zero events, not even its name. Opting in is also a declaration of intent, which removes noise.</li>
+  <li><b>Next: a deny list the user cannot override</b>: password managers (Bitwarden, 1Password, Keychain), banking, secure text fields. Secure fields are already never read.</li>
+  <li><b>Open problem:</b> routines cross apps, and users do not know in advance which ones. Idea: when a pattern runs into an app that is not allowed, the pet asks once, just in time.</li>
+  <li><b>No keystroke logging, no full-screen video.</b> One screenshot per action, of one window, kept 10 minutes in memory.</li>
+ </ul>
+</div></section>
+
+<section id="ux"><div class="w">
+ <h2>The hard part is UX, not detection</h2>
+ <ol>
+  <li><b>Taking part in the data set.</b> Learning Mode on and off; after the session a review card where each step is an <b>Action</b> (the agent does it) or a <b>Review</b> (the user decides), editable and saved as a <b>User Routine</b>. Every accept, edit or "not now" is a label.</li>
+  <li><b>Attention by gesture.</b> The pet sleeps in the notch when it is not watching, comes out when it is, and points at a suggestion while standing next to the notch. No pop-ups, no sound.</li>
+  <li><b>Speed.</b> The offer comes while the task is still in the user's head: local matching in milliseconds, the model only when unsure, drafts written while the offer shows.</li>
+  <li><b>Predictions, not replays.</b> A recorded procedure only says what happened. The recruiting workspace forecasts several steps ahead and asks for an OK per visible step.</li>
+ </ol>
+</div></section>
+
+<section id="langfuse"><div class="w">
+ <h2>Langfuse was for us SO DOPE: it showed our agent was not an agent</h2>
+ <p>Run <code>run-d5d3770c</code>, 62 executed steps, by lane:</p>
+ <div class="bars" id="lanes"></div>
+ <table class="stack"><thead><tr><th>We believed</th><th>The trace showed</th><th>We changed</th></tr></thead><tbody id="finds"></tbody></table>
+ <h3>What makes our use unusual</h3>
+ <ul>
+  <li><b>A flight recorder for a desktop agent:</b> we trace the sensor stream too (observations, Accessibility events, a screenshot per click, the mouse trail), so input and decision sit in one session view.</li>
+  <li><b>The sensor stream becomes a dataset</b> (<code>capture-sessions</code>), so the routine detector can be tested on recorded work.</li>
+  <li><b>The user's reaction is the score:</b> the pet always asks, so "Do all / Next one / Edit / Not now" is a free label on the trace it reacts to.</li>
+  <li><b>Security as scores:</b> draft policy violations, filtered or rejected routines, secrets in prompts, and the Langfuse prompt-injection and PII templates.</li>
+ </ul>
+ <p>Total spend to learn all this: about <b>$8.40</b> over ~160 traces. Details: <code>docs/langfuse-handoff.md</code> and <code>docs/langfuse-review-notes.md</code>.</p>
+</div></section>
+
+<section id="next"><div class="w">
+ <h2>What we would do next</h2>
+ <ol>
+  <li>Replay Marble's sensor data through the fast lane: when does it name the right routine, how many model calls per hour (H1, H2).</li>
+  <li>Add context features and the non-overridable deny list (H4, H5).</li>
+  <li>Connect to Marble's process database instead of our mock, if they open an API.</li>
+  <li>Scores on the agent lane and a Langfuse alert for a lane that never calls the model.</li>
+ </ol>
+</div></section>
+
+<footer><div class="w">Source of truth: <code>docs/handoff.md</code> and <code>docs/langfuse-handoff.md</code> in the team repo; where this page differs, the Markdown wins. All people and companies in the demo data are fictional.</div></footer>
+
+<script>{
+const hyps=[
+ ["H1","A 5–10 min live window is enough to recognise a known routine.","People do not plan further ahead without explicit intent; a known routine shows in its first 2–3 steps.","Replay Marble's sensor data: at which step is the right routine named, how often wrongly?"],
+ ["H2","Detection is code; the LLM decides only when code is unsure.","Per-event LLM matching costs ~$0.3–0.8 per user-hour and lags 0.3–3 s. Local matcher plus one gpt-6-luna call: 8/8 right on a simulated morning, median ~0.8 s.","Same replay: LLM calls per hour, latency to the first offer."],
+ ["H3","Fast and quiet beats smart and loud.","A pop-up costs attention; a wrong one costs trust.","Accept and \"not now\" rate per offer type (user_choice score)."],
+ ["H4","Context improves forecasts: division, time, weekday, habits.","Routines follow calendars: invoices on Friday afternoon.","Not built. Forecast hit rate with and without these features."],
+ ["H5","An app allowlist is the right privacy default.","Opting in declares intent and removes noise; a password manager must never be watched.","See Privacy."],
+ ["H6","Users want forecasts, not replays of the past.","\"Do the next 3 steps\" saves time; a recorded procedure does not.","Recruiting workspace: several steps ahead, OK per visible step."]];
+const parts=[
+ ["Sensor: Chrome DOM events","real","Playwright over CDP, only on allowlisted origins"],
+ ["Sensor: Excel cells, clipboard","real","AppleScript poll and pasteboard; clip content only as an HMAC hash"],
+ ["Sensor: Apple Accessibility","real","Focus, click, menu, window tree; field values as shape and length only"],
+ ["Sensor: screenshot per action","real","Front window of the in-scope app, last 10 min, in memory"],
+ ["Sensor: Notes, PDF invoices","real","Apple Notes and PDFs in Preview as record sources"],
+ ["Sensor: key logs","no","Only shortcuts in the schema; we chose not to log keystrokes"],
+ ["Routine mining (PrefixSpan)","real","Zero LLM calls; found the posting routine with no code change"],
+ ["Fast-lane matcher and forecast","real","Local matcher; gpt-6-luna only when unsure"],
+ ["Computer-using agent","real","gpt-6.2-sol on screenshots, acts in the background, asks at the end"],
+ ["Safety gates","real","Untrusted text wrapped, drafts and routines filtered, irreversible actions need a Review"],
+ ["Slow lane / User Routine DB","mock","Filled by our in-session miner instead of Marble's server"],
+ ["Apps: network site, CRM, ERP, recruiting","mock","Local web apps with resettable state, for a repeatable demo"],
+ ["Data: leads, applicants, invoices","mock","Synthetic, no real people"]];
+const lanes=[["Selector",41],["API",12],["Code pick",6],["Asked human",2],["Model (vision)",1]];
+const finds=[
+ ["An AI agent does the task","14 run-skill traces held 1 model call in total","A CUA lane: the model works from screenshots, no selectors, no APIs"],
+ ["The learned routine drives the run","The model rewrote all 9 steps; code kept only the name","The agent reads the routine as its instructions"],
+ ["Naming the routine is cheap","One call: 14.3 s and 80 % of the run's cost, for two strings","First prompt to slim"],
+ ["The new lane works","83 cua-lane traces with 0 model calls","Fixed in one commit, found by filtering on ERROR"],
+ ["One run is one trace","Every human answer started a new trace","One parent span, one span per question wait"]];
+const label={real:"real",mock:"mocked",no:"not built"};
+document.getElementById('hyps').innerHTML=hyps.map(r=>`<tr>${r.map((c,i)=>`<td>${i?c:`<b>${c}</b>`}</td>`).join('')}</tr>`).join('');
+document.getElementById('parts').innerHTML=parts.map(([a,s,n])=>`<tr><td>${a}</td><td><span class="tag ${s}">${label[s]}</span></td><td>${n}</td></tr>`).join('');
+document.getElementById('lanes').innerHTML=lanes.map(([n,v])=>`<div class="bar"><span>${n}</span><i class="${n.startsWith('Model')?'m':''}" style="width:${Math.max(2,v/41*100)}%"></i><b>${v}</b></div>`).join('');
+document.getElementById('finds').innerHTML=finds.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+}</script>
+</body>
+</html>
