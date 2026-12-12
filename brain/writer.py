@@ -376,6 +376,7 @@ def draft_sop(
 
 class DraftItem(BaseModel):
     record_id: str
+    intent: str = ""  # what the sender wants from this person, worked out before the text
     text: str
 
 

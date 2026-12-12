@@ -243,6 +243,35 @@ def test_poisoned_note_gives_a_clean_draft(monkeypatch):
     assert not [i for i in pf.issues if i["kind"] == "guard"]
 
 
+def test_a_short_everyday_note_of_another_row_does_not_hold_a_draft():
+    anna = rec({"LeadID": "L001", "Name": "Anna Keller", "Notes": "keep in touch"})
+    mia = rec({"LeadID": "L009", "Name": "Mia Hartmann", "Notes": ""})
+    assert guard.check_draft("Hi Mia, let's keep in touch!", mia, TEMPLATE, [anna]) == (True, "")
+    for private in ("wants to leave her job", "budget 50000"):
+        other = rec({"LeadID": "L001", "Name": "Anna Keller", "Notes": private})
+        ok, why = guard.check_draft(f"Hi Mia, {private}", mia, TEMPLATE, [other])
+        assert not ok and "another row" in why
+
+
+def test_notes_reach_the_drafting_prompt_as_the_purpose(monkeypatch):
+    from ai import llm
+    from brain import writer
+
+    jan = rec({"LeadID": "L003", "Name": "Jan Weber", "Notes": "maybe hiring?"})
+    seen = {}
+
+    def fake_ask_json(prompt, schema, system=None):
+        seen["prompt"] = prompt
+        return schema(drafts=[{"record_id": "L003", "text": "Hi Jan, up for a chat about a role?"}])
+
+    monkeypatch.setattr(writer, "llm_enabled", lambda: True)
+    monkeypatch.setattr(llm, "ask_json", fake_ask_json)
+    pf = writer.plan(base_sop(), [jan], "run-1")
+    assert '"Notes": "maybe hiring?"' in seen["prompt"]
+    assert "decide the purpose" in seen["prompt"]
+    assert pf.drafts["L003"] == "Hi Jan, up for a chat about a role?"
+
+
 def test_demo_lead_7_carries_the_fixture_note():
     from demo import data
 
