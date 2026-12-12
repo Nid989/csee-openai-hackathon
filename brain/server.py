@@ -30,6 +30,9 @@ from brain.mining import RoutineCandidate, Session
 from brain.plan import RoutinePlan, build_plan
 from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunReport, Sop
 from brain.skills import SkillStore, add_rule_to_sop
+from review.digest import digest_session
+from review.mine import mine_routine_candidates
+from review.sop import draft_review_sop, save_review_candidate
 from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
 
 TICK_S = 0.25
@@ -228,6 +231,9 @@ class Brain:
         self.offer: dict | None = None  # suggestionId, candidate, key, origin, skill_id, sop_task
         self.run: dict | None = None  # run state, see _approve
         self.done: dict | None = None  # finished discovery run waiting for skills:decision
+        self._review_obs: list[Observation] = []
+        self._review_choices: list[dict] = []
+        self._review_state: dict[str, dict] = {}
         self._last_snapshot = 0.0
         # follow the active allowlisted workbook (live only; tests and replays keep their scope)
         self.workbook_fn = workbook_fn if workbook_fn is not None else (
@@ -272,6 +278,8 @@ class Brain:
             "run:cancel": self._cancel,
             "skill:rule-decision": self._rule_decision,
             "skills:decision": self._skills_decision,
+            "review:list": self._review_list,
+            "review:decision": self._review_decision,
         }
         fn = handlers.get(kind)
         if fn:
@@ -294,10 +302,13 @@ class Brain:
         self.session_id = f"s-{uuid.uuid4().hex[:8]}"
         self.watcher.reset()
         self.watcher.busy = False
+        self._review_obs = []
+        self._review_choices = []
+        self._review_state = {}
         loop = asyncio.get_running_loop()
 
         def emit(obs: Observation) -> None:  # may be called from a sensor thread
-            loop.call_soon_threadsafe(self.watcher.ingest, obs)
+            loop.call_soon_threadsafe(self.ingest, obs)
 
         if self.replay:
             self.tasks.append(asyncio.create_task(self._replay(self.replay)))
@@ -324,6 +335,8 @@ class Brain:
         log("watching off")
 
     def ingest(self, obs: Observation) -> None:
+        if obs.actor == "human":
+            self._review_obs.append(obs)
         self.watcher.ingest(obs)
 
     async def _replay(self, path: str) -> None:
@@ -340,7 +353,7 @@ class Brain:
         for obs in lines:
             due = start + (obs.ts - t0) / speed
             await asyncio.sleep(max(0.0, (due - self.clock()) / 1000))
-            self.watcher.ingest(
+            self.ingest(
                 obs.model_copy(update={"ts": int(due), "session_id": self.session_id})
             )
         log(f"replay of {path} finished")
@@ -381,7 +394,7 @@ class Brain:
             loop = asyncio.get_running_loop()
 
             def emit(obs: Observation) -> None:
-                loop.call_soon_threadsafe(self.watcher.ingest, obs)
+                loop.call_soon_threadsafe(self.ingest, obs)
 
             self.sensor = self.sensor_factory(self.scope, emit, self.session_id)
             if self.sensor:
@@ -493,6 +506,7 @@ class Brain:
         if not offer or msg.get("suggestionId") != offer.get("suggestion_id"):
             return
         choice = msg.get("choice")
+        self._review_choices.append({"key": offer["key"], "choice": choice})
         self.feedback(msg.get("traceId") or offer.get("trace_id"), choice, msg.get("editedText"))
         if choice == "not_now":
             until = self.watcher.mute(offer["key"], self.clock())
@@ -876,6 +890,102 @@ class Brain:
         self.done = None
         self._back_to_watching()
         await self.send({"type": "watch:state", "watching": self.watching})
+
+    # ---- after-review (T0015) ----
+    async def _review_list(self, _msg: dict) -> None:
+        obs = list(self._review_obs or self.watcher.observations)
+        snap = self.watcher.snapshot or await self.refresh_snapshot()
+        choices = list(self._review_choices)
+        session = self.session_id or "review"
+
+        def work():
+            with llm.trace_context(session_id=session, user_id=USER_ID):
+                sessions, breadcrumbs = digest_session(obs, snapshot=snap)
+                mined = mine_routine_candidates(
+                    sessions, breadcrumbs=breadcrumbs, live_offers=choices
+                )
+                return [
+                    (m, draft_review_sop(m, snapshot=snap))
+                    for m in mined
+                ]
+
+        items = await asyncio.to_thread(work)
+        self._review_state = {}
+        routines: list[dict] = []
+        for mined, cand in items:
+            if cand.refused:
+                continue
+            r = mined.routine
+            self._review_state[r.id] = {"mined": mined, "cand": cand, "snapshot": snap}
+            routines.append(
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "summary": r.summary,
+                    "count": len(r.instance_ids),
+                    "totalS": r.total_s,
+                    "offeredLive": r.offered_live,
+                }
+            )
+        await self.send({"type": "review:list", "routines": routines})
+
+    async def _review_decision(self, msg: dict) -> None:
+        rid = msg.get("routineId")
+        decision = msg.get("decision") or msg.get("action")
+        entry = self._review_state.get(rid) if rid else None
+        if not entry or decision not in ("save", "edit", "dismiss"):
+            return
+        mined, cand, snap = entry["mined"], entry["cand"], entry["snapshot"]
+        if decision == "dismiss":
+            self._review_state.pop(rid, None)
+            if cand.trace_id:
+                with contextlib.suppress(Exception):
+                    llm.score("sop_accepted", False, cand.trace_id)
+                    llm.score("sop_edited", False, cand.trace_id)
+            await self.send(
+                {"type": "review:saved", "routineId": rid, "saved": False, "decision": "dismiss"}
+            )
+            return
+
+        is_edit = decision == "edit"
+        saved, updated = save_review_candidate(
+            self.store,
+            cand,
+            mined.sessions,
+            snap,
+            name=msg.get("name"),
+            when_to_use=msg.get("whenToUse") or msg.get("summary"),
+            message_template=msg.get("messageTemplate"),
+        )
+        if cand.trace_id:
+            with contextlib.suppress(Exception):
+                llm.score("sop_accepted", saved is not None, cand.trace_id)
+                llm.score("sop_edited", is_edit, cand.trace_id)
+        if saved is None:
+            await self.send(
+                {
+                    "type": "review:saved",
+                    "routineId": rid,
+                    "saved": False,
+                    "decision": decision,
+                    "refused": True,
+                    "reason": updated.refusal_reason,
+                    "removed": updated.removed,
+                }
+            )
+            return
+        self._review_state.pop(rid, None)
+        log(f"review skill saved: skills/{saved.id}/ (v{saved.version})")
+        await self.send(
+            {
+                "type": "review:saved",
+                "routineId": rid,
+                "saved": True,
+                "decision": decision,
+                "skillId": saved.id,
+                "removed": updated.removed,
+            }
+        )
 
 
 def _values(records: list[SourceRecord]) -> list[str]:

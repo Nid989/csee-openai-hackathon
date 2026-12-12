@@ -2,7 +2,7 @@
 id: T0015
 title: After-review: breadcrumbs to routines to suggested SOPs (saved as skills)
 owner: "@NoFunCode"
-status: doing
+status: done
 priority: medium
 paths: [review/]
 ---
@@ -55,26 +55,34 @@ class Routine(BaseModel):
 Cost: a digest call is about 2k tokens in and 150 out on Luna ($0.1 / $0.5 per MTok) ≈ $0.0003 per task instance.
 
 ## Work packages
-- [ ] **WP-1 Breadcrumbs (Sat 09:00–11:00, fixtures).** `review/digest.py`: TaskInstance → Breadcrumb with `ask_json` on Luna, input through `guard.wrap_untrusted`, `@observe(name="digest-instance")`.
+- [x] **WP-1 Breadcrumbs (Sat 09:00–11:00, fixtures).** `review/digest.py`: TaskInstance → Breadcrumb with `ask_json` on Luna, input through `guard.wrap_untrusted`, `@observe(name="digest-instance")`.
   *Check:* `two-leads` and `noisy` fixtures give one breadcrumb per instance; no raw lead value in any summary (placeholders only).
-- [ ] **WP-2 Routines (Sat 11:00–13:00).** `review/mine.py`: group by `step_keys` (exact, then ≥ 80 % aligned with v3 §15.4 similarity), keep groups with ≥ 2 distinct records, completed only. Luna names the group.
+- [x] **WP-2 Routines (Sat 11:00–13:00).** `review/mine.py`: group by `step_keys` (exact, then ≥ 80 % aligned with v3 §15.4 similarity), keep groups with ≥ 2 distinct records, completed only. Luna names the group.
   *Check:* `two-leads` → 1 routine; `noisy` → 0 routines.
-- [ ] **WP-3 SOP candidate (Sat 13:00–15:00).** `review/sop.py`: Routine → `Skill` candidate (v3 schema), `sop_markdown` rendered in code, `guard.filter_skill` (T0014) removes poisoned parts or refuses.
+- [x] **WP-3 SOP candidate (Sat 13:00–15:00).** `review/sop.py`: Routine → `Skill` candidate (v3 schema), `sop_markdown` rendered in code, `guard.filter_skill` (T0014) removes poisoned parts or refuses.
   *Check:* poisoned fixture (T0014) → poisoned part removed and listed, or candidate refused if the send step is poisoned; clean fixture → valid `Skill` that T0008's recall accepts.
-- [ ] **WP-4 Review list (after M2, needs T0009).** WebSocket `review:list` → list of Routines with summary, count, time; `review:decision {routineId, save|edit|dismiss}` → T0008 store. Scores `sop_accepted` (BOOLEAN), `sop_edited` (BOOLEAN) on the `draft-sop` trace.
+- [x] **WP-4 Review list (after M2, needs T0009).** WebSocket `review:list` → list of Routines with summary, count, time; `review:decision {routineId, save|edit|dismiss}` → T0008 store. Scores `sop_accepted` (BOOLEAN), `sop_edited` (BOOLEAN) on the `draft-sop` trace.
   *Check:* save a routine, restart, the pet recalls it on a fresh sheet (same check as v3 M2).
 - [ ] **WP-5 Showcase (optional, D2).** The review reads breadcrumbs from Langfuse (v2 observations API) instead of local memory.
   *Check:* same review list with Langfuse as the source; falls back to local when the API fails.
 
 ## Needs from others
-- [ ] T0008 @unassigned: `TaskInstance` list per session (completed + abandoned) and a `save_skill(skill)` function in the store, so `review/` reuses them and does not copy them. By Sat 11:00 as a fixture dump is enough.
+- [x] T0008 @unassigned: `TaskInstance` list per session (completed + abandoned) and a `save_skill(skill)` function in the store, so `review/` reuses them and does not copy them. By Sat 11:00 as a fixture dump is enough. (Resolved: `review/` reuses `brain.mining.sessionize`/`prefixspan`/`rank`, `brain.plan.name_routine`, `brain.writer.template_sop`/`skill_md`, and `brain.skills.SkillStore.save`.)
 - [ ] T0009 @unassigned: "Suggested SOPs" list in the skills drawer (WP-4), only after M2.
-- [ ] T0014 @Duysburg: `wrap_untrusted`, `filter_skill`.
+- [ ] T0014 @Duysburg: `wrap_untrusted`, `filter_skill`. (`review/_guard.py` imports them from `ai.guard` when present and falls back locally until T0014 lands.)
 
 ## For others
-- Langfuse names: `digest-instance`, `mine-routines`, `draft-sop`; scores `sop_accepted`, `sop_edited`.
+- Langfuse names: `digest-instance`, `mine-routines`, `draft-sop`; scores `sop_accepted`, `sop_edited` (BOOLEAN).
+- WebSocket message shapes (`brain/server.py` ↔ `app/`):
+  - Client → Brain: `{"type": "review:list"}`
+  - Brain → Client: `{"type": "review:list", "routines": [{"id": str, "name": str, "summary": str, "count": int, "totalS": int, "offeredLive": bool}]}`
+  - Client → Brain: `{"type": "review:decision", "routineId": str, "decision": "save" | "edit" | "dismiss", "name"?: str, "whenToUse"?: str, "messageTemplate"?: str}`
+  - Brain → Client: `{"type": "review:saved", "routineId": str, "saved": bool, "decision": str, "skillId"?: str, "removed"?: list[str], "refused"?: bool, "reason"?: str}`
+- Security guard fallback: `review/_guard.py` imports `wrap_untrusted` and `filter_skill` from `ai.guard` when present, with a local C1 (`<untrusted>` JSON) / C4 (step & template filter) fallback otherwise.
+- Tests: `uv run pytest -q tests/test_review*.py` (all offline).
 
 ## Log
 - 23:45 created from @Duysburg's capture → summarize → patterns → SOP idea, aligned with PLAN_Gerrit.md v3; D1–D3 open
 - 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)
 - 12.12 @NoFunCode claimed (agents act for @NoFunCode)
+- 12.12 @NoFunCode: implemented WP-1..WP-4 in `review/` (`schema.py`, `digest.py`, `mine.py`, `sop.py`, `_guard.py`, `_llm.py`), wired `review:list` and `review:decision` in `brain/server.py`, and added offline tests in `tests/test_review*.py` (WP-5 optional not implemented; `ai/guard.py` fallback active until T0014 merges).
