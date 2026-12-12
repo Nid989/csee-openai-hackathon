@@ -10,7 +10,9 @@ Keys come from .env.
 
 Tracing (no-op unless LANGFUSE_SECRET_KEY is set): every call is a Langfuse generation.
 `@observe(name=...)` nests a step's calls, `trace_context(session_id, user_id)` groups them into
-a session, `score()` attaches feedback, `current_trace_id()` gives the trace to score later.
+a session, `score()` attaches feedback, `current_trace_id()` gives the trace to score later
+(or `new_trace_id()` + `with_trace_id()` to know it before the step runs). Every prompt is checked
+for keys, emails and card numbers: score `secret_in_prompt` (kinds only, never the values).
 LLM_CACHE=on replays answers from .llm-cache/ (rehearse once, then the demo runs offline).
 
 Layout: config.py (provider, models), tracing.py, cache.py, providers/{openai,anthropic}.py,
@@ -26,7 +28,19 @@ from ai import cache, config, decisions
 from ai.config import PROVIDER
 from ai.decisions import Answer, Choice, Predicate, Question, Score
 from ai.providers import anthropic, openai
-from ai.tracing import TRACING, current_trace_id, mask, observe, score, trace_context
+from ai.tracing import (
+    TRACING,
+    add_span,
+    check_prompt,
+    current_observation_id,
+    current_trace_id,
+    mask,
+    new_trace_id,
+    observe,
+    score,
+    trace_context,
+    with_trace_id,
+)
 
 __all__ = [
     "PROVIDER",
@@ -36,14 +50,19 @@ __all__ = [
     "Predicate",
     "Question",
     "Score",
+    "add_span",
     "ask",
     "ask_json",
+    "check_prompt",
+    "current_observation_id",
     "current_trace_id",
     "decide",
     "mask",
+    "new_trace_id",
     "observe",
     "score",
     "trace_context",
+    "with_trace_id",
 ]
 
 
@@ -55,6 +74,7 @@ def _provider():
 def ask(prompt: str, system: str | None = None) -> str:
     """Send one prompt, return the text answer."""
     provider = _provider()
+    check_prompt(system, prompt)
     parts = [PROVIDER, config.model(), "text", system, prompt]
     return cache.cached(parts, lambda: provider.ask(prompt, system))
 
@@ -65,6 +85,7 @@ def ask_json[T: BaseModel](prompt: str, schema: type[T], system: str | None = No
     OpenAI strict mode needs every field typed: no bare `dict` or `list[dict]` in the schema.
     """
     provider = _provider()
+    check_prompt(system, prompt)
     parts = [
         PROVIDER,
         config.model(),
@@ -86,6 +107,7 @@ def decide(
     Use it to pick, judge or rate, never to write text. Answers are keyed by question name.
     """
     images = images or []
+    check_prompt(text)
     payloads = [q.payload() for q in questions]
     parts = [
         config.DECISIONS_MODEL,

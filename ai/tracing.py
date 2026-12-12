@@ -4,6 +4,9 @@
 with trace_context(session_id, user_id):  group traces into a session
 score(name, value, trace_id)              attach feedback or a check result to a trace
 mask(data=...)                            redacts keys, tokens, card numbers, e-mails (T0014 C7)
+new_trace_id() / with_trace_id(id)        know a trace's id before it starts (score it later)
+add_span(name, trace_id, parent_id, ...)  add a late child span to a finished trace
+check_prompt(*texts)                      score secret_in_prompt on the current trace
 """
 
 import contextlib
@@ -61,8 +64,41 @@ def current_trace_id() -> str | None:
     return get_client().get_current_trace_id() if TRACING else None
 
 
-def score(name: str, value: bool | str | float, trace_id: str, comment: str | None = None):
-    """Attach a score to a trace: bool -> BOOLEAN, str -> CATEGORICAL, number -> NUMERIC."""
+def current_observation_id() -> str | None:
+    """Id of the span we are inside (parent for `add_span`)."""
+    return get_client().get_current_observation_id() if TRACING else None
+
+
+def new_trace_id(seed: str | None = None) -> str | None:
+    """A fresh trace id (None when tracing is off). Hand it to `with_trace_id`."""
+    return get_client().create_trace_id(seed=seed) if TRACING else None
+
+
+def with_trace_id(trace_id: str | None) -> dict:
+    """Keyword for an @observe'd root function so it runs under `trace_id` (empty when off)."""
+    return {"langfuse_trace_id": trace_id} if trace_id else {}
+
+
+def add_span(name: str, trace_id: str | None, parent_id: str | None = None, **fields) -> None:
+    """Attach a finished span (input=, output=, metadata=, level=) to a trace that may have ended."""
+    if not (TRACING and trace_id):
+        return
+    context = {"trace_id": trace_id} | ({"parent_span_id": parent_id} if parent_id else {})
+    with get_client().start_as_current_observation(name=name, trace_context=context, **fields):
+        pass
+
+
+def score(
+    name: str,
+    value: bool | str | float,
+    trace_id: str,
+    comment: str | None = None,
+    score_id: str | None = None,
+):
+    """Attach a score to a trace: bool -> BOOLEAN, str -> CATEGORICAL, number -> NUMERIC.
+
+    The same `score_id` again overwrites the earlier score (use it for a value that can change).
+    """
     if not TRACING:
         return
     if isinstance(value, bool):
@@ -72,8 +108,78 @@ def score(name: str, value: bool | str | float, trace_id: str, comment: str | No
     else:
         data_type = "NUMERIC"
     get_client().create_score(
-        name=name, value=value, trace_id=trace_id, data_type=data_type, comment=comment
+        name=name,
+        value=value,
+        trace_id=trace_id,
+        data_type=data_type,
+        comment=comment,
+        score_id=score_id,
     )
+
+
+# ---- secret_in_prompt: code check on the prompt text, before the call ----------------------------
+
+SECRET_PATTERNS = {
+    "api_key": re.compile(
+        r"\b(?:sk|pk|rk)-(?:lf-|proj-|ant-)?[A-Za-z0-9_-]{16,}"
+        r"|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}|\bxox[baprs]-[A-Za-z0-9-]{10,}"
+        r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+        r"|\bBearer\s+[A-Za-z0-9._~+/=-]{20,}"
+        r"|\b(?:api[_-]?key|secret|token|passw(?:or)?d)\b\s*[:=]\s*\S{8,}",
+        re.IGNORECASE,
+    ),
+    "email": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
+    "card_number": re.compile(r"\b(?:\d[ -]?){12,18}\d\b"),
+}
+_found: dict[str, set[str]] = {}  # trace id -> kinds already scored (bounded, see check_prompt)
+
+
+def _luhn(number: str) -> bool:
+    digits = [int(c) for c in number if c.isdigit()]
+    if not 13 <= len(digits) <= 19:
+        return False
+    total = sum(sum(divmod(d * 2, 10)) if i % 2 else d for i, d in enumerate(reversed(digits)))
+    return total % 10 == 0
+
+
+def find_secrets(*texts: str | None) -> list[str]:
+    """Kinds of secret or personal data in the texts: api_key, email, card_number (never values)."""
+    text = "\n".join(t for t in texts if t)
+    kinds = [k for k in ("api_key", "email") if SECRET_PATTERNS[k].search(text)]
+    if any(_luhn(m.group()) for m in SECRET_PATTERNS["card_number"].finditer(text)):
+        kinds.append("card_number")
+    return kinds
+
+
+def check_prompt(*texts: str | None) -> list[str]:
+    """Score `secret_in_prompt` (boolean) on the current trace; the comment names the kinds only.
+
+    Call it with the prompt text before the LLM call. One score per trace, updated when a later
+    call in the same trace adds a new kind. Returns the kinds found. Never raises.
+    """
+    kinds = find_secrets(*texts)
+    if not TRACING:
+        return kinds
+    try:
+        trace_id = current_trace_id()
+        if not trace_id:
+            return kinds
+        known = _found.get(trace_id)
+        if known is not None and set(kinds) <= known:
+            return kinds
+        known = _found[trace_id] = (known or set()) | set(kinds)
+        if len(_found) > 500:
+            _found.pop(next(iter(_found)))
+        score(
+            "secret_in_prompt",
+            bool(known),
+            trace_id,
+            comment=", ".join(sorted(known)) or None,
+            score_id=f"{trace_id}-secret_in_prompt",
+        )
+    except Exception:
+        pass
+    return kinds
 
 
 def record_generation(*, model: str, input, output=None, input_tokens=0, output_tokens=0):
