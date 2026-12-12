@@ -14,7 +14,7 @@ Per `docs/multi-workflow.md`, the pet shows one workflow after another, never mi
 |---|---|---|---|
 | 0:00–0:20 | Hook | A person copying invoice numbers and totals from PDFs into an ERP form, one by one | Same pain as the outreach story |
 | 0:20–0:40 | Problem and promise | Title card: "Marble learns the routine and finishes it with you." | |
-| 0:40–1:10 | Stays out of the way | Mail open, notch grey "Paused". Then Preview opens an invoice folder and the notch wakes | "Stay quiet otherwise" |
+| 0:40–1:10 | Stays out of the way | Mail open, the pet watches but stays quiet: nothing it knows (no "Paused" since 2026-12-12). Then Preview opens an invoice folder and the notch wakes | "Stay quiet otherwise" |
 | 1:10–1:50 | **Workflow 1, Notice** | Two invoices booked by hand. Overlay shows the triggers (copy from Preview, paste into ERP field, click Book) | Real computer use |
 | 1:50–2:20 | **Workflow 1, Offer** | Cat asks "Book the other 4 invoices?". Card says "Invoice → ERP" | Names the workflow |
 | 2:20–2:50 | **Workflow 1, Ask and verify** | Preflight: invoice 5 has no total, flagged. "Nordlicht GmbH" appears twice, parked for a choice. Approve. Run at real speed. ERP shows Booked, folder sidecar says Booked | Verified in the ERP |
@@ -34,7 +34,7 @@ Per `docs/multi-workflow.md`, the pet shows one workflow after another, never mi
 - Fallback: show the ERP run as a recorded cut, or keep HR as a short section.
 
 ## The story in one line
-Marble watches your work in allowlisted apps, notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into a User Routine you can refine and reuse.
+Marble watches your work in your apps (never in a password manager), notices a routine, asks before it acts, does the rest while you watch, explains it, and turns it into a User Routine you can refine and reuse.
 
 ## Who we follow: Lea, Office Manager at ACME
 Added 2026-12-12 (@nikibecky), to confirm with @Duysburg. It gives the two workflows of the current plan above (ERP, then HR) one person and one thread; times and shots are in that table.
@@ -76,7 +76,7 @@ Say "User Routine", never "SOP", on screen and in the voice-over. Code and older
 ## Use case and setup
 - **Many data points.** Marble ingests Excel cells (Flow A), notes (Flow B), browser DOM, clicks and typed values. The video shows at least two sources.
 - **Irreversible actions are tagged.** Sending a message and publishing a post are tagged `irreversible` and run only after approval.
-- **Allowlist first.** Marble only sees and automates apps on the allowlist (`Scope.origins` + allowlisted apps in `sensor/observer.py`). Everything else: grey dot "Paused", nothing recorded.
+- **Deny list, not allowlist (since 2026-12-12 20:02).** The allowlist and the "Paused" state were removed (@erik): every app is observed while Assist me is on. Password managers never are (`sensor/deny.py`): no events, no screenshot, not even their name. Old text: Marble only sees and automates apps on the allowlist. Everything else: grey dot "Paused", nothing recorded.
 - **App in the video:** our LinkedIn mock (`demo/mock-linkedin`, :8790) + Excel (`demo/leads.xlsx`).
 - **Flow A, outreach (main):** send messages to leads from the Excel sheet. Exists end to end (`DEMO.md` live script).
 - **Flow B, post content (second test case, T0018):** post ideas from **Apple Notes** (folder "Post ideas", data ingestion beyond spreadsheets) → feed → "Start a post" → paste → "Post" → "Posted". Decided 2026-12-12 09:20 (@Duysburg), replaces the teaser. Built: mock feed, Notes source, tagging, executor; full live run still to rehearse.
@@ -92,7 +92,7 @@ Status: ✅ exists · 🟡 planned in a task · ❌ gap
 | # | Time | Step | On screen | Voice-over (draft) | Status |
 |---|---|---|---|---|---|
 | 0 | 0:00–0:15 | Hook | Split screen Excel / LinkedIn mock. A person copies a name, searches, messages, writes "Sent". Clock fast-forwards. | "10 leads a day. Copy, search, open, message, mark as sent. Every day. Nobody writes this routine down." | ✅ |
-| 1 | 0:15–0:30 | Allowlist | Tray menu or settings: "Enabled apps: Excel, LinkedIn". Switch to Mail → notch shows grey "Paused". | "Marble only works in the apps you allow. Everything else stays private." | ✅ scope in code / ❌ allowlist view (none in tray yet; fallback: show the scope in the config) / 🟡 Paused UI (T0016 WP-3) |
+| 1 | 0:15–0:30 | Never watched | Open Bitwarden next to the work apps; cut to the Langfuse session: no event, no screenshot from it. (Allowlist and "Paused" removed 2026-12-12.) | "Marble never looks into your password manager. Not even its name is recorded." | ✅ scope in code / ❌ allowlist view (none in tray yet; fallback: show the scope in the config) / 🟡 Paused UI (T0016 WP-3) |
 | 2a | 0:30–0:50 | **Notice** | Toggle "Start learning". Notch: red dot "Learning", `00:42 · 12 steps`. I do lead 1 and 2 by hand, then post 2 ideas from the notes app. Small overlay labels each trigger as it fires: `click`, `DOM change`, `text commit`. | "Learning mode on. Marble does not record video. It listens to triggers: clicks, DOM changes, values you type, in Excel, in your notes, in the browser." | ✅ triggers / ✅ notes source (T0018) / 🟡 toggle + counter (T0016 WP-3) / ❌ trigger overlay (optional, editing only) |
 | 2b | 0:50–1:05 | **Recall** | Cut to Langfuse: session with `pet-suggestion` → `detect-pattern` → `gate`. Then a simple diagram: events → windows → PrefixSpan → candidate → LLM names it. | "Detection is plain code over fixed windows of events. Only a found candidate goes to the model, once. Every step is a trace in Langfuse." | ✅ traces / 🟡 window runner (see design below) |
 | 3 | 1:05–1:35 | **Ask** | The cat in the notch, speech bubble: *"You did this for 2. Do the other 8?"* The nudge card lists the proposed actions (8 drafts, 1 flagged). Approve. The **marble cursor** (highlighted) moves fast through LinkedIn and Excel. | "The pet asks first. The nudge shows exactly what it will do. When it runs, the marble cursor shows where it acts." | ✅ (T0009, T0010) |

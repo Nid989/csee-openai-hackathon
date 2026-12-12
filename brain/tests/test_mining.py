@@ -106,30 +106,61 @@ def test_prefixspan_respects_max_gap():
     assert patterns[0].support == 2
 
 
-def test_sessionize_cuts_at_idle_gaps_and_app_switches():
+def test_sessionize_cuts_at_idle_gaps_and_after_outcomes():
     obs = [
         # Round 1: spreadsheet -> browser -> outcome
-        _obs("o1", 1_000, "click", EXCEL, role="cell", label="Anna Roth",
-             record_ref={"record_id": "L1", "field": "Name"}),
-        _obs("o2", 2_000, "copy", EXCEL, role="cell", label="Anna Roth",
-             clip_hash="c1", record_ref={"record_id": "L1", "field": "Name"}),
+        _obs(
+            "o1",
+            1_000,
+            "click",
+            EXCEL,
+            role="cell",
+            label="Anna Roth",
+            record_ref={"record_id": "L1", "field": "Name"},
+        ),
+        _obs(
+            "o2",
+            2_000,
+            "copy",
+            EXCEL,
+            role="cell",
+            label="Anna Roth",
+            clip_hash="c1",
+            record_ref={"record_id": "L1", "field": "Name"},
+        ),
         _obs("o3", 2_500, "focus", BROWSER, role=""),  # noise dropped
-        _obs("o4", 3_000, "click", BROWSER, actor="agent",
-             role="button", label="Ignored"),  # agent dropped
+        _obs(
+            "o4", 3_000, "click", BROWSER, actor="agent", role="button", label="Ignored"
+        ),  # agent dropped
         _obs("o5", 4_000, "paste", BROWSER, role="textfield", label="Search", clip_hash="c1"),
         _obs("o6", 5_000, "outcome", BROWSER, role="", outcome={"state": "verified"}),
         # Switch back to start app (spreadsheet) after completed outcome -> CUT!
-        _obs("o7", 6_000, "click", EXCEL, role="cell", label="David Brandt",
-             record_ref={"record_id": "L2", "field": "Name"}),
-        _obs("o8", 7_000, "copy", EXCEL, role="cell", label="David Brandt",
-             clip_hash="c2", record_ref={"record_id": "L2", "field": "Name"}),
-        # Switch leaving allowlist ("other") -> CUT!
+        _obs(
+            "o7",
+            6_000,
+            "click",
+            EXCEL,
+            role="cell",
+            label="David Brandt",
+            record_ref={"record_id": "L2", "field": "Name"},
+        ),
+        _obs(
+            "o8",
+            7_000,
+            "copy",
+            EXCEL,
+            role="cell",
+            label="David Brandt",
+            clip_hash="c2",
+            record_ref={"record_id": "L2", "field": "Name"},
+        ),
+        # Switch to another app: no cut since the allowlist was removed (2026-12-12)
         _obs("o9", 8_000, "click", OTHER, role="button", label="Finder"),
         # Idle gap >= 30000ms -> CUT!
         _obs("o10", 40_000, "click", BROWSER, role="button", label="Later"),
     ]
     sessions = sessionize(obs, gap_ms=30_000)
-    assert len(sessions) == 4
+    assert len(sessions) == 3
 
     assert [o.id for o in sessions[0].observations] == ["o1", "o2", "o5", "o6"]
     assert sessions[0].start_ts == 1_000
@@ -137,9 +168,8 @@ def test_sessionize_cuts_at_idle_gaps_and_app_switches():
     assert sessions[0].duration == 4_000
     assert len(sessions[0].tokens) == 4
 
-    assert [o.id for o in sessions[1].observations] == ["o7", "o8"]
-    assert [o.id for o in sessions[2].observations] == ["o9"]
-    assert [o.id for o in sessions[3].observations] == ["o10"]
+    assert [o.id for o in sessions[1].observations] == ["o7", "o8", "o9"]
+    assert [o.id for o in sessions[2].observations] == ["o10"]
 
 
 def test_event_token_uses_testid_and_masks_values():
@@ -181,29 +211,63 @@ def test_event_token_uses_testid_and_masks_values():
 def test_extract_params_varying_name_and_constant_button():
     s1 = [
         _obs(
-            "1a", 1000, "copy", EXCEL, role="cell", label="Anna Roth",
+            "1a",
+            1000,
+            "copy",
+            EXCEL,
+            role="cell",
+            label="Anna Roth",
             clip_hash="c1",
             record_ref={"source_id": "excel:leads.xlsx!Leads", "record_id": "L1", "field": "Name"},
         ),
         _obs(
-            "1b", 2000, "paste", BROWSER, role="textfield",
-            label="Search people", clip_hash="c1",
+            "1b",
+            2000,
+            "paste",
+            BROWSER,
+            role="textfield",
+            label="Search people",
+            clip_hash="c1",
         ),
-        _obs("1c", 3000, "click", BROWSER, role="button", label="Message",
-             hints={"testid": "message-button"}),
+        _obs(
+            "1c",
+            3000,
+            "click",
+            BROWSER,
+            role="button",
+            label="Message",
+            hints={"testid": "message-button"},
+        ),
     ]
     s2 = [
         _obs(
-            "2a", 40_000, "copy", EXCEL, role="cell", label="David Brandt",
+            "2a",
+            40_000,
+            "copy",
+            EXCEL,
+            role="cell",
+            label="David Brandt",
             clip_hash="c2",
             record_ref={"source_id": "excel:leads.xlsx!Leads", "record_id": "L2", "field": "Name"},
         ),
         _obs(
-            "2b", 41_000, "paste", BROWSER, role="textfield",
-            label="Search people", clip_hash="c2",
+            "2b",
+            41_000,
+            "paste",
+            BROWSER,
+            role="textfield",
+            label="Search people",
+            clip_hash="c2",
         ),
-        _obs("2c", 42_000, "click", BROWSER, role="button", label="Message",
-             hints={"testid": "message-button"}),
+        _obs(
+            "2c",
+            42_000,
+            "click",
+            BROWSER,
+            role="button",
+            label="Message",
+            hints={"testid": "message-button"},
+        ),
     ]
     sessions = sessionize(s1 + s2, gap_ms=30_000)
     patterns = prefixspan([s.tokens for s in sessions], min_support=2, min_len=3)
@@ -233,9 +297,9 @@ def test_rank_orders_by_frequency_times_duration_and_drops_subsets():
     sessions = [
         make_session(0, ["t1", "t2", "t3", "t4"], 30_000),  # 30s
         make_session(1, ["t1", "t2", "t3", "t4"], 30_000),  # 30s -> support 2 * 30s = 60
-        make_session(2, ["x1", "x2", "x3"], 5_000),         # 5s
-        make_session(3, ["x1", "x2", "x3"], 5_000),         # 5s
-        make_session(4, ["x1", "x2", "x3"], 5_000),         # 5s -> support 3 * 5s = 15
+        make_session(2, ["x1", "x2", "x3"], 5_000),  # 5s
+        make_session(3, ["x1", "x2", "x3"], 5_000),  # 5s
+        make_session(4, ["x1", "x2", "x3"], 5_000),  # 5s -> support 3 * 5s = 15
     ]
     p_long = Pattern(
         tokens=["t1", "t2", "t3", "t4"],
@@ -312,17 +376,47 @@ def test_match_prefix_after_2_and_3_steps_and_none_on_tie():
 def test_password_observations_never_reach_tokens_or_params():
     obs = [
         _obs("p1", 1000, "click", BROWSER, role="textfield", label="Username", text="alice"),
-        _obs("p2", 2000, "text_commit", BROWSER, role="textfield", label="Password",
-             hints={"type": "password", "testid": "login-password"}, text="s3cr3t!"),
-        _obs("p3", 3000, "text_commit", BROWSER, role="password", label="Account secret",
-             text="[REDACTED]"),
+        _obs(
+            "p2",
+            2000,
+            "text_commit",
+            BROWSER,
+            role="textfield",
+            label="Password",
+            hints={"type": "password", "testid": "login-password"},
+            text="s3cr3t!",
+        ),
+        _obs(
+            "p3",
+            3000,
+            "text_commit",
+            BROWSER,
+            role="password",
+            label="Account secret",
+            text="[REDACTED]",
+        ),
         _obs("p4", 4000, "click", BROWSER, role="button", label="Sign in"),
         # Second session with different password
         _obs("p5", 50_000, "click", BROWSER, role="textfield", label="Username", text="bob"),
-        _obs("p6", 51_000, "text_commit", BROWSER, role="textfield", label="Password",
-             hints={"type": "password", "testid": "login-password"}, text="hunter2"),
-        _obs("p7", 52_000, "text_commit", BROWSER, role="textfield", label="Enter passcode",
-             text="999999"),
+        _obs(
+            "p6",
+            51_000,
+            "text_commit",
+            BROWSER,
+            role="textfield",
+            label="Password",
+            hints={"type": "password", "testid": "login-password"},
+            text="hunter2",
+        ),
+        _obs(
+            "p7",
+            52_000,
+            "text_commit",
+            BROWSER,
+            role="textfield",
+            label="Enter passcode",
+            text="999999",
+        ),
         _obs("p8", 53_000, "click", BROWSER, role="button", label="Sign in"),
     ]
     assert event_token(obs[1]) == ""
@@ -370,8 +464,15 @@ def test_result_testids_with_profile_ids_and_blur_commits_tokenize_alike():
     assert event_token(a) == event_token(b) == "browser|click|link:result-<item>"
     # the message field's blur commit stamped right after the Send click goes before it
     send = _obs("s", 1_000, "click", BROWSER, role="button", hints={"testid": "send-button"})
-    commit = _obs("c", 1_040, "text_commit", BROWSER, role="textfield", text="Hi",
-                  hints={"testid": "message-input"})
+    commit = _obs(
+        "c",
+        1_040,
+        "text_commit",
+        BROWSER,
+        role="textfield",
+        text="Hi",
+        hints={"testid": "message-input"},
+    )
     toks = sessionize([send, commit])[0].tokens
     assert toks == [
         "browser|text_commit|textfield:message-input",

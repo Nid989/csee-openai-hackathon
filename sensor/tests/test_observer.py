@@ -133,15 +133,17 @@ def test_scope_filtering_and_dom_payload_mapper() -> None:
     key = derive_session_key("sess-1")
 
     assert is_url_in_scope("http://127.0.0.1:8790/profile/jan", scope.origins) is True
-    assert is_url_in_scope("http://127.0.0.1:9999/profile/jan", scope.origins) is False
-    assert is_url_in_scope("https://www.linkedin.com/in/jan", scope.origins) is False
-    assert is_url_in_scope("http://127.0.0.1:8790/", []) is False
+    # No allowlist since 2026-12-12: every site is in scope except the vaults in sensor/deny.py.
+    assert is_url_in_scope("http://127.0.0.1:9999/profile/jan", scope.origins) is True
+    assert is_url_in_scope("http://127.0.0.1:8790/", []) is True
+    assert is_url_in_scope("https://vault.bitwarden.com/#/vault", scope.origins) is False
+    assert is_url_in_scope("https://my.1password.com/", scope.origins) is False
 
-    # Out-of-scope origin produces None
+    # A password-manager vault produces None
     blocked = map_dom_payload_to_observation(
         {
             "kind": "click",
-            "url": "https://mail.google.com/mail/u/0/",
+            "url": "https://vault.bitwarden.com/#/vault",
             "target": {"role": "button", "label": "Send", "hints": {"testid": "send"}},
         },
         scope=scope,
@@ -189,7 +191,7 @@ def test_scope_filtering_and_dom_payload_mapper() -> None:
 def test_focus_excel_copy_diff_and_agent_actor() -> None:
     async def _run() -> None:
         events: list[Observation] = []
-        frontmost: list[tuple[str, str]] = [("com.apple.finder", "Finder")]
+        frontmost: list[tuple[str, str]] = [("com.bitwarden.desktop", "Bitwarden")]
         pb_count = [10]
         clip_value = ["Jan Weber\r"]
 
@@ -199,9 +201,7 @@ def test_focus_excel_copy_diff_and_agent_actor() -> None:
                 ["L01", "Jan Weber", status_val],
                 ["L02", "Lena Fischer", ""],
             ]
-            snap, h_row, col_headers = build_snapshot_from_grid(
-                "leads.xlsx", "Leads", 1, 1, grid
-            )
+            snap, h_row, col_headers = build_snapshot_from_grid("leads.xlsx", "Leads", 1, 1, grid)
             return ExcelLiveState(
                 workbook_name="leads.xlsx",
                 sheet_name="Leads",
@@ -228,7 +228,7 @@ def test_focus_excel_copy_diff_and_agent_actor() -> None:
         sensor._baseline_pb_count = pb_count[0]
         sensor._last_pb_count = pb_count[0]
 
-        # 1. Out-of-scope Finder + copy in Finder -> zero events
+        # 1. Password manager in front + copy in it -> zero events (sensor/deny.py)
         sensor.poll_focus_once()
         pb_count[0] += 1
         await sensor.poll_excel_once()
@@ -255,8 +255,8 @@ def test_focus_excel_copy_diff_and_agent_actor() -> None:
         assert events[-1].record_ref == events[1].record_ref
         assert events[-1].actor == "human"
 
-        # 4. Switch to Slack (not allowlisted) -> zero focus events; back to Chrome -> focus
-        frontmost[0] = ("com.tinyspeck.slackmacgap", "Slack")
+        # 4. Switch to 1Password (deny list) -> zero focus events; back to Chrome -> focus
+        frontmost[0] = ("com.1password.1password", "1Password")
         sensor.poll_focus_once()
         assert len(events) == 3
         frontmost[0] = ("com.google.Chrome", "Google Chrome")
@@ -300,14 +300,21 @@ async def _launch_headless_cdp_browser(pw: Playwright, cdp_port: int) -> Browser
             return None
 
 
-def test_dom_observer_end_to_end_over_cdp() -> None:
+def test_dom_observer_end_to_end_over_cdp(monkeypatch) -> None:
+    # Every site is in scope now; the out page stands in for a password-manager vault.
+    import sensor.deny
+    import sensor.observer
+
+    monkeypatch.setattr(sensor.deny, "NEVER_HOSTS", ("localhost",))
+    monkeypatch.setattr(sensor.observer, "NEVER_HOSTS", ("localhost",))
+
     async def _run() -> None:
         in_server, in_port = _start_http_server()
         out_server, out_port = _start_http_server()
         cdp_port = _free_port()
 
         in_origin = f"http://127.0.0.1:{in_port}"
-        out_origin = f"http://127.0.0.1:{out_port}"
+        out_origin = f"http://localhost:{out_port}"
 
         try:
             async with async_playwright() as pw:
@@ -438,9 +445,7 @@ def test_dom_observer_end_to_end_over_cdp() -> None:
                         }
 
                         # Confirm zero events ever came from out_origin
-                        assert all(
-                            e.url is None or e.url.startswith(in_origin) for e in events
-                        )
+                        assert all(e.url is None or e.url.startswith(in_origin) for e in events)
                     finally:
                         await sensor.stop()
                 finally:
@@ -467,20 +472,34 @@ async def _wait_for(predicate: object, timeout: float = 3.0) -> None:
 def test_excel_copy_seen_after_switching_to_chrome_still_counts() -> None:
     """Cmd+C in Excel, then straight to Chrome before the next ~0.85 s poll: still an Excel copy
     of the selected cell. A different clipboard text after leaving Excel is not."""
+
     async def _run() -> None:
         events: list[Observation] = []
         front = [("com.microsoft.Excel", "Microsoft Excel")]
         pb = [10]
         clip = ["Jan Weber"]
         snap, h_row, headers = build_snapshot_from_grid(
-            "leads.xlsx", "Leads", 1, 1, [["LeadID", "Name"], ["L01", "Jan Weber"]])
+            "leads.xlsx", "Leads", 1, 1, [["LeadID", "Name"], ["L01", "Jan Weber"]]
+        )
         state = ExcelLiveState(
-            workbook_name="leads.xlsx", sheet_name="Leads", is_front_workbook=True,
-            sel_row=2, sel_col=2, header_row=h_row, col_headers=headers, snapshot=snap)
+            workbook_name="leads.xlsx",
+            sheet_name="Leads",
+            is_front_workbook=True,
+            sel_row=2,
+            sel_col=2,
+            header_row=h_row,
+            col_headers=headers,
+            snapshot=snap,
+        )
         sensor = SensorImpl(
-            Scope(workbook="leads.xlsx", sheet="Leads", origins=[]), events.append, "sess-late",
-            clipboard_reader=lambda: clip[0], frontmost_provider=lambda: front[0],
-            pasteboard_count_provider=lambda: pb[0], excel_poller=lambda: state)
+            Scope(workbook="leads.xlsx", sheet="Leads", origins=[]),
+            events.append,
+            "sess-late",
+            clipboard_reader=lambda: clip[0],
+            frontmost_provider=lambda: front[0],
+            pasteboard_count_provider=lambda: pb[0],
+            excel_poller=lambda: state,
+        )
         sensor._running = True
         sensor._baseline_pb_count = sensor._last_pb_count = pb[0]
         await sensor.poll_excel_once()  # selection of B2
@@ -501,25 +520,39 @@ def test_excel_copy_seen_after_switching_to_chrome_still_counts() -> None:
 
 def test_excel_copy_is_stamped_when_seen_not_after_the_sheet_read() -> None:
     """The sheet read takes ~0.45 s; a Chrome click in that time must still sort after the copy."""
+
     async def _run() -> None:
         events: list[Observation] = []
         pb = [10]
         snap, h_row, headers = build_snapshot_from_grid(
-            "leads.xlsx", "Leads", 1, 1, [["LeadID", "Name"], ["L01", "Jan Weber"]])
+            "leads.xlsx", "Leads", 1, 1, [["LeadID", "Name"], ["L01", "Jan Weber"]]
+        )
         state = ExcelLiveState(
-            workbook_name="leads.xlsx", sheet_name="Leads", is_front_workbook=True,
-            sel_row=2, sel_col=2, header_row=h_row, col_headers=headers, snapshot=snap)
+            workbook_name="leads.xlsx",
+            sheet_name="Leads",
+            is_front_workbook=True,
+            sel_row=2,
+            sel_col=2,
+            header_row=h_row,
+            col_headers=headers,
+            snapshot=snap,
+        )
         seen: list[int] = []
 
         def slow_poll() -> ExcelLiveState:
             time.sleep(0.05)
             seen.append(int(time.time() * 1000))  # a Chrome click would land about here
             return state
+
         sensor = SensorImpl(
-            Scope(workbook="leads.xlsx", sheet="Leads", origins=[]), events.append, "sess-ts",
+            Scope(workbook="leads.xlsx", sheet="Leads", origins=[]),
+            events.append,
+            "sess-ts",
             clipboard_reader=lambda: "Jan Weber",
             frontmost_provider=lambda: ("com.microsoft.Excel", "Microsoft Excel"),
-            pasteboard_count_provider=lambda: pb[0], excel_poller=slow_poll)
+            pasteboard_count_provider=lambda: pb[0],
+            excel_poller=slow_poll,
+        )
         sensor._running = True
         sensor._baseline_pb_count = sensor._last_pb_count = pb[0]
         pb[0] += 1

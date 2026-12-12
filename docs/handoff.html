@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pet: learnings and hypotheses</title>
-<meta name="claude:search" content="A handoff page for hackathon judges about a desktop pet that watches allowlisted apps, recognises known work routines in a short live window and lets a computer-using agent finish them. It shows the fast and slow lane architecture, hypotheses with tests, what is real versus mocked, and how Langfuse traces changed the design. Map-like colours, a lane diagram up top, tables below.">
+<meta name="claude:search" content="A handoff page for hackathon judges about a desktop pet that watches the user's apps (never password managers), recognises known work routines in a short live window and lets a computer-using agent finish them. It shows the fast and slow lane architecture, hypotheses with tests, what is real versus mocked, and how Langfuse traces changed the design. Map-like colours, a lane diagram up top, tables below.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -48,7 +48,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
 <header><div class="w hero">
  <div>
   <h1>Marble learns your routines. We built the part that acts on them in the moment.</h1>
-  <p class="lead">Pet watches a short live window in the apps you allow, recognises a known routine, forecasts the next steps, asks, and lets a computer-using agent finish the work. CSEE × OpenAI hackathon, Munich, 11–12 Dec 2026. Track: Marble Cognition, plus the Langfuse challenge.</p>
+  <p class="lead">Pet watches a short live window in your apps (never in a password manager), recognises a known routine, forecasts the next steps, asks, and lets a computer-using agent finish the work. CSEE × OpenAI hackathon, Munich, 11–12 Dec 2026. Track: Marble Cognition, plus the Langfuse challenge.</p>
  </div>
  <svg viewBox="0 0 560 330" role="img" aria-label="Sensors feed a fast lane of 5 to 10 minutes. Marble's slow lane over hours feeds User Routines as context. The fast lane triggers the pet, the pet asks, the CUA agent acts.">
   <rect x="0" y="0" width="560" height="330" rx="10" fill="var(--bg)"/>
@@ -156,12 +156,12 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
 </div></section>
 
 <section id="privacy"><div class="w">
- <h2>An allowlist is the right privacy default</h2>
+ <h2>Password managers are never watched</h2>
  <ul>
-  <li><b>Opt-in per app and per web origin.</b> Anything else produces zero events, not even its name. Opting in is also a declaration of intent, which removes noise.</li>
-  <li><b>Next: a deny list the user cannot override</b>: password managers (Bitwarden, 1Password, Keychain), banking, secure text fields. Secure fields are already never read.</li>
-  <li><b>Open problem:</b> routines cross apps, and users do not know in advance which ones. Idea: when a pattern runs into an app that is not allowed, the pet asks once, just in time.</li>
-  <li><b>Capture is never hidden.</b> Like the camera light on Apple devices, the pet in the notch's left ear is in colour for as long as anything is recorded, grey when nothing is. That is the condition for key logging (planned): only allowed apps, never secure fields, only while the pet is visible.</li>
+  <li><b>We built an opt-in allowlist and removed it for the demo.</b> Apps outside the list paused recording, and "Paused" read as "Assist me stopped". Routines also cross apps, so users cannot know in advance which apps to allow. Now every app is observed while Assist me is on.</li>
+  <li><b>A deny list no setting can lift:</b> Bitwarden, 1Password, Keychain Access, the Passwords app, KeePassXC and the Bitwarden and 1Password web vaults produce zero events, no screenshot, not even their name. Secure text fields elsewhere are never read.</li>
+  <li><b>For a product we would bring opt-in back</b> with a better UX: the pet asks once, just in time, when a pattern runs into a new app.</li>
+  <li><b>Capture is never hidden.</b> Like the camera light on Apple devices, the pet in the notch's left ear is in colour for as long as anything is recorded, grey when nothing is. That is the condition for key logging (planned): never denied apps or secure fields, only while the pet is visible.</li>
   <li><b>No full-screen video.</b> One screenshot per action, of one window, kept 10 minutes in memory; while Learning Mode records, also sent to our Langfuse project as trace media.</li>
  </ul>
 </div></section>
@@ -219,13 +219,13 @@ const hyps=[
  ["H2","Detection is code; the LLM decides only when code is unsure.","Per-event LLM matching costs ~$0.3–0.8 per user-hour and lags 0.3–3 s. Local matcher plus one gpt-6-luna call: 8/8 right on a simulated morning, median ~0.8 s.","Same replay: LLM calls per hour, latency to the first offer."],
  ["H3","Fast and quiet beats smart and loud.","A pop-up costs attention; a wrong one costs trust.","Accept and \"not now\" rate per offer type (user_choice score)."],
  ["H4","Context improves forecasts: division, time, weekday, habits.","Routines follow calendars: invoices on Friday afternoon.","Not built. Forecast hit rate with and without these features."],
- ["H5","An app allowlist is the right privacy default.","Opting in declares intent and removes noise; a password manager must never be watched.","See Privacy."],
+ ["H5","Opt-in per app is the right privacy default for a product.","Opting in declares intent and removes noise; a password manager must never be watched.","Built, then removed for the demo: \"Paused\" read as broken. See Privacy."],
  ["H6","Users want forecasts, not replays of the past.","\"Do the next 3 steps\" saves time; a recorded procedure does not.","Recruiting workspace: several steps ahead, OK per visible step."]];
 const parts=[
- ["Sensor: Chrome DOM events","real","Playwright over CDP, only on allowlisted origins"],
+ ["Sensor: Chrome DOM events","real","Playwright over CDP, every site except password-manager vaults"],
  ["Sensor: Excel cells, clipboard","real","AppleScript poll and pasteboard; clip content only as an HMAC hash"],
  ["Sensor: Apple Accessibility","real","Focus, click, menu, window tree; field values as shape and length only"],
- ["Sensor: screenshot per action","real","Front window of the in-scope app, last 10 min, in memory"],
+ ["Sensor: screenshot per action","real","Front window only, never a password manager, last 10 min, in memory"],
  ["Sensor: Notes, PDF invoices","real","Apple Notes and PDFs in Preview as record sources"],
  ["Sensor: key logs","no","Planned: the cheapest signal, only while the pet shows that it records"],
  ["Routine mining (PrefixSpan)","real","Zero LLM calls; found the posting routine with no code change"],

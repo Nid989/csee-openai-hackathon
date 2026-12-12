@@ -29,9 +29,13 @@ def test_allowlist_defaults_and_round_trip(tmp_path):
     a = Allowlist(tmp_path, DEFAULT, WBS)
     assert a.get()["origins"] == ["http://127.0.0.1:8790"]
     assert a.scope() == Scope(workbook="leads.xlsx", origins=["http://127.0.0.1:8790"])
-    saved = a.set({"apps": {"chrome": True, "excel": False, "notes": True},
-                   "origins": ["https://Example.com/path", "http://127.0.0.1:8790"],
-                   "workbooks": WBS})
+    saved = a.set(
+        {
+            "apps": {"chrome": True, "excel": False, "notes": True},
+            "origins": ["https://Example.com/path", "http://127.0.0.1:8790"],
+            "workbooks": WBS,
+        }
+    )
     assert saved["origins"] == ["https://example.com", "http://127.0.0.1:8790"]
     b = Allowlist(tmp_path, DEFAULT, WBS)  # a new launch reads the file, not the env
     assert b.get() == saved
@@ -41,8 +45,12 @@ def test_allowlist_defaults_and_round_trip(tmp_path):
 
 def test_allowlist_rejects_bad_entries(tmp_path):
     a = Allowlist(tmp_path, DEFAULT, WBS)
-    for bad in [{"origins": ["example.com"]}, {"origins": ["javascript:alert(1)"]},
-                {"workbooks": ["../etc/passwd"]}, {"origins": [f"http://h{i}" for i in range(11)]}]:
+    for bad in [
+        {"origins": ["example.com"]},
+        {"origins": ["javascript:alert(1)"]},
+        {"workbooks": ["../etc/passwd"]},
+        {"origins": [f"http://h{i}" for i in range(11)]},
+    ]:
         with pytest.raises(ValueError):
             a.set(bad)
     assert not a.path.exists()
@@ -50,8 +58,13 @@ def test_allowlist_rejects_bad_entries(tmp_path):
 
 def test_chrome_off_empties_origins(tmp_path):
     a = Allowlist(tmp_path, DEFAULT, WBS)
-    a.set({"apps": {"chrome": False, "excel": True, "notes": True},
-           "origins": ["http://127.0.0.1:8790"], "workbooks": WBS})
+    a.set(
+        {
+            "apps": {"chrome": False, "excel": True, "notes": True},
+            "origins": ["http://127.0.0.1:8790"],
+            "workbooks": WBS,
+        }
+    )
     assert a.scope().origins == []
 
 
@@ -85,9 +98,14 @@ def test_recorder_writes_replayable_jsonl(tmp_path):
 async def _ws_home(tmp_path, monkeypatch):
     monkeypatch.setenv("PET_RECORDINGS_DIR", str(tmp_path / "rec"))
     _obs, snap = load("two-leads")
-    brain = Brain(store=SkillStore(tmp_path), scope=Scope(workbook="leads.xlsx"),
-                  sensor_factory=lambda *a: None, snapshot_fn=lambda _s: snap,
-                  run_factory=lambda *a: None, screen=(1000.0, 500.0))
+    brain = Brain(
+        store=SkillStore(tmp_path),
+        scope=Scope(workbook="leads.xlsx"),
+        sensor_factory=lambda *a: None,
+        snapshot_fn=lambda _s: snap,
+        run_factory=lambda *a: None,
+        screen=(1000.0, 500.0),
+    )
 
     async def recv(ws, kind):
         while True:
@@ -102,15 +120,12 @@ async def _ws_home(tmp_path, monkeypatch):
             assert home["routines"] == [] and home["stats"]["runs"] == 0
             assert home["recording"] == {"on": False, "count": 0}
 
-            allow = {**home["allowlist"], "apps": {"chrome": False, "excel": True, "notes": True}}
+            # Allowlist removed (2026-12-12): allowlist:set changes nothing, answers with the state.
+            before = home["allowlist"]
+            allow = {**before, "apps": {"chrome": False, "excel": True, "notes": True}}
             await ws.send(json.dumps({"type": "allowlist:set", "allowlist": allow}))
             home = await recv(ws, "home:state")
-            assert home["allowlist"]["apps"]["chrome"] is False
-            assert brain.scope.origins == []
-
-            await ws.send(json.dumps({"type": "allowlist:set", "allowlist": {"origins": ["nope"]}}))
-            home = await recv(ws, "home:state")  # refused: the stored one comes back
-            assert home["allowlist"]["apps"]["chrome"] is False
+            assert home["allowlist"] == before
 
             await ws.send(json.dumps({"type": "record:toggle", "recording": True}))
             home = await recv(ws, "home:state")

@@ -7,6 +7,7 @@ from sensor.ax import AXEvent, AXSensor, Node, to_observation
 
 CHROME = ("com.google.Chrome", "Google Chrome", 100)
 MAIL = ("com.apple.mail", "Mail", 200)
+BITWARDEN = ("com.bitwarden.desktop", "Bitwarden", 300)
 
 
 class FakeBackend:
@@ -64,8 +65,9 @@ class Clock:
 
 
 def button(label="Send", pid=100, window="Inbox", secure=False):
-    return Node(role="button", label=label, window=window, path=["toolbar:Main"], pid=pid,
-                secure=secure)
+    return Node(
+        role="button", label=label, window=window, path=["toolbar:Main"], pid=pid, secure=secure
+    )
 
 
 @pytest.fixture
@@ -79,9 +81,9 @@ def kinds(events):
     return [e.kind for e in events]
 
 
-def test_out_of_scope_app_produces_nothing_not_even_its_name(rig):
+def test_password_manager_produces_nothing_not_even_its_name(rig):
     sensor, backend, clock, events = rig
-    backend.front_app = MAIL
+    backend.front_app = BITWARDEN
     backend.focused_node = button()
     backend.under_cursor = button()
     backend.down = True
@@ -139,8 +141,17 @@ def test_a_press_while_leaving_scope_is_not_a_click_on_return(rig):
 def test_secure_field_is_reported_as_used_but_without_label_or_value(rig):
     sensor, backend, _clock, events = rig
     sensor.step()
-    node = Node(role="textfield", subrole="AXSecureTextField", secure=True, label="Passwort",
-                value_shape="text", value_len=9, window="Login", path=["group:Form"], pid=100)
+    node = Node(
+        role="textfield",
+        subrole="AXSecureTextField",
+        secure=True,
+        label="Passwort",
+        value_shape="text",
+        value_len=9,
+        window="Login",
+        path=["group:Form"],
+        pid=100,
+    )
     backend.under_cursor = node
     backend.down = True
     sensor.step()
@@ -171,8 +182,9 @@ def test_focus_is_deduped_and_tree_is_once_per_window(rig):
 def test_value_and_selection_notifications_are_debounced(rig):
     sensor, _backend, clock, events = rig
     sensor.step()
-    field = Node(role="textfield", label="Search", value_shape="text", value_len=3,
-                 window="Inbox", pid=100)
+    field = Node(
+        role="textfield", label="Search", value_shape="text", value_len=3, window="Inbox", pid=100
+    )
     for _ in range(5):
         sensor.backend.notify("AXValueChanged", field)
         sensor.backend.notify("AXSelectedTextChanged", field)
@@ -198,13 +210,13 @@ def test_pet_window_is_never_in_scope():
     assert not sensor.in_scope("com.github.Electron") and sensor.in_scope("com.apple.mail")
 
 
-def test_allowed_apps_env(monkeypatch):
-    monkeypatch.delenv("AX_APPS", raising=False)
-    assert "com.google.Chrome" in ax.allowed_apps() and "com.apple.mail" not in ax.allowed_apps()
-    monkeypatch.setenv("AX_APPS", "com.apple.mail, com.slack")
-    assert {"com.apple.mail", "com.slack", "com.microsoft.Excel"} <= ax.allowed_apps()
+def test_every_app_but_the_deny_list_is_observed(monkeypatch):
+    # The allowlist is gone (2026-12-12); the deny list in sensor/deny.py no env var can lift.
     monkeypatch.setenv("AX_APPS", "all")
     assert ax.allowed_apps() is None
+    sensor = AXSensor(lambda e: None, FakeBackend(), allowed=None)
+    assert sensor.in_scope("com.apple.mail")
+    assert not any(sensor.in_scope(b) for b in ("com.bitwarden.desktop", "com.1password.1password"))
 
 
 def test_label_cleaning_redacts_sensitive_words_and_truncates():
@@ -220,8 +232,15 @@ def test_value_shapes():
 
 
 def test_to_observation_maps_a_click_to_the_sensor_contract():
-    ev = AXEvent(kind="click", ts=5, bundle_id="com.google.Chrome", app="Google Chrome", pid=1,
-                 node=button("Send"), cursor=(1, 2))
+    ev = AXEvent(
+        kind="click",
+        ts=5,
+        bundle_id="com.google.Chrome",
+        app="Google Chrome",
+        pid=1,
+        node=button("Send"),
+        cursor=(1, 2),
+    )
     o = to_observation(ev, "s1")
     assert o.kind == "click" and o.actor == "human" and o.app.app_class == "browser"
     assert o.target.via == "ax" and o.target.label == "Send" and o.target.landmark is None

@@ -71,7 +71,7 @@ We dropped most of the "agent decides everything" idea. The model now works only
 | H2 | Detection must be code, the LLM only decides when code is unsure. | Per-event LLM matching costs ~$0.3–0.8 per user-hour and lags 0.3–3 s. Our local matcher plus one `gpt-6-luna` call when rivals are close: 8/8 right on a simulated morning, median ~0.8 s. | Same replay, count LLM calls per hour and the latency to the first offer. |
 | H3 | Fast and quiet beats smart and loud. | A pop-up costs attention; a wrong one costs trust. | Offer accept rate and "not now" rate per offer type (already scored in Langfuse as `user_choice`). |
 | H4 | Context improves forecasts: division, time, weekday, user habits. | Routines are tied to calendars ("invoices on Friday afternoon"). | Not built. Add them as features of the match, compare forecast hit rate with and without. |
-| H5 | An app allowlist is the right privacy default. | Opting an app in is a declaration of intent, and it removes noise. A password manager must never be watched. | See section 6. |
+| H5 | Opt-in per app is the right privacy default for a product. | Opting an app in is a declaration of intent, and it removes noise. A password manager must never be watched. | We built it and removed it for the demo: the "Paused" state read as broken. See section 6. |
 | H6 | Users want forecasts, not only replays of the past. | A recorded SOP only describes what happened. "Do the next 3 steps for me" is what saves time. | Recruiting workspace: forecast several steps ahead, OK per visible step. |
 
 ## 5. What is real and what is mocked
@@ -80,10 +80,10 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 
 | Part | State | Notes |
 |---|---|---|
-| Sensor: Chrome DOM events | real | Playwright over CDP, only on allowlisted origins |
+| Sensor: Chrome DOM events | real | Playwright over CDP, every site except password-manager vaults |
 | Sensor: Excel cells, clipboard | real | AppleScript poll + pasteboard; clip content as an HMAC hash only |
 | Sensor: Apple Accessibility (AX) | real | Focus, click, menu, window tree; field values as shape and length only |
-| Sensor: screenshot per key action | real | Front window of the in-scope app only, last 10 min, in memory |
+| Sensor: screenshot per key action | real | Front window only, never a password manager, last 10 min, in memory |
 | Sensor: Notes, PDF invoices | real | Apple Notes and PDFs in Preview as record sources |
 | Sensor: key logs | **planned** | Today only shortcuts are in the schema. Decided 2026-12-12 (@Duysburg): add key logging, because it is the cheapest signal (Marble's main input), but only with the capture indicator below |
 | Routine mining (PrefixSpan) | real | Zero LLM calls. Found the "post an idea" routine with no code change |
@@ -98,11 +98,11 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 
 **Where we could still be hard-coding:** a table of known sites in the miner, a recruiting-specific forecast, hand-extracted step screenshots. Each is fine for a demo, and each is a place to check before calling the system general.
 
-## 6. Privacy: the allowlist
-- **Opt-in per app and per web origin.** Anything else produces zero events, not even its name; the pet shows "Paused".
-- **A deny list the user cannot override** is the next step: password managers (Bitwarden, 1Password, Keychain), banking, secure text fields. Secure fields are already never read.
-- **Open problem:** routines cross apps, and users do not know in advance which apps a routine touches. Idea: when a pattern runs into an app that is not allowed, the pet asks once, just in time, to add it.
-- **Capture is never hidden.** Like the camera or microphone light on Apple devices, the pet in the notch's left ear is in colour for as long as anything is recorded, and grey when nothing is (T0036). This is the condition for key logging (planned): keystrokes only from allowed apps, never from secure fields, and only while the pet is visible.
+## 6. Privacy: a deny list, and why we removed the allowlist
+- **We built an opt-in allowlist and removed it for the demo** (decision @erik, 2026-12-12 20:02). Every app outside the list paused recording, and the "Paused" state read as "Assist me stopped". Routines also cross apps, so users cannot know in advance which apps to allow. Now every app is observed while Assist me is on.
+- **A deny list no setting can lift** (`sensor/deny.py`, @Duysburg, 2026-12-12): Bitwarden, 1Password, Keychain Access, the Passwords app and KeePassXC, plus the Bitwarden and 1Password web vaults. They produce zero events, no screenshot and not even their name. Secure text fields in every other app are never read. Not yet covered: the mouse trail (positions only) and banking sites.
+- **For a product we would bring opt-in back** with a better UX: the pet asks once, just in time, when a pattern runs into a new app.
+- **Capture is never hidden.** Like the camera or microphone light on Apple devices, the pet in the notch's left ear is in colour for as long as anything is recorded, and grey when nothing is (T0036). This is the condition for key logging (planned): keystrokes never from denied apps or secure fields, and only while the pet is visible.
 - **No full-screen video.** Screenshots are per action, per window, kept 10 min in memory. While Learning Mode records, they also go to our Langfuse project as trace media (T0021), so the team can see what the agent saw.
 
 ## 7. The UX problem we care about most

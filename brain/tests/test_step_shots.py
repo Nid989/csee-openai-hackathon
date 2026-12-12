@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from brain import step_shots
 
 CHIPS = [{"label": "Copy Name", "app": "sheet"}]
@@ -10,11 +12,15 @@ CHIPS = [{"label": "Copy Name", "app": "sheet"}]
 def _pack(tmp_path):
     (tmp_path / "01.jpg").write_bytes(b"\xff\xd8jpeg")
     (tmp_path / "02.jpg").write_bytes(b"\xff\xd8jpeg")
-    (tmp_path / "steps.json").write_text(json.dumps([
-        {"label": "Copy company name", "app": "browser", "file": "01.jpg"},
-        {"label": "Save the company", "app": "browser", "file": "02.jpg"},
-        {"label": "Missing image", "app": "browser", "file": "03.jpg"},
-    ]))
+    (tmp_path / "steps.json").write_text(
+        json.dumps(
+            [
+                {"label": "Copy company name", "app": "browser", "file": "01.jpg"},
+                {"label": "Save the company", "app": "browser", "file": "02.jpg"},
+                {"label": "Missing image", "app": "browser", "file": "03.jpg"},
+            ]
+        )
+    )
 
 
 def test_pack_replaces_chips_with_recorded_steps(tmp_path, monkeypatch):
@@ -33,6 +39,8 @@ def test_off_or_no_pack_keeps_chips(tmp_path, monkeypatch):
 
 
 def test_shipped_pack_has_a_frame_per_step(monkeypatch):
+    if not (step_shots.DEFAULT_DIR / "steps.json").exists():
+        pytest.skip("no shipped step pack (removed in 70a34a6); offers use the mined chips")
     monkeypatch.delenv("PET_STEP_SHOTS", raising=False)
     steps, frames = step_shots.offer_shots(CHIPS)
     assert len(steps) == len(frames) >= 5

@@ -3,10 +3,10 @@
 Implements `SensorImpl(scope, emit, session_id)` with:
 - Browser enricher via Playwright `connect_over_cdp('http://127.0.0.1:9222')` injecting one
   site-agnostic DOM observer (`click`, `text_commit`, `paste`, `navigate`, `submit`, `outcome`)
-  only on allowlisted `scope.origins`.
+  on every http(s)/file page except the vaults in `sensor/deny.py` (no allowlist since 2026-12-12).
 - Excel enricher polling Microsoft Excel every ~400 ms while the scoped workbook is frontmost
   (`selection`, `copy` via `NSPasteboard.changeCount`, `text_commit` via snapshot diff).
-- Focus watcher via `NSWorkspace` emitting `focus` for allowlisted apps only.
+- Focus watcher via `NSWorkspace` emitting `focus` for every app except `sensor/deny.py`.
 - Privacy redaction (passwords, credit-card autocomplete, emails) and HMAC `clip_hash`.
 """
 
@@ -29,6 +29,7 @@ from uuid import uuid4
 
 from playwright.async_api import Browser, BrowserContext, Frame, Page, Playwright, async_playwright
 
+from sensor.deny import NEVER_HOSTS, never_app, never_url
 from sensor.excel import ExcelLiveState, poll_excel_live
 from sensor.notes import NOTES_APP, NOTES_BUNDLE_ID, NotesSource, is_notes_source, match_clip
 from sensor.pdf import PDF_APP, PREVIEW_BUNDLE_ID, PdfSource, is_pdf_source  # T0024
@@ -63,10 +64,41 @@ _NUMBER_RE = re.compile(r"^[+-]?[$€£]?\s*\d+(?:[.,\s]\d+)*\s*%?$")
 
 _NAME_PARTICLES = {"von", "van", "de", "del", "della", "la", "le", "da", "di", "al", "bin", "der"}
 _NON_NAME_WORDS = {
-    "hi", "hey", "hello", "dear", "sent", "send", "done", "open", "close", "save",
-    "next", "back", "skip", "cancel", "submit", "search", "message", "profile",
-    "status", "pending", "verified", "failed", "yes", "no", "true", "false",
-    "gmbh", "inc", "llc", "ltd", "corp", "ag", "ug", "plc", "company",
+    "hi",
+    "hey",
+    "hello",
+    "dear",
+    "sent",
+    "send",
+    "done",
+    "open",
+    "close",
+    "save",
+    "next",
+    "back",
+    "skip",
+    "cancel",
+    "submit",
+    "search",
+    "message",
+    "profile",
+    "status",
+    "pending",
+    "verified",
+    "failed",
+    "yes",
+    "no",
+    "true",
+    "false",
+    "gmbh",
+    "inc",
+    "llc",
+    "ltd",
+    "corp",
+    "ag",
+    "ug",
+    "plc",
+    "company",
 }
 
 ValueShape = Literal["name", "email", "url", "number", "text"]
@@ -169,16 +201,14 @@ def normalize_origin(url_or_origin: str) -> str:
 
 
 def is_url_in_scope(url: str | None, allowed_origins: list[str] | None = None) -> bool:
-    """Return `True` for any http(s)/file URL (no origin whitelisting/blocklisting)."""
-    if not url:
+    """Return `True` for any http(s)/file URL, except the vaults in `sensor/deny.py`."""
+    if not url or never_url(url):
         return False
     parts = urlsplit(url)
     scheme = parts.scheme.lower()
     if scheme in ("http", "https") and parts.netloc:
         return True
-    if scheme == "file":
-        return True
-    return False
+    return scheme == "file"
 
 
 def get_frontmost_app() -> tuple[str, str] | None:
@@ -246,6 +276,9 @@ def build_dom_observer_script(binding_name: str, allowed_origins: list[str]) -> 
 
   function isAllowedOrigin() {{
     const href = String(window.location.href || '').toLowerCase();
+    const host = String(window.location.hostname || '').toLowerCase();
+    const never = {json.dumps(list(NEVER_HOSTS))};  // sensor/deny.py
+    if (never.some((h) => host === h || host.endsWith('.' + h))) return false;
     return href.startsWith('http://') || href.startsWith('https://') || href.startsWith('file://');
   }}
 
@@ -934,6 +967,8 @@ class SensorImpl:
         return read_pasteboard_text()
 
     def _allowlisted_app_ref(self, bundle_id: str, app_name: str) -> AppRef | None:
+        if never_app(bundle_id):  # password managers: no event, not even the name
+            return None
         if bundle_id in BROWSER_BUNDLE_IDS:
             return AppRef(
                 bundle_id=bundle_id,
@@ -1164,9 +1199,11 @@ class SensorImpl:
         if app_ref is None:
             return
 
-        doc_ref = Path(self.scope.workbook).name if (
-            app_ref.app_class == "spreadsheet" and self.scope.workbook
-        ) else None
+        doc_ref = (
+            Path(self.scope.workbook).name
+            if (app_ref.app_class == "spreadsheet" and self.scope.workbook)
+            else None
+        )
         self._emit(
             Observation(
                 id=f"obs-{uuid4().hex[:12]}",
@@ -1278,8 +1315,11 @@ class SensorImpl:
         self._prev_excel_snapshot = snap
 
     def _read_clip(self) -> str | None:
-        return self._custom_clipboard_reader() if self._custom_clipboard_reader is not None \
+        return (
+            self._custom_clipboard_reader()
+            if self._custom_clipboard_reader is not None
             else read_pasteboard_text()
+        )
 
     def _late_excel_copy(self) -> None:
         """The clipboard changed after the user already left Excel (Cmd+C, then straight to Chrome,
@@ -1298,8 +1338,9 @@ class SensorImpl:
         # keeps copy -> paste in one round.
         self._emit_excel_copy(state, clip, ts=seen_ms + 1)
 
-    def _emit_excel_copy(self, state: ExcelLiveState, raw_clip: str | None,
-                         ts: int | None = None) -> None:
+    def _emit_excel_copy(
+        self, state: ExcelLiveState, raw_clip: str | None, ts: int | None = None
+    ) -> None:
         snap, wb_name, sh_name = state.snapshot, state.workbook_name, state.sheet_name
         rec_ref, cell_text = state.record_ref_at(state.sel_row, state.sel_col)
         header_name = state.col_headers.get(state.sel_col) if state.sel_col else None
@@ -1342,8 +1383,11 @@ class SensorImpl:
             self._last_pb_count = pb_now  # out-of-scope copies never fire later
             return
         self._last_pb_count = pb_now
-        clip = (self._custom_clipboard_reader() if self._custom_clipboard_reader is not None
-                else read_pasteboard_text())
+        clip = (
+            self._custom_clipboard_reader()
+            if self._custom_clipboard_reader is not None
+            else read_pasteboard_text()
+        )
         try:
             snap = await asyncio.to_thread(NotesSource(self.scope.workbook or "").snapshot)
         except Exception:
@@ -1361,8 +1405,9 @@ class SensorImpl:
                 app=NOTES_APP,
                 context_id=snap.source_id,
                 doc_ref=snap.source_id,
-                target=Target(role="cell", label=ref["field"], hints={"field": ref["field"]},
-                              via="app"),
+                target=Target(
+                    role="cell", label=ref["field"], hints={"field": ref["field"]}, via="app"
+                ),
                 text=redact_text(value) if value else None,
                 clip_hash=compute_clip_hash(self._session_key, clip),
                 value_shape=infer_value_shape(value),
@@ -1382,8 +1427,11 @@ class SensorImpl:
         """Chrome's PDF viewer: some open tab is a .pdf (CDP cannot tell which tab is active)."""
         if self._browser is None:
             return False
-        return any(urlsplit(pg.url).path.lower().endswith(".pdf")
-                   for ctx in self._browser.contexts for pg in ctx.pages)
+        return any(
+            urlsplit(pg.url).path.lower().endswith(".pdf")
+            for ctx in self._browser.contexts
+            for pg in ctx.pages
+        )
 
     async def poll_pdf_once(self) -> None:
         pb_now = self._pasteboard_count_provider()
@@ -1396,8 +1444,11 @@ class SensorImpl:
             self._last_pb_count = pb_now  # out-of-scope copies never fire later
             return
         self._last_pb_count = pb_now
-        clip = (self._custom_clipboard_reader() if self._custom_clipboard_reader is not None
-                else read_pasteboard_text())
+        clip = (
+            self._custom_clipboard_reader()
+            if self._custom_clipboard_reader is not None
+            else read_pasteboard_text()
+        )
         try:
             snap = await asyncio.to_thread(PdfSource(self.scope.workbook or "").snapshot)
         except Exception:
@@ -1415,8 +1466,9 @@ class SensorImpl:
                 app=PDF_APP,  # the source, also when Chrome's viewer showed the PDF
                 context_id=snap.source_id,
                 doc_ref=snap.source_id,
-                target=Target(role="cell", label=ref["field"], hints={"field": ref["field"]},
-                              via="app"),
+                target=Target(
+                    role="cell", label=ref["field"], hints={"field": ref["field"]}, via="app"
+                ),
                 text=redact_text(value) if value else None,
                 clip_hash=compute_clip_hash(self._session_key, clip),
                 value_shape=infer_value_shape(value),

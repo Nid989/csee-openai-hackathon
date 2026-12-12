@@ -19,11 +19,12 @@ thread) plus a 30 Hz mouse-button poll for clicks (`CGEventSourceButtonState`, n
 permission, no keystroke tap). Needs the Accessibility permission for the process that runs the
 brain (the terminal): `trusted()` tells, `trusted(prompt=True)` shows the system dialog.
 
-Privacy (same spirit as sensor/frames.py): only apps in `AX_APPS` (default Chrome, Excel, Notes;
-`AX_APPS=all` for everything, `AX_APPS=a.b.c,d.e.f` to choose); any other front app produces
-nothing, not even its name. Secure text fields and labels that look sensitive carry no label, no
-value info. Values are never read as content: `value` events carry shape and length only, unless
-`AX_VALUES=on`, which still never applies to secure fields. Everything off: AX_SENSOR=off.
+Privacy (same spirit as sensor/frames.py): every app is observed since the allowlist was removed
+(2026-12-12; `AX_APPS` is ignored), except the pet itself and the password managers in
+`sensor/deny.py`, which produce nothing, not even their name. Secure text fields and labels
+that look sensitive carry no label, no value info. Values are never read as content: `value`
+events carry shape and length only, unless `AX_VALUES=on`, which still never applies to secure
+fields. Everything off: AX_SENSOR=off.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import uuid4
 
+from sensor.deny import never_app
 from sensor.schema import AppRef, Observation, Target
 
 DEFAULT_APPS = {"com.google.Chrome", "com.microsoft.Excel", "com.apple.Notes"}
@@ -71,8 +73,18 @@ NOTIFICATIONS = {
 }
 # Their value or title is the visible label (a button's caption), not user data.
 LABEL_FROM_VALUE = {"statictext", "button", "menuitem", "radiobutton", "checkbox", "link", "tab"}
-LANDMARK_ROLES = {"toolbar", "tabgroup", "sheet", "splitgroup", "list", "outline", "table",
-                  "group", "scrollarea", "form"}
+LANDMARK_ROLES = {
+    "toolbar",
+    "tabgroup",
+    "sheet",
+    "splitgroup",
+    "list",
+    "outline",
+    "table",
+    "group",
+    "scrollarea",
+    "form",
+}
 
 _SENSITIVE = re.compile(
     r"\b(password|passwd|passcode|secret|api[-_]?key|cvv|cvc|one[-_]?time[-_]?code|token|iban)\b",
@@ -154,11 +166,19 @@ class Node:
 
     def wire(self) -> dict:
         d = {
-            "role": self.role, "subrole": self.subrole, "label": self.label,
-            "identifier": self.identifier, "roleDescription": self.role_description,
-            "secure": self.secure or None, "valueShape": self.value_shape,
-            "valueLength": self.value_len, "value": self.value, "frame": self.frame,
-            "path": self.path or None, "landmark": self.landmark, "window": self.window,
+            "role": self.role,
+            "subrole": self.subrole,
+            "label": self.label,
+            "identifier": self.identifier,
+            "roleDescription": self.role_description,
+            "secure": self.secure or None,
+            "valueShape": self.value_shape,
+            "valueLength": self.value_len,
+            "value": self.value,
+            "frame": self.frame,
+            "path": self.path or None,
+            "landmark": self.landmark,
+            "window": self.window,
             "origin": _origin(self.url),
         }
         return {k: v for k, v in d.items() if v is not None}
@@ -190,7 +210,9 @@ class AXEvent:
 
     def wire(self) -> dict:
         d: dict[str, Any] = {
-            "id": self.id, "ts": self.ts, "kind": self.kind,
+            "id": self.id,
+            "ts": self.ts,
+            "kind": self.kind,
             "app": {"bundleId": self.bundle_id, "name": self.app, "appClass": self.app_class},
         }
         if self.node:
@@ -204,8 +226,15 @@ class AXEvent:
         return d
 
 
-KIND_TO_OBS = {"click": "click", "focus": "focus", "value": "text_commit",
-               "selection": "selection", "menu": "click", "app": "focus", "window": "navigate"}
+KIND_TO_OBS = {
+    "click": "click",
+    "focus": "focus",
+    "value": "text_commit",
+    "selection": "selection",
+    "menu": "click",
+    "app": "focus",
+    "window": "navigate",
+}
 
 
 def to_observation(ev: AXEvent, session_id: str) -> Observation | None:
@@ -220,15 +249,21 @@ def to_observation(ev: AXEvent, session_id: str) -> Observation | None:
         hints = {"ax_path": node.path, "ax_id": node.identifier, "ax_subrole": node.subrole}
         target = Target(
             role="menuitem" if ev.kind == "menu" else node.role,
-            label=node.label, landmark=node.landmark, via="ax",
+            label=node.label,
+            landmark=node.landmark,
+            via="ax",
             hints={k: v for k, v in hints.items() if v},
         )
     return Observation(
-        id=ev.id, ts=ev.ts, session_id=session_id, actor="human", kind=kind,  # type: ignore[arg-type]
-        app=AppRef(bundle_id=ev.bundle_id, name=ev.app,
-                   app_class=ev.app_class),  # type: ignore[arg-type]
+        id=ev.id,
+        ts=ev.ts,
+        session_id=session_id,
+        actor="human",
+        kind=kind,  # type: ignore[arg-type]
+        app=AppRef(bundle_id=ev.bundle_id, name=ev.app, app_class=ev.app_class),  # type: ignore[arg-type]
         context_id=f"ax-{ev.pid}-{hashlib.sha1((node.window or '').encode()).hexdigest()[:6]}"
-        if node else f"ax-{ev.pid}",
+        if node
+        else f"ax-{ev.pid}",
         url=node.url if node else None,
         target=target,
         value_shape=node.value_shape if node and ev.kind == "value" else None,  # type: ignore[arg-type]
@@ -279,8 +314,13 @@ class MacAX:
         )
 
         self.AS = AS
-        self._cf = (CFRunLoopAddSource, CFRunLoopGetCurrent, CFRunLoopRemoveSource,
-                    CFRunLoopRunInMode, kCFRunLoopDefaultMode)
+        self._cf = (
+            CFRunLoopAddSource,
+            CFRunLoopGetCurrent,
+            CFRunLoopRemoveSource,
+            CFRunLoopRunInMode,
+            kCFRunLoopDefaultMode,
+        )
         self.values = values
         self._system = AS.AXUIElementCreateSystemWide()
         self._observer = None
@@ -315,8 +355,12 @@ class MacAX:
             kind = getattr(AS, "kAXValueTypeCGRect", None) or AS.kAXValueCGRectType
             ok, rect = AS.AXValueGetValue(raw, kind, None)
             if ok:
-                return [round(rect.origin.x), round(rect.origin.y),
-                        round(rect.size.width), round(rect.size.height)]
+                return [
+                    round(rect.origin.x),
+                    round(rect.origin.y),
+                    round(rect.size.width),
+                    round(rect.size.height),
+                ]
         return None
 
     def node(self, el, pid: int | None = None, with_path: bool = True) -> Node | None:
@@ -343,10 +387,15 @@ class MacAX:
             secure, label, shape, length, shown = True, None, None, None, None
         ident = self._get(el, "AXIdentifier")
         node = Node(
-            role=role, subrole=str(subrole) if subrole else None, label=label,
+            role=role,
+            subrole=str(subrole) if subrole else None,
+            label=label,
             identifier=str(ident) if isinstance(ident, str) and ident else None,
             role_description=self._get(el, "AXRoleDescription") or None,
-            secure=secure, value_shape=shape, value_len=length, value=shown,
+            secure=secure,
+            value_shape=shape,
+            value_len=length,
+            value=shown,
             frame=self._frame(el),
             pid=pid or self._pid_of(el),
         )
@@ -398,8 +447,11 @@ class MacAX:
             app = NSWorkspace.sharedWorkspace().frontmostApplication()
             if app is None or not app.bundleIdentifier():
                 return None
-            return str(app.bundleIdentifier()), str(app.localizedName() or ""), int(
-                app.processIdentifier())
+            return (
+                str(app.bundleIdentifier()),
+                str(app.localizedName() or ""),
+                int(app.processIdentifier()),
+            )
         except Exception:
             return None
 
@@ -412,8 +464,9 @@ class MacAX:
 
     def element_at(self, x: int, y: int) -> Node | None:
         try:
-            err, el = self.AS.AXUIElementCopyElementAtPosition(self._system, float(x), float(y),
-                                                               None)
+            err, el = self.AS.AXUIElementCopyElementAtPosition(
+                self._system, float(x), float(y), None
+            )
         except Exception:
             return None
         return self.node(el) if err == 0 and el is not None else None
@@ -430,9 +483,19 @@ class MacAX:
             n = self.node(el, pid, with_path=False)
             if n is None:
                 continue
-            out.append({k: v for k, v in {
-                "depth": depth, "role": n.role, "label": n.label, "frame": n.frame,
-                "secure": n.secure or None}.items() if v is not None})
+            out.append(
+                {
+                    k: v
+                    for k, v in {
+                        "depth": depth,
+                        "role": n.role,
+                        "label": n.label,
+                        "frame": n.frame,
+                        "secure": n.secure or None,
+                    }.items()
+                    if v is not None
+                }
+            )
             if depth < TREE_DEPTH and not n.secure:
                 kids = self._get(el, "AXChildren") or []
                 queue.extend((k, depth + 1) for k in list(kids)[:TREE_FANOUT])
@@ -442,8 +505,11 @@ class MacAX:
         try:
             import Quartz
 
-            return bool(Quartz.CGEventSourceButtonState(
-                Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGMouseButtonLeft))
+            return bool(
+                Quartz.CGEventSourceButtonState(
+                    Quartz.kCGEventSourceStateCombinedSessionState, Quartz.kCGMouseButtonLeft
+                )
+            )
         except Exception:
             return False
 
@@ -539,19 +605,30 @@ class AXSensor:
 
     # ---- scope
     def in_scope(self, bundle_id: str) -> bool:
-        if bundle_id in PET_BUNDLE_IDS:
-            return False
-        return True
+        return bundle_id not in PET_BUNDLE_IDS and not never_app(bundle_id)
 
     def _send(self, kind: str, node: Node | None = None, **kw) -> None:
         front = self._front
         if not front or not self._in_scope:
             return
         if node is not None and node.secure:
-            node = Node(role=node.role, subrole=node.subrole, secure=True, window=node.window,
-                        path=node.path[:1], pid=node.pid)  # that a secure field was used, no more
-        ev = AXEvent(kind=kind, ts=int(self._clock() * 1000), bundle_id=front[0], app=front[1],
-                     pid=front[2], node=node, **kw)
+            node = Node(
+                role=node.role,
+                subrole=node.subrole,
+                secure=True,
+                window=node.window,
+                path=node.path[:1],
+                pid=node.pid,
+            )  # that a secure field was used, no more
+        ev = AXEvent(
+            kind=kind,
+            ts=int(self._clock() * 1000),
+            bundle_id=front[0],
+            app=front[1],
+            pid=front[2],
+            node=node,
+            **kw,
+        )
         self.counts[kind] = self.counts.get(kind, 0) + 1
         with contextlib.suppress(Exception):
             self.emit(ev)
@@ -654,8 +731,10 @@ class AXSensor:
                 self.error = f"no Accessibility API ({err!r})"
                 return False
         if not self.backend.trusted():
-            self.error = "no Accessibility permission for this process (System Settings → " \
-                         "Privacy & Security → Accessibility)"
+            self.error = (
+                "no Accessibility permission for this process (System Settings → "
+                "Privacy & Security → Accessibility)"
+            )
             return False
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="ax-sensor", daemon=True)
