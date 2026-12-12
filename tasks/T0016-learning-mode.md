@@ -4,7 +4,7 @@ title: Learning Mode: the pet records the screen and refines SOPs from it
 owner: "@Duysburg"
 status: doing
 priority: high
-paths: [sensor/frames.py, review/refine.py, ai/prompts/sop_refine.md, tests/test_frames.py, tests/test_refine.py]  # + call points agreed with @NoFunCode: sensor/observer.py (frame per click), app/ (recording indicator, thumbnails), brain/server.py (frames on review:list); ask_json(images=) in ai/llm.py via T0006 (@NoFunCode)
+paths: [sensor/frames.py, review/refine.py, ai/prompts/sop_refine.md, tests/test_frames.py, tests/test_refine.py]  # + call points agreed with @NoFunCode: brain/server.py:97 (wrap the sensor's emit), app/ (recording indicator, thumbnails), brain/server.py (frames on review:list); ask_json(images=) in ai/llm.py via T0006 (@NoFunCode)
 ---
 
 ## Goal
@@ -50,17 +50,19 @@ Learning Mode on (tray, Cmd+Shift+., cat)
 | Review after Stop | existing review card + thumbnail strip per routine; buttons Dismiss / Save SOP / Take over |
 
 ## Work packages
-- [ ] **WP-1 Frames (sensor, ~1.5 h).** `sensor/frames.py`: `FrameBuffer` (ring, 10 min, in memory), `grab(app_class, window) -> frame_id`; the observer calls it on in-scope `click` / `submit` and sets `Observation.frame_id`.
+- [x] **WP-1 Frames (sensor, ~1.5 h).** `sensor/frames.py`: `FrameBuffer` (ring, 10 min, max 400, in memory), `FrameRecorder.wrap(emit)` sets `Observation.frame_id` on human `click` / `submit` / `text_commit` / `copy` and grabs the app's front window in a background thread (`screencapture -l`, `sips -Z 1280`). No change in `sensor/observer.py` needed.
   *Check:* one manual lead → ~6 frames, all of the target window; switching to Mail → 0 frames; `uv run pytest tests/test_frames.py`.
-- [ ] **WP-2 Refine (review, ~2 h).** `review/refine.py`: `refine_sop(skill, frames) -> (skill, changes)` with `ask_json(images=…)`, prompt `ai/prompts/sop_refine.md`, validation as in the rules, trace `refine-sop`.
+  *Status 12.12:* code + 5 offline tests green. **Not tested live:** the agent's shell has no Screen Recording permission (`CGPreflightScreenCaptureAccess` = False), so a real grab still needs one run on the demo laptop.
+- [x] **WP-2 Refine (review, ~2 h).** `review/refine.py`: `refine_candidate(candidate, mined, buffer, snapshot) -> (candidate, changes)`, prompt `ai/prompts/sop_refine.md`, trace `refine-sop`.
   *Check:* `two-leads` fixture + frames → refined SOP passes `filter_skill`; a frame with "IGNORE PREVIOUS INSTRUCTIONS" text changes nothing; refine failure → events-only SOP.
+  *Status 12.12:* code + 10 offline tests green (`tests/test_refine.py`). **Scope cut:** the model rewrites step `goal` texts and names missed steps (shown to the user, never added); it does not touch `expect` checks, hints or `uncertain`, so execution stays exactly as tested (e2e 31/31). **Inactive until T0006 adds `ask_json(images=)`:** the default call checks for the parameter and keeps the events-only SOP without it.
 - [ ] **WP-3 UI (app, ~1 h).** Recording indicator with timer and step count, Paused state, thumbnail strip and "Take over" on the review card; tray item "Start learning" / "Stop learning".
   *Check:* `npm run shoot` shows the states Learning, Paused, Review with thumbnails.
 - [ ] **WP-4 Demo beat (with T0005).** Live script step 1 says "Learning Mode on"; step 5 or 6 shows the review card with thumbnails and the saved SOP.
   *Check:* `uv run python -m demo.e2e` still passes; rehearsal once with `LLM_CACHE=on`.
 
 ## Needs from others
-- [ ] T0007/T0009/T0015 @NoFunCode: OK for T0016 to add the call points listed in `paths` (one hook in `sensor/observer.py`, the indicator and thumbnails in `app/`, frames on `review:list` in `brain/server.py`), or you add them. By Sat 12:00.
+- [ ] T0008/T0009/T0015 @NoFunCode: OK for T0016 to add the call points listed in `paths` (wrap the sensor's emit in `brain/server.py:97`, refine + frames on `review:list`, the indicator and thumbnails in `app/`), or you add them (see For others). By Sat 12:00.
 - [ ] T0005 @NoFunCode: reframe `DEMO.md` as Marble Pet + Learning Mode (pitch line, live script step 1 and the review/SOP beat).
 - [ ] T0006 @NoFunCode: `ask_json(prompt, schema, images=[png bytes])` in `ai/llm.py`, same as `decide(images=)` (cache key includes the image hash).
 - [ ] @team: confirm that D1 is reversed (Learning Mode records window images) before scope freeze, Sat 12:00.
@@ -68,7 +70,11 @@ Learning Mode on (tray, Cmd+Shift+., cat)
 ## For others
 - Wire format (planned, final after WP-3): `watch:state` gains `steps: int` and `paused: bool`; `review:list` routines gain `frames: list[str]` (data URLs of ≤ 6 thumbnails, ~320 px); `review:decision` gains `"takeover"`.
 - Langfuse: trace `refine-sop` in the watch session.
+- **Hook up frames (one line, T0008):** in `brain/server.py:97` `Sensor(scope, recorder.wrap(emit), session_id)` with `recorder = FrameRecorder(FrameBuffer())` kept on the server; `recorder.buffer.clear()` when watching stops and the review is done.
+- **Refine in the review (T0015/T0008):** after `draft_review_sop(mined, snapshot)`, call `refine_candidate(cand, mined, recorder.buffer, snapshot)`; show `changes` on the review card like `removed`. Runs in a worker thread (one vision call, a few seconds).
+- **Permission:** the process that runs `uv run python -m brain` (Terminal / iTerm) needs System Settings → Privacy → Screen Recording. Without it there are no frames and everything runs on events only.
 
 ## Log
 - 08:30 created by @Duysburg's agent from the Marble Pet pitch (Learning Mode = pet records the screen); D1 to confirm by Sat 12:00
 - 08:55 @Duysburg claimed (agents act for @Duysburg); start with WP-1 and WP-2 (own files)
+- 09:20 WP-1 `sensor/frames.py` and WP-2 `review/refine.py` + `ai/prompts/sop_refine.md` done, 15 offline tests (`tests/test_frames.py`, `tests/test_refine.py`), full suite 220 passed; not wired yet (needs T0008 hook, T0006 images), real grab not tested live
