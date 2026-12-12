@@ -80,7 +80,7 @@ def with_trace_id(trace_id: str | None) -> dict:
 
 
 def add_span(name: str, trace_id: str | None, parent_id: str | None = None, **fields) -> None:
-    """Attach a finished span (input=, output=, metadata=, level=) to a trace that may have ended."""
+    """Attach a finished span (input=, output=, metadata=) to a trace that may have ended."""
     if not (TRACING and trace_id):
         return
     context = {"trace_id": trace_id} | ({"parent_span_id": parent_id} if parent_id else {})

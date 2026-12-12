@@ -39,6 +39,31 @@ TICK_S = 0.25
 SNAPSHOT_EVERY_S = 3.0
 USER_ID = "demo-user"
 CHOICE_SCORE = {"accept": "do_all", "not_now": "not_now", "never": "never"}
+GATE_SPANS_PER_TRACE = 12
+ROOT_SPANS: dict[str, str] = {}  # pet-suggestion trace id -> its root span id (parent of `gate`)
+
+
+def edit_ratio(original: dict[str, str], final: dict[str, str]) -> tuple[bool, float]:
+    """(edited, ratio): did the user change a draft, and how much of an edited draft changed
+    (0 = untouched, 1 = rewritten; mean over the edited drafts)."""
+    edited = [rid for rid, t in final.items() if original.get(rid, t) != t]
+    if not edited:
+        return False, 0.0
+    changed = sum(100 - fuzz.ratio(original[r], final[r]) for r in edited) / 100
+    return True, round(changed / len(edited), 3)
+
+
+def run_scores(report: RunReport, planned: int) -> dict[str, float | bool]:
+    """Code scores of one run, from the executor's report (no LLM)."""
+    failed = bool(report.failed_ids or report.unknown_ids) or any(
+        r.get("ok") is False for r in report.results
+    )
+    sent = len(report.verified_ids)
+    planned = max(planned, sent + len(report.failed_ids) + len(report.unknown_ids))
+    scores: dict[str, float | bool] = {"executor_step_failed": failed}
+    if planned:
+        scores["run_success_rate"] = round(sent / planned, 3)
+    return scores
 
 
 def log(msg: str) -> None:
@@ -193,6 +218,10 @@ def suggestion_trace(
     saved: Sop | None,
 ) -> tuple[Sop, RoutinePlan | None, str | None]:
     """The LLM runs only here, on a found candidate (rule 4): never while watching."""
+    if (tid := llm.current_trace_id()) and (span := llm.current_observation_id()):
+        if len(ROOT_SPANS) > 200:
+            ROOT_SPANS.pop(next(iter(ROOT_SPANS)))
+        ROOT_SPANS[tid] = span
     _detect_span(cand, routine)
     if saved is not None:
         return saved, None, llm.current_trace_id()
@@ -412,8 +441,41 @@ class Brain:
         cand = decision.candidate
         if cand and not self.watcher.busy:
             self._ensure_draft(decision)
+        self._trace_gate(decision)
         if decision.action == "offer":
             await self._offer(decision)
+
+    def _trace_gate(self, d: Decision) -> None:
+        """One `gate` span per distinct verdict (offer, or quiet + reason) under the candidate's
+        pet-suggestion trace, so a quiet pet is explained too. Not every tick: only changes."""
+        offer = self.offer
+        if not d.candidate or not offer or offer.get("draft_for") != d.candidate.id:
+            return
+        verdict = (d.action, d.reason)
+        gates: dict = offer.setdefault("gates", {})  # verdict -> recorded?
+        if verdict not in gates and len(gates) < GATE_SPANS_PER_TRACE:
+            gates[verdict] = False
+            offer.setdefault("gate_input", {
+                "candidate": d.candidate.id,
+                "origin": "recall" if d.candidate.matched_skill_id else "discovery",
+            })
+        self._flush_gates(offer)
+
+    def _flush_gates(self, offer: dict) -> None:
+        """Record the verdicts seen so far once the trace's root span exists (the draft thread
+        may start after the first tick)."""
+        trace_id = offer.get("trace_id")
+        root = ROOT_SPANS.get(trace_id or "")
+        if not root:
+            return
+        for (action, reason), done in offer.get("gates", {}).items():
+            if not done:
+                offer["gates"][(action, reason)] = True
+                with contextlib.suppress(Exception):
+                    llm.add_span(
+                        "gate", trace_id, root,
+                        input=offer.get("gate_input"), output={"action": action, "reason": reason},
+                    )
 
     def _ensure_draft(self, d: Decision) -> None:
         """Start the SOP draft (and its pet-suggestion trace) as soon as a candidate exists, so the
@@ -437,24 +499,30 @@ class Brain:
         else:
             log(f"recall: skill {cand.matched_skill_id} matched after {d.recall_steps} live steps")
 
+        trace_id = llm.new_trace_id()  # known now, so the pet can send it back with the choice
+
         def work():
             with llm.trace_context(session_id=session, user_id=USER_ID):
-                return suggestion_trace(cand, d.routine, d.sessions, snap, saved)
+                return suggestion_trace(
+                    cand, d.routine, d.sessions, snap, saved, **llm.with_trace_id(trace_id)
+                )
 
-        self.offer = {
+        self.offer = offer = {
             "draft_for": cand.id,
+            "trace_id": trace_id,
             "sop_task": asyncio.ensure_future(asyncio.to_thread(work)),
             "routine": d.routine,
             "sessions": d.sessions,
         }
+        offer["sop_task"].add_done_callback(lambda _t: self._flush_gates(offer))
 
     async def _offer(self, d: Decision) -> None:
         cand, key = d.candidate, d.key
         self._ensure_draft(d)
         offer = self.offer
         task = offer["sop_task"]
-        trace_id = None
-        if task.done() and not task.exception():
+        trace_id = offer.get("trace_id")
+        if not trace_id and task.done() and not task.exception():
             trace_id = task.result()[2]
         origin = "recall" if cand.matched_skill_id else "discovery"
         n = len(cand.remaining_entities)
@@ -526,6 +594,7 @@ class Brain:
     async def _preflight(self, offer: dict) -> None:
         cand: Candidate = offer["candidate"]
         plan: RoutinePlan | None = None
+        _trace: str | None = None
         try:
             sop, plan, _trace = await offer["sop_task"]
         except Exception as err:
@@ -545,9 +614,11 @@ class Brain:
         run_id = f"run-{uuid.uuid4().hex[:8]}"
         session = self.session_id
 
+        draft_trace_id = llm.new_trace_id()
+
         def work() -> Preflight:
             with llm.trace_context(session_id=session, user_id=USER_ID):
-                return writer.plan(sop, records, run_id)
+                return writer.plan(sop, records, run_id, **llm.with_trace_id(draft_trace_id))
 
         pf = await asyncio.to_thread(work)
         names = {r["record_id"]: r["name"] for r in pf.recipients}
@@ -560,7 +631,8 @@ class Brain:
             "records": records,
             "origin": "recall" if offer["origin"] == "recall" else "discover",
             "skill_id": offer.get("skill_id"),
-            "trace_id": offer.get("trace_id"),
+            "trace_id": offer.get("trace_id") or _trace,
+            "draft_trace_id": draft_trace_id,
             "source_id": snap.source_id if snap else "",
             "columns": snap.columns if snap else [],
             "values": _values(records + (snap.records if snap else [])),
@@ -660,15 +732,14 @@ class Brain:
         run["task"] = asyncio.create_task(self._drive(run))
 
     def _score_edits(self, run: dict, pf: Preflight, drafts: dict[str, str]) -> None:
-        if not run.get("trace_id"):
+        """The user's edit of the first drafts is the reaction to the `draft-messages` trace."""
+        trace_id = run.get("draft_trace_id")
+        if not trace_id:
             return
-        edited = [rid for rid, t in drafts.items() if pf.drafts.get(rid, t) != t]
-        ratio = 1 - sum(fuzz.ratio(pf.drafts[r], drafts[r]) for r in edited) / 100 / max(
-            1, len(drafts)
-        )
+        edited, ratio = edit_ratio(pf.drafts, drafts)
         with contextlib.suppress(Exception):
-            llm.score("message_edited", bool(edited), run["trace_id"])
-            llm.score("edit_ratio", round(ratio if edited else 0.0, 3), run["trace_id"])
+            llm.score("message_edited", edited, trace_id)
+            llm.score("edit_ratio", ratio, trace_id)
 
     async def _drive(self, run: dict) -> None:
         session = self.session_id
@@ -853,15 +924,18 @@ class Brain:
                 "canSave": can_save,
             }
         )
-        total = verified + len(report.failed_ids) + len(report.unknown_ids)
-        if run.get("trace_id") and total:
-            with contextlib.suppress(Exception):
-                llm.score("run_success_rate", verified / total, run["trace_id"])
         session, sop = self.session_id, run["sop"]
+        explain_trace_id = llm.new_trace_id()
+        planned = len(run["plan"].records) if run.get("plan") else 0
 
         def work():
             with llm.trace_context(session_id=session, user_id=USER_ID):
-                return writer.explain(report, sop)
+                out = writer.explain(report, sop, **llm.with_trace_id(explain_trace_id))
+            if explain_trace_id and (planned or verified):  # code scores from the RunReport
+                with contextlib.suppress(Exception):
+                    for name, value in run_scores(report, planned).items():
+                        llm.score(name, value, explain_trace_id)
+            return out
 
         run["explain"] = asyncio.ensure_future(asyncio.to_thread(work))
         run["report"] = report
