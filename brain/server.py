@@ -731,7 +731,9 @@ class Brain:
         self.recorder.add(obs)
         if obs.actor == "human":
             self._review_obs.append(obs)
-        if self.watching and obs.app.app_class in ("browser", "spreadsheet"):
+        # T0034: PET_FORECAST=0 keeps the forecast quiet: one HR offer, the recogniser's
+        forecast_on = os.getenv("PET_FORECAST") != "0"
+        if forecast_on and self.watching and obs.app.app_class in ("browser", "spreadsheet"):
             self.forecast.observe(obs)  # T0030, T0033: a name copied from the applicant sheet
         if self.scope.workbook != HR_WORKBOOK:  # else the miner would offer the same a second time
             self.watcher.ingest(obs)

@@ -483,7 +483,10 @@ class Live:
         if self.shown is None and p_any >= M.par["show_at"]:
             self.shown = (t, self.candidates())
         top_p, top = ranked[0]
-        if (self.offered is None and top_p >= M.par["offer_at"] and self.fills[top] >= 1 and (not self.seq_gate or self.ready[top] >= 1)
+        # a workflow that is offered only after one round by hand: the person's own finish click is the confirmation, 90 % is enough
+        # (the outreach without a typed message ends just under 95 %)
+        need = min(M.par["offer_at"], 0.90) if top in self.after_finish else M.par["offer_at"]
+        if (self.offered is None and top_p >= need and self.fills[top] >= 1 and (not self.seq_gate or self.ready[top] >= 1)
                 and (top not in self.after_finish or top in self.finished)):
             self.offered = (t, top)
         self.trace.append((t, what, ranked[:3], self.p["none"], self.p["other"]))

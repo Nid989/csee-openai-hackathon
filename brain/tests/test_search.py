@@ -64,7 +64,7 @@ def test_guesses_are_sent_once_and_cleared_by_a_pick(monkeypatch):
     asyncio.run(w._candidates())
     asyncio.run(w._candidates())  # unchanged: not sent again
     assert [m["type"] for m in sent] == ["pet:candidates"]
-    assert [c["key"] for c in sent[0]["candidates"]] == keys[:2]  # at most 2 (+ the search, "Other")
+    assert [c["key"] for c in sent[0]["candidates"]] == keys[:3]  # top 3 (+ the search, "Other"); was 2 until @nidhirbhavsar asked for three, 12.12.
     assert sent[0]["candidates"][0]["p"] == 0.5
 
     w.muted_until = time.monotonic() + 60  # a pick is an explicit ask: muted or not

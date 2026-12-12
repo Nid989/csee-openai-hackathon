@@ -97,6 +97,16 @@ def front_app() -> tuple[str, str]:
     return "", ""
 
 
+def front_window_title() -> str:
+    """The title of the front window. For Chrome that is the title of the tab the person is on: with several tabs
+    open, the pages themselves cannot tell (over CDP every tab reports itself visible and focused)."""
+    if FRONT_FILE:
+        return ""
+    import Quartz
+    wins = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID)
+    return next((w.get("kCGWindowName") or "" for w in wins or [] if w.get("kCGWindowLayer") == 0), "")
+
+
 def preview_doc() -> str:
     if FRONT_FILE:
         return front_app()[1]
@@ -224,6 +234,17 @@ class WorkflowWatch(RecipeWatch):
             if self.page_sig.get(p["url"], ("", 0.0))[0] != sig:
                 self.page_sig[p["url"]] = (sig, now)
         visible = [p for p in pages if p["visible"]]
+        title = front_window_title()
+        named = [p for p in visible if title and p["title"] == title]  # the tab in front, by the window's title
+        if named:
+            front = sorted(named, key=lambda p: -self.page_sig[p["url"]][1])[0]
+            self.front_tab = front["url"].split("/")[2] if "//" in front["url"] else front["url"]
+            return front
+        # no tab has the window's title right now (the page is loading, or its title just changed): stay on the tab
+        # the person was on, by its site. Falling back to "the first tab" made the ERP flicker in during HR work.
+        same = [p for p in visible if getattr(self, "front_tab", None) and f"//{self.front_tab}/" in p["url"] + "/"]
+        if same:
+            return sorted(same, key=lambda p: -self.page_sig[p["url"]][1])[0]
         focused = [p for p in visible if p["focused"]]
         return (focused or sorted(visible, key=lambda p: -self.page_sig[p["url"]][1]) or [None])[0]
 
@@ -333,10 +354,11 @@ class WorkflowWatch(RecipeWatch):
         elif self.declined:
             keys = [w for w in self.declined_keys if w not in self.answered]  # fixed at the X: recognition itself started again from zero
         else:
-            keys = lv.candidates()[:2] if self._stage()[0] == "candidates" else []
+            keys = lv.candidates()[:3] if self._stage()[0] == "candidates" else []  # top 3 with their odds, until the offer
         sig = tuple((w, round(lv.p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
         if sig == self.sent_cands and not open_list:
             return
+        open_list = open_list or bool(keys)  # the list shows itself whenever it changes (5 % steps), not only on hover
         self.sent_cands = sig
         await self.send({"type": "pet:candidates", "open": open_list, "candidates": [
             {"key": w, "name": M.wfs[w]["name"], "p": round(lv.p[w], 2), "apps": self.items[w].apps if w in self.items else ["browser"]} for w in keys]})
