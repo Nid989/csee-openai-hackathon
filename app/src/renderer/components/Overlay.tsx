@@ -10,12 +10,16 @@ import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
 import { host, launch } from '../lib/host';
 import { moodOf, type View } from '../lib/state';
+import { NotchPanel, NOTCH_PANEL_H, type Settings } from './NotchPanel'; // T0020
+import { Peek } from './Peek'; // T0020
 
 interface Props {
   view: View; pet: PetKind; width: number; height: number; menuBar: number;
   /** The design's full cards (step chips, time saved, "What I did"); off = the minimal cards. */
   detailed?: boolean;
   send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept') => void;
+  /** T0020: hovering the notch opens these settings (the same list as the tray menu). */
+  settings?: Settings;
 }
 
 const NOTCH = launch.notch; // the idle island hides inside the hardware notch
@@ -24,9 +28,10 @@ const PANEL = 460;
 const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const STEPS_W = 250;
 const POS_KEY = 'pet-position';
+const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
 const SNOOZE_MIN = [1, 2, 5]; // "Not now" choices, in minutes
 
-export function Overlay({ view, pet, width, height, menuBar, detailed = false, send, onWatch, onAnswered }: Props) {
+export function Overlay({ view, pet, width, height, menuBar, detailed = false, send, onWatch, onAnswered, settings }: Props) {
   const { phase, run, question, rule, result, suggestion, preflight, review } = view;
   const routine = review?.[0];
   const [laterId, setLaterId] = useState<string | null>(null); // a parked question the user put aside
@@ -50,6 +55,23 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     : card === 'review' && routine!.frames?.length ? 60 + 48
     : card ? 60 : 0;
 
+  // T0020: hovering the notch grows the island into the settings panel. Cards always win, and it
+  // stays shut while the pet acts. Hover comes from main's cursor poll (index 0 = the island).
+  const [hoverAt, setHoverAt] = useState(-1);
+  useEffect(() => host.onHover(setHoverAt), []);
+  const [pointerIn, setPointerIn] = useState(false); // stage mode has no cursor poll
+  const [panelOpen, setPanelOpen] = useState(false);
+  const panelOK = !!settings && !card && !acting;
+  const overIsland = hoverAt === 0 || pointerIn;
+  useEffect(() => {
+    if (!panelOK) return setPanelOpen(false);
+    const t = setTimeout(() => setPanelOpen(overIsland), overIsland ? 250 : 400);
+    return () => clearTimeout(t);
+  }, [overIsland, panelOK]);
+  const settingsOpen = !!settings && ((panelOK && panelOpen) || (!card && !!view.settingsOpen));
+  const wide = !!card || settingsOpen;
+  const panelH = card ? cardH : settingsOpen ? NOTCH_PANEL_H : 0;
+
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
   // (T0014). Watching comes back from the tray or Cmd+Shift+.
   const hidden = phase === 'off';
@@ -57,13 +79,13 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const learning = phase === 'watching' && !card ? view.learning : undefined;
   const now = useNow(!!learning);
   const ears = acting || phase === 'done' || !!learning;
-  const islandW = card ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
-  const islandH = menuBar + cardH;
+  const islandW = wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  const islandH = menuBar + panelH;
   const left = (width - islandW) / 2;
   const box = PET_BOX[pet];
   const petH = Math.round(menuBar * box.scale);
   // Beside the hardware notch the cat must not overlap it: the notch has no pixels.
-  const overlap = card ? 0.12 : !ears ? 0 : box.overlap;
+  const overlap = wide ? 0.12 : !ears ? 0 : box.overlap;
   const petRight = width - left - petH * overlap;
   const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
@@ -86,17 +108,18 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const showSteps = acting && !!run && stepsClosed !== run.id;
   const [stepsRect, setStepsRect] = useState<number[] | null>(null);
   // Hover over the pet or the step list shows the list's ✕ (index into the rects below).
-  const [hoverAt, setHoverAt] = useState(-1);
-  useEffect(() => host.onHover(setHoverAt), []);
+  // T0020: while the cat hides, index 1 is the peek; the island (index 0) is always there.
   const petAt = catHidden ? -1 : 1;
-  const stepsAt = catHidden ? 1 : 2;
+  const stepsAt = 2;
+  const peeking = catHidden && !wide;
+  const [peekRect, setPeekRect] = useState<number[]>(NO_RECT);
   const stepsHover = showSteps && (hoverAt === petAt || hoverAt === stepsAt);
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
-    host.setRects(hidden ? [] : dragging ? [[0, 0, width, height]] : [
-      [left, 0, islandW, islandH], ...(catHidden ? [] : [[pos.x, pos.y, petW, petH]]), ...(showSteps && stepsRect ? [stepsRect] : []),
+    host.setRects(dragging ? [[0, 0, width, height]] : [
+      [left, 0, islandW, islandH], catHidden ? (peeking ? peekRect : NO_RECT) : [pos.x, pos.y, petW, petH], ...(showSteps && stepsRect ? [stepsRect] : []),
     ]);
-  }, [hidden, catHidden, dragging, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height, showSteps, stepsRect]);
+  }, [catHidden, peeking, peekRect, dragging, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height, showSteps, stepsRect]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
@@ -135,8 +158,8 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       {acting && <div className="edge-glow" aria-hidden="true" />}
 
       <div className="island-wrap" style={{ left, width: islandW, height: islandH }}
-        onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
-        <div className="island" style={{ borderRadius: card ? '0 0 30px 30px' : '0 0 10px 10px' }}>
+        onPointerEnter={() => { host.setHit(true); setPointerIn(true); }} onPointerLeave={() => { host.setHit(false); setPointerIn(false); }}>
+        <div className="island" style={{ borderRadius: wide ? '0 0 30px 30px' : '0 0 10px 10px' }}>
           {learning && (
             <div className="ear ear-left" style={{ height: menuBar }} role="status">
               <span className={`dot ${learning.paused ? '' : 'dot-rec'}`} aria-hidden="true" />
@@ -280,6 +303,10 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
             </Card>
           )}
 
+          {settingsOpen && settings && (
+            <NotchPanel settings={settings} top={menuBar} status={hidden ? 'Off' : view.learning?.paused ? 'Paused' : 'Learning'} />
+          )}
+
           {acting && run && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}
         </div>
       </div>
@@ -290,6 +317,10 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
 
       {showSteps && run && <StepList run={run} paused={phase === 'paused'} pet={pet} anchor={{ x: pos.x, y: pos.y, w: petW, h: petH }} width={width} height={height}
         hover={stepsHover} onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
+
+      {peeking && (
+        <Peek pet={pet} edge={left + islandW} menuBar={menuBar} asleep={!hidden} onPull={() => onWatch(true)} onRect={setPeekRect} />
+      )}
 
       <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''} ${dragging ? 'is-dragging' : ''}`} aria-hidden={catHidden}
         style={{ left: pos.x, top: pos.y, width: petW, height: petH, ['--hide-x' as string]: `${Math.round(free ? 24 : petW)}px` }}

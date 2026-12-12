@@ -8,6 +8,7 @@ import type { View } from '../lib/state';
 import { PREVIEWS } from '../lib/previews';
 import type { Source } from '../lib/brain';
 import { launch } from '../lib/host';
+import type { Settings } from './NotchPanel';
 
 const W = 1440, H = 900, MENU = 34;
 
@@ -30,9 +31,10 @@ interface Props {
   view: View; pet: PetKind; source: Source;
   send: (m: PetMsg) => void; onWatch: (on: boolean) => void; onAnswered: (what: 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept') => void; onPet: (p: PetKind) => void;
   onRestart: () => void; onPreview: (v: View) => void;
+  settings?: Settings; // T0020
 }
 
-export function Stage({ view, pet, source, send, onWatch, onAnswered, onPet, onRestart, onPreview }: Props) {
+export function Stage({ view, pet, source, send, onWatch, onAnswered, onPet, onRestart, onPreview, settings }: Props) {
   const done = new Set([...BY_HAND, ...(view.sent ?? [])]);
   const current = view.phase === 'working' ? view.run?.label.split(' · ')[1] : undefined;
   const parkedRow = view.question ? LEADS[Number(view.question.rowId.slice(1)) - 1]?.[0] : undefined;
@@ -93,7 +95,7 @@ export function Stage({ view, pet, source, send, onWatch, onAnswered, onPet, onR
           <Marble size={52} theme={pet} />
         </div>
 
-        <Overlay view={view} pet={pet} detailed={launch.detailed} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} onAnswered={onAnswered} />
+        <Overlay view={view} pet={pet} detailed={launch.detailed} width={W} height={H} menuBar={MENU} send={send} onWatch={onWatch} onAnswered={onAnswered} settings={settings} />
       </div>
 
       <div className="controls">

@@ -25,6 +25,8 @@ export interface View {
   preparing?: boolean;
   /** Learning Mode indicator (T0016); kept across phases until watching goes off. */
   learning?: Learning;
+  /** T0020: previews only, the notch settings panel stays open. */
+  settingsOpen?: boolean;
 }
 
 export const initialView: View = { phase: 'off' };

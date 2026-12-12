@@ -21,4 +21,7 @@ contextBridge.exposeInMainWorld('petHost', {
   onReview: on('review:open'),
   onDetailed: on('cards:detailed'),
   onHover: on('overlay:hover'),
+  // T0020: the notch settings panel
+  detailedChanged: (on: boolean) => ipcRenderer.send('settings:detailed', on),
+  quit: () => ipcRenderer.send('settings:quit'),
 });

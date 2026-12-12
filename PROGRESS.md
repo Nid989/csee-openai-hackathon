@@ -69,3 +69,5 @@
 - 10:20, @Duysburg, T0018 fixed directly in brain/ and executor/ (fbd9821, @NoFunCode please review): posting is tagged irreversible, the preflight approves the pasted post text, delivery check sees `post-item`. 240 tests green, not yet run live. Notes app source still open.
 
 - 10:55, @Duysburg, T0018: Apple Notes is a record source (folder "Post ideas" via `uv run python -m demo.notes`). The brain follows the front app (Notes → notes source, Excel → workbook, Chrome → keep). Changed lines in sensor/observer.py, brain/server.py, executor/run.py are marked `T0018`; @NoFunCode please review. Pre-existing red test: executor/tests/test_lanes.py::test_vision_decide_failure_or_an_unknown_id_falls_back_like_before.
+
+- 2026-12-12, T0020 (@diersmann): the notch is the main settings UI. Hovering it opens a panel with everything the tray has, and both are built from `app/src/shared/settings.ts`, so new settings go there and show up in both. A hidden cat peeks from the notch; pulling or clicking it starts Learning Mode, and it sleeps (cannot be pulled) while learning is paused for a private app. Why: the tray and Cmd+Shift+. were the only way back and hard to find.
