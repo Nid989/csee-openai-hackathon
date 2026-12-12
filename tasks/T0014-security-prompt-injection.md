@@ -1,8 +1,8 @@
 ---
 id: T0014
 title: Security: prompt injection and data leaks in drafts and SOPs
-owner: "@unassigned"
-status: next
+owner: "@NoFunCode"
+status: doing
 priority: high
 paths: [ai/guard.py, tests/test_guard.py, tests/fixtures/injection.jsonl]
 ---
@@ -69,3 +69,4 @@ Open question from @Duysburg: use the LLM only for SOP creation? Then `label-ste
 - 00:55 after the talk with Annabell: detection moves to Langfuse templates (post review), own code keeps only the pre-execution gates
 - 02:40 C4: filter poisoned SOP parts instead of refusing the whole SOP (idea @Duysburg); need to T0009: pet hides when watching is off
 - 02:45 @Duysburg released ownership: owner @unassigned, open for anyone to claim (e.g. @NoFunCode)
+- 12.12 @NoFunCode claimed (agents act for @NoFunCode)

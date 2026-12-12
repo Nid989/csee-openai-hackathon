@@ -1,10 +1,10 @@
 ---
 id: T0003
 title: Walking skeleton: UI to backend to ask(), runnable end-to-end
-owner: "@unassigned"
-status: next
+owner: "@NoFunCode"
+status: doing
 priority: high
-paths: []
+paths: [demo/e2e.py]
 ---
 
 ## Goal
@@ -18,3 +18,4 @@ One input in the UI reaches `ask()` and the answer shows up. Ugly is fine, end-t
 
 ## Log
 - kickoff: created
+- 12.12 @NoFunCode claimed (agents act for @NoFunCode)
