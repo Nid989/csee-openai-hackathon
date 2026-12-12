@@ -44,7 +44,7 @@ p{max-width:68ch}
 .rack{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2.4vw,34px);padding:40px 0 50px;align-items:start}
 @media(max-width:760px){.rack{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:34px}}
 .pick{display:grid;justify-items:center;text-align:center;gap:10px;color:#fff;text-decoration:none}
-.pick .mb{width:min(100%,150px);transition:transform .25s}
+.pick .mb{width:min(100%,150px);margin-bottom:24px;transition:transform .25s}
 .pick:hover .mb,.pick:focus-visible .mb{transform:translateY(-8px) rotate(-12deg)}
 .pick:focus-visible{outline:3px solid #fff;outline-offset:6px;border-radius:12px}
 .pick b{font-size:clamp(24px,3.2vw,36px);font-weight:700;line-height:1}
@@ -103,12 +103,12 @@ ol.num li{counter-increment:n;display:grid;grid-template-columns:28px minmax(0,1
 ol.num li::before{content:counter(n);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--card);color:var(--acc);font-weight:700;font-size:14px}
 figure{margin:0}
 /* the diagram card that pops out */
-.pop{display:block;background:#fff;border-radius:22px;padding:clamp(8px,1.4vw,16px);box-shadow:0 34px 70px -24px rgba(14,26,51,.55),0 0 0 1px rgba(14,26,51,.06);transition:transform .25s,box-shadow .25s}
+.pop{display:block;background:#fff;border-radius:22px;padding:clamp(8px,1.4vw,16px);box-shadow:0 24px 50px -28px rgba(35,82,176,.45),0 0 0 1px #d5dbe8;transition:transform .25s,box-shadow .25s}
 .pop img{display:block;width:100%;height:auto}
-a.pop:hover,a.pop:focus-visible{transform:translateY(-6px);box-shadow:0 44px 80px -24px rgba(14,26,51,.6),0 0 0 1px rgba(14,26,51,.06)}
+a.pop:hover,a.pop:focus-visible{transform:translateY(-6px);box-shadow:0 34px 60px -28px rgba(35,82,176,.55),0 0 0 1px #b9c6e2}
 a.pop:focus-visible{outline:3px solid var(--or);outline-offset:4px}
-.pop-sec{background:linear-gradient(180deg,var(--deep) 0 46%,transparent 46%);padding-top:40px}
-.pop-sec .lab{color:#ffb08f}.pop-sec h2{color:#fff;max-width:28ch}
+.pop-sec{background:light-dark(#eef3fd,#111d40);padding-top:40px}
+.pop-sec h2{max-width:28ch}
 .lift{padding-top:0;margin-top:-58px;position:relative;z-index:2}
 @media(prefers-reduced-motion:reduce){.pop{transition:none}}
 pre{background:#0b1f55;color:#e9eefb;border-radius:14px;padding:14px 16px;font-size:13px;line-height:1.5;margin:8px 0 18px;overflow-x:auto}
@@ -146,7 +146,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
    <p class="lede">A pet in the notch watches a short live window, recognises a stored workflow, offers it once, and lets a computer-using agent finish the work. CSEE × OpenAI hackathon, Munich, 11–12 Dec 2026. Pick a marble.</p>
   </div>
   <nav class="rack" aria-label="Sub pages">
-   <a class="pick" href="#flow"><i class="mb m-or"></i><b>≤ 2</b><span>options, then one offer at 95 %</span><em>The flow</em></a>
+   <a class="pick" href="#flow"><i class="mb m-or"></i><b>≤ 2</b><span>options, then one offer at 95&nbsp;%</span><em>The flow</em></a>
    <a class="pick" href="#agent"><i class="mb m-bl"></i><b>3</b><span>places the brain calls a model; the rest is code</span><em>Agent and tools</em></a>
    <a class="pick" href="#evidence"><i class="mb m-gl"></i><b>1 of 62</b><span>steps used a model in our "agentic" run</span><em>Langfuse evidence</em></a>
    <a class="pick" href="#decisions"><i class="mb m-mx"></i><b>0</b><span>bookings without the user's click</span><em>Decisions</em></a>
@@ -170,7 +170,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
   <p class="lab">How it works</p>
   <h2>Model calls sit at the edges. Recognition in the middle is code.</h2>
   <a class="pop" href="#agent" aria-label="Open the agent and tools page"><img src="handoff-assets/agent-workflow.svg" alt="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain computes P(workflow) from the User Routine database in code and calls a model only for free-text search, steering and new screens. The pet shows at most two options or one offer. On Do for me the CUA agent loops: gpt-6.2-sol reads a screenshot and calls a tool, cua-driver acts in the user's windows, questions wait for the end. Show me once adds a User Routine. Every part is traced in Langfuse."></a>
-  <p class="cap">Magenta marks a model call. Everything else is code, so recognition is fast, cheap and testable; the model works where the user's words come in and where the agent's hands act. <a href="#agent">More on the agent and its tools →</a></p>
+  <p class="cap">Orange marks a model call. Everything else is code, so recognition is fast, cheap and testable; the model works where the user's words come in and where the agent's hands act. <a href="#agent">More on the agent and its tools →</a></p>
  </div></section>
 
  <section class="band"><div class="w">
@@ -179,7 +179,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
   <div class="line">
    <div><small>01 · real</small><b>Capture</b><p>Our own fast inputs: DOM, Excel, clipboard, Accessibility, a screenshot per action.</p></div>
    <div><small>02 · mocked</small><b>Understand</b><p>Workflows as JSON plus our miner, in place of Marble's process database.</p></div>
-   <div class="x"><small>03 · real, our focus</small><b>Identify</b><p>P(workflow) after every action; one offer at 95 %.</p></div>
+   <div class="x"><small>03 · real, our focus</small><b>Identify</b><p>P(workflow) after every action; one offer at 95&nbsp;%.</p></div>
    <div class="x"><small>04 · real, our focus</small><b>Automate</b><p>A computer-using agent in the user's own windows; the user commits.</p></div>
    <div><small>05 · real</small><b>Measure</b><p>Langfuse: every run traced, the user's choice is a score.</p></div>
   </div>
@@ -216,7 +216,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
  <header class="stage"><div class="w">
   <div class="top"><a href="#">← All pages</a><span>1 of 8 · The flow</span></div>
   <div class="story-hero">
-   <div><h1>The pet stays quiet until a workflow fits. Then it offers once.</h1><p class="take">Below 95 %: "maybe". At 95 %: one offer. No agent yet: show me once.</p></div>
+   <div><h1>The pet stays quiet until a workflow fits. Then it offers once.</h1><p class="take">Below 95&nbsp;%: "maybe". At 95&nbsp;%: one offer. No agent yet: show me once.</p></div>
    <i class="mb m-or"></i>
   </div>
  </div></header>
@@ -229,7 +229,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
     <li>Assist me is on. The pet sits in the notch and watches.</li>
     <li>Two stored workflows fit a little: the marble ×2 says "maybe".</li>
     <li>Hover: at most 2 workflows with P(workflow), plus a search.</li>
-    <li>One passes 95 %: one offer, its steps, a steer field.</li>
+    <li>One passes 95&nbsp;%: one offer, its steps, a steer field.</li>
     <li>Review before anything goes out; gaps are skipped.</li>
     <li>The agent works in the user's own windows.</li>
     <li>Unsure? It asks instead of guessing.</li>
@@ -276,7 +276,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
  </div></header>
  <section class="lift"><div class="w">
   <figure class="pop"><img src="handoff-assets/agent-workflow.svg" alt="Agent and tool workflow. Sensors on the Mac send events to the brain. The brain computes P(workflow) from the User Routine database in code and calls a model only for free-text search, steering and new screens. The pet shows at most two options or one offer. On Do for me the CUA agent loops: gpt-6.2-sol reads a screenshot and calls a tool, cua-driver acts in the user's windows, questions wait for the end. Show me once adds a User Routine. Every part is traced in Langfuse."></figure>
-  <p class="cap">Magenta marks a model call. Everything else is code: fast, cheap, testable.</p>
+  <p class="cap">Orange marks a model call. Everything else is code: fast, cheap, testable.</p>
  </div></section>
  <section class="band"><div class="w">
   <div class="steps">
@@ -398,7 +398,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
   <div>
    <h3>Four more changes we made from traces</h3>
    <div class="scroll"><table class="stack"><thead><tr><th>The trace showed</th><th>We changed</th></tr></thead><tbody>
-    <tr><td>Naming the routine: 14.3 s and 80 % of a run's cost, for two strings</td><td>First prompt to slim</td></tr>
+    <tr><td>Naming the routine: 14.3 s and 80&nbsp;% of a run's cost, for two strings</td><td>First prompt to slim</td></tr>
     <tr><td>83 agent runs with 0 model calls: it died before its first screenshot</td><td>Fixed in one commit, found with the ERROR filter</td></tr>
     <tr><td>Every human answer started a new trace</td><td>One parent span per run, a span per wait</td></tr>
     <tr><td>The model rewrote the learned routine; code kept only its name</td><td>The routine text is now the agent's instruction</td></tr>
@@ -414,7 +414,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
  <header class="stage"><div class="w">
   <div class="top"><a href="#">← All pages</a><span>4 of 8 · Decisions</span></div>
   <div class="story-hero">
-   <div><h1>At most two options. One offer at 95 %. The user commits.</h1><p class="take">The model maps words and does the work. It never decides alone to book.</p></div>
+   <div><h1>At most two options. One offer at 95&nbsp;%. The user commits.</h1><p class="take">The model maps words and does the work. It never decides alone to book.</p></div>
    <i class="mb m-mx"></i>
   </div>
  </div></header>
@@ -423,14 +423,14 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
   <div class="line">
    <div><small>trigger</small><b>An app or file opens</b><p>Every window switch, field and click is an event.</p></div>
    <div><small>code</small><b>P(workflow)</b><p>Re-ranked after every action, from the stored workflows.</p></div>
-   <div><small>below 95 %</small><b>Maybe</b><p>At most 2 workflows (each ≥ 10 %) and a search.</p></div>
-   <div class="x"><small>at 95 %</small><b>One offer</b><p>Its steps and a steer field. X goes back to the list.</p></div>
+   <div><small>below 95&nbsp;%</small><b>Maybe</b><p>At most 2 workflows (each ≥ 10&nbsp;%) and a search.</p></div>
+   <div class="x"><small>at 95&nbsp;%</small><b>One offer</b><p>Its steps and a steer field. X goes back to the list.</p></div>
    <div><small>the user picks</small><b>Do for me</b><p>Or Show me once, when there is no agent yet.</p></div>
   </div>
  </div></section>
  <section class="band"><div class="w">
   <div class="fit">
-   <div><span class="tag t-done">decided</span><b>Keep 95 %</b><p>In the HR check only 1 of 4 workflows reaches it (the others peak at 94–95 %). They stay pickable from the list. (@Duysburg)</p></div>
+   <div><span class="tag t-done">decided</span><b>Keep 95&nbsp;%</b><p>In the HR check only 1 of 4 workflows reaches it (the others peak at 94–95&nbsp;%). They stay pickable from the list. (@Duysburg)</p></div>
    <div><span class="tag t-done">decided</span><b>Search picks from a closed set</b><p>Known workflows or none, never free-form steps: faster and safer against prompt injection.</p></div>
    <div><span class="tag t-done">decided</span><b>Steer in words</b><p>"Only the first two" adjusts the steps before the agent starts.</p></div>
    <div><span class="tag t-part">honest gap</span><b>Agents for 2 workflows</b><p>Invoice → ERP runs end to end; HR outreach is wired. All others: "I can't do this one yet".</p></div>
@@ -530,7 +530,7 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
  <header class="stage"><div class="w">
   <div class="top"><a href="#">← All pages</a><span>8 of 8 · Next</span></div>
   <div class="story-hero">
-   <div><h1>Next: Marble's real data through the fast lane.</h1><p class="take">Replay it, measure when the right routine is named, and tune the 95 % on it.</p></div>
+   <div><h1>Next: Marble's real data through the fast lane.</h1><p class="take">Replay it, measure when the right routine is named, and tune the 95&nbsp;% on it.</p></div>
    <i class="mb m-sk"></i>
   </div>
  </div></header>
@@ -558,13 +558,13 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
  <section class="band"><div class="w pager"><a href="#privacy"><i class="mb m-pe"></i>← Privacy</a><a href="#">All pages →</a></div></section>
 </div>
 
-<footer><div class="w">v3 · 12 Dec 2026, 23:15 CET. Source: <code>docs/handoff.md</code>; where this page differs, the Markdown wins. Only mock apps and fictional people in the demo data. Colours after the Marble × Make it Exist brief.</div></footer>
+<footer><div class="w">v4 · 12 Dec 2026, 23:35 CET. Source: <code>docs/handoff.md</code>; where this page differs, the Markdown wins. Only mock apps and fictional people in the demo data. Colours after the Marble × Make it Exist brief.</div></footer>
 
 <script>
 {
  const hyps=[
   ["H1","A 5–10 min live window is enough to recognise a known routine.","People don't plan further ahead without explicit intent; a known routine shows in its first 2–3 steps.","Replay Marble's data: at which step is the right routine named, how often wrongly?","needs Marble data","t-no"],
-  ["H2","Detection is code; the LLM decides only when code is unsure.","Per-event LLM matching costs ~$0.3–0.8 per user-hour. In simulation, points scoring gave 24 % false offers, our probability model 0.2 %.","Same replay: model calls per hour, latency to the first offer, false offers.","simulated","t-part"],
+  ["H2","Detection is code; the LLM decides only when code is unsure.","Per-event LLM matching costs ~$0.3–0.8 per user-hour. In simulation, points scoring gave 24\u00a0% false offers, our probability model 0.2\u00a0%.","Same replay: model calls per hour, latency to the first offer, false offers.","simulated","t-part"],
   ["H3","Fast and quiet beats smart and loud.","A pop-up costs attention; a wrong one costs trust.","Accept and \"not now\" rate per offer type, scored in Langfuse as user_choice.","scored","t-done"],
   ["H4","Context improves forecasts: division, time, weekday, habits.","Routines follow calendars: invoices on Friday afternoon.","Forecast hit rate with and without these features.","not built","t-no"],
   ["H5","Opt-in per app is the right privacy default for a product.","Opting in declares intent and removes noise.","Built, then removed for the demo: \"Paused\" read as broken.","built, removed","t-part"],
