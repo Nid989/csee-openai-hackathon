@@ -1,0 +1,545 @@
+# ruff: noqa: E501
+"""RunImpl: replays an approved typed SOP over the approved records (executor/api.py is the contract).
+
+Per record, per SopNode: EXECUTE | DECIDE | GENERATE through the ranked driver registry. Rules:
+  * DECIDE is code: name filter, rules, learned rules. Exactly one left -> go on; otherwise the record
+    is PARKED (Question, blocking=False) and the run continues with the next record.
+  * Every send is verified in the conversation DOM; only then "Sent" is written to the spreadsheet.
+  * The ledger (run_id + record_id) makes a retry, resume or cancel unable to send twice.
+  * pause() halts between steps, cancel() stops and counts the rest as skipped.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from brain.schema import Progress, Question, Rule, RunPlan, RunReport, SopNode, ValueRef
+from executor.api import RunHooks
+from executor.drivers import (
+    BrowserDriver,
+    Driver,
+    DriverUnavailable,
+    ExcelDriver,
+    StepCtx,
+    StepError,
+    StepResult,
+    infer_app_class,
+)
+from executor.excel import ExcelBook
+from executor.ledger import Ledger
+from executor.rules import MissingInput, decide, header_value, question_options
+from sensor.schema import SourceRecord
+
+HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
+SECONDS_SAVED_PER_RECORD = 165
+
+VERB_LABEL = {"navigate": "Open", "click": "Click", "input": "Type in", "paste": "Paste in",
+              "submit": "Submit", "wait": "Wait for", "read_field": "Read", "focus_app": "Focus",
+              "write_field": "Mark"}
+
+
+class Cancelled(Exception):
+    pass
+
+
+class AbortRun(Exception):
+    pass
+
+
+@dataclass
+class Parked:
+    record: SourceRecord
+    node_id: str
+    question_id: str
+    sig: str
+    rules_version: int
+    answer: str | None = None
+
+
+@dataclass
+class _Pending:
+    outcome: str  # verified | failed | unknown | parked | handed_back | skipped
+    note: str | None = None
+
+
+class _Announcer:
+    """ctx.announce for one step: emit Progress once the target is located (marble moves first),
+    except for a send, whose Progress waits for the verification result."""
+
+    def __init__(self, run: RunImpl, rec: SourceRecord, node: SopNode, defer: bool) -> None:
+        self.run, self.rec, self.node, self.defer = run, rec, node, defer
+        self.announced = False
+        self.point: tuple[float, float] | None = None
+
+    async def __call__(self, point: tuple[float, float] | None) -> None:
+        if self.announced:
+            return
+        self.announced = True
+        self.point = point
+        if self.defer:
+            return
+        await self.run._emit(self.rec, self.node, point)
+        await asyncio.sleep(self.run.pace)
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+class RunImpl:
+    def __init__(
+        self,
+        plan: RunPlan,
+        hooks: RunHooks,
+        *,
+        drivers: list[Driver] | None = None,
+        ledger: Ledger | None = None,
+        workbook_path: str | None = None,
+        pace: float = 0.25,
+        park_timeout: float | None = 300.0,
+        recovery=None,
+    ) -> None:
+        self.plan = plan
+        self.hooks = hooks
+        self.sop = plan.sop.model_copy(deep=True)  # learned rules live on this copy
+        self.nodes: list[SopNode] = [n for sg in self.sop.subgoals for n in sg.nodes]
+        self.ledger = ledger or Ledger()
+        self.drivers: list[Driver] = drivers if drivers is not None else [
+            BrowserDriver(), ExcelDriver(ExcelBook(plan.source_id, workbook_path)),
+        ]
+        self.pace = pace
+        self.park_timeout = park_timeout
+        self.recovery = recovery  # P1 hook: async (node, ctx, error) -> bool, e.g. the computer-use lane
+
+        self.outcomes: dict[str, str] = {}
+        self.parked: dict[str, Parked] = {}
+        self.results: list[dict] = []
+        self.questions_asked = 0
+        self.rules_used = 0
+        self.summary_note = ""
+        self._rules_version = 0
+        self._cancelled = False
+        self._running = asyncio.Event()
+        self._running.set()
+        self._wake = asyncio.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._start_url = self._find_start_url()
+
+    # ------------------------------------------------------------- control (api.py)
+    def _poke(self) -> None:
+        if self._loop is not None and self._loop.is_running():
+            self._loop.call_soon_threadsafe(self._wake.set)
+        else:
+            self._wake.set()
+
+    def pause(self) -> None:
+        self._running.clear()
+
+    def resume(self) -> None:
+        self._running.set()
+        self._poke()
+
+    def cancel(self) -> None:
+        self._cancelled = True
+        self._running.set()
+        self._poke()
+
+    def answer(self, question_id: str, option_id: str) -> None:
+        for p in self.parked.values():
+            if p.question_id == question_id:
+                p.answer = option_id
+                self._poke()
+                return
+
+    def add_rule(self, node_id: str, rule: Rule) -> None:
+        node = next((n for n in self.nodes if n.id == node_id and n.type == "DECIDE"), None)
+        if node is None:
+            decides = [n for n in self.nodes if n.type == "DECIDE"]
+            node = decides[0] if len(decides) == 1 else None
+        if node is None:
+            return
+        node.learned_rules.append(rule.model_copy(deep=True))
+        self._rules_version += 1
+        self._poke()
+
+    async def _gate(self) -> None:
+        while not self._running.is_set() and not self._cancelled:
+            await self._running.wait()
+        if self._cancelled:
+            raise Cancelled
+
+    # ------------------------------------------------------------- main loop
+    async def execute(self) -> RunReport:
+        self._loop = asyncio.get_running_loop()
+        started = now_ms()
+        try:
+            await self._main_loop()
+        except Cancelled:
+            pass
+        except AbortRun as e:
+            self.summary_note = str(e)
+            for rec in self.plan.records:
+                self.outcomes.setdefault(rec.id, "failed")
+        finally:
+            for d in self.drivers:
+                with contextlib.suppress(Exception):
+                    await d.close()
+        return self._report(started)
+
+    async def _main_loop(self) -> None:
+        queue = deque(self.plan.records)
+        waited_since: float | None = None
+        while not self._cancelled:
+            await self._gate()
+            answered = next((p for p in self.parked.values() if p.answer is not None), None)
+            if answered:
+                self.parked.pop(answered.record.id)
+                if answered.answer in HAND_BACK:
+                    self._done(answered.record, "handed_back", f"you chose {answered.answer}")
+                else:
+                    await self._process(answered.record, {answered.node_id: answered.answer})
+                waited_since = None
+                continue
+            stale = next((p for p in self.parked.values() if p.rules_version != self._rules_version), None)
+            if stale:  # a rule was added after it was parked: maybe it decides this one now
+                stale.rules_version = self._rules_version
+                await self._process(stale.record)
+                continue
+            if queue:
+                await self._process(queue.popleft())
+                continue
+            if not self.parked:
+                break
+            waited_since = waited_since or time.monotonic()
+            left = None if self.park_timeout is None else self.park_timeout - (time.monotonic() - waited_since)
+            if left is not None and left <= 0:
+                break
+            self._wake.clear()
+            try:
+                await asyncio.wait_for(self._wake.wait(), left)
+            except TimeoutError:
+                break
+
+    def _find_start_url(self) -> str | None:
+        for n in self.nodes:
+            if infer_app_class(n) == "browser" and (n.verb == "navigate" or n.domain):
+                url = BrowserDriver.nav_url(n, StepCtx(self.plan, SourceRecord(id="", row=0, fields={})))
+                if url:
+                    return url
+        return None
+
+    # ------------------------------------------------------------- per record
+    def _done(self, rec: SourceRecord, outcome: str, note: str | None = None) -> None:
+        self.outcomes[rec.id] = outcome
+        if note:
+            self.results.append({"record_id": rec.id, "node_id": "-", "ok": outcome == "verified",
+                                 "via": "executor", "note": note})
+
+    async def _process(self, rec: SourceRecord, forced: dict[str, str] | None = None) -> None:
+        try:
+            res = await self._run_record(rec, forced or {})
+        except Cancelled:
+            if rec.id not in self.parked:
+                self.outcomes.setdefault(rec.id, "skipped")
+            raise
+        if res.outcome != "parked":
+            self.parked.pop(rec.id, None)
+            self._done(rec, res.outcome, res.note)
+
+    def _driver_for(self, node: SopNode) -> Driver:
+        app_class = infer_app_class(node)
+        for d in self.drivers:
+            if d.can_handle(app_class, node):
+                return d
+        raise StepError(f"no driver can handle {app_class}/{node.verb}")
+
+    @staticmethod
+    def _is_send(node: SopNode) -> bool:
+        if node.risk == "irreversible":
+            return True
+        return any(
+            c.target and (c.target.hints or {}).get("testid") == "msg-sent" for c in node.expect
+        )
+
+    def _label(self, node: SopNode) -> str:
+        if node.type == "DECIDE":
+            return "Pick profile"
+        if node.type == "GENERATE":
+            return "Write message"
+        what = (node.target.label if node.target and node.target.label else None) or node.field or ""
+        verb = VERB_LABEL.get(node.verb or "", "")
+        if not what:
+            return node.goal[:28]
+        return f"{verb} {what}".strip()
+
+    async def _emit(self, rec: SourceRecord, node: SopNode, point=None, note=None, verified=False) -> None:
+        p = Progress(
+            run_id=self.plan.run_id, record_id=rec.id, name=header_value(rec, "Name") or rec.id,
+            node_id=node.id, label=self._label(node), screen_point=point, note=note, verified=verified,
+        )
+        with contextlib.suppress(Exception):
+            await self.hooks.on_progress(p)
+
+    def _log(self, rec: SourceRecord, node: SopNode, ok: bool, via: str, note: str | None) -> None:
+        self.results.append({"record_id": rec.id, "node_id": node.id, "ok": ok, "via": via, "note": note})
+
+    async def _park(self, rec: SourceRecord, node: SopNode, reason: str, text: str,
+                    options: list[dict], suggested: str | None) -> _Pending:
+        qid = f"{self.plan.run_id}:{rec.id}:{node.id}"
+        sig = "|".join(o["id"] for o in options) + reason
+        prev = self.parked.get(rec.id)
+        self.parked[rec.id] = Parked(rec, node.id, qid, sig, self._rules_version)
+        if prev is None or prev.question_id != qid or prev.sig != sig:
+            q = Question(id=qid, run_id=self.plan.run_id, record_id=rec.id, node_id=node.id,
+                         reason=reason, text=text, options=options, suggested_option_id=suggested,
+                         blocking=False)
+            self.questions_asked += 1
+            with contextlib.suppress(Exception):
+                await self.hooks.on_question(q)
+            await self._emit(rec, node, note="parked: needs your answer, continuing with the next lead")
+            self._log(rec, node, False, "executor", f"parked: {reason}")
+        return _Pending("parked")
+
+    async def _check_expects(self, node: SopNode, drv: Driver, ctx: StepCtx) -> str | None:
+        for check in node.expect:
+            if check.kind == "target_visible" and (check.target and
+                                                   (check.target.hints or {}).get("testid") == "msg-sent"):
+                continue  # judged by the delivery verification, which also compares the text
+            if not await drv.verify(check, ctx):
+                what = check.target.label if check.target and check.target.label else check.field or check.value
+                return f"expected {check.kind} {what or ''}".strip()
+        return None
+
+    async def _step(self, node: SopNode, drv: Driver, ctx: StepCtx, retries: int) -> StepResult:
+        res = StepResult(False, "not run")
+        for attempt in range(retries + 1):
+            try:
+                res = await drv.execute(node, ctx)
+                if res.ok:
+                    why = await self._check_expects(node, drv, ctx)
+                    if why is None:
+                        return res
+                    res = StepResult(False, why, res.via)
+            except (MissingInput, DriverUnavailable, Cancelled):
+                raise
+            except StepError as e:
+                res = StepResult(False, str(e), drv.name)
+                if e.dispatched:
+                    break
+            except Exception as e:
+                res = StepResult(False, f"{type(e).__name__}: {e}"[:200], drv.name)
+            if attempt < retries:
+                await asyncio.sleep(0.4)
+        if self.recovery is not None and not res.ok and retries:
+            try:
+                if await self.recovery(node, ctx, res.note or ""):
+                    return StepResult(True, "recovered", "computer_use")
+            except Exception:
+                pass
+        return res
+
+    async def _run_record(self, rec: SourceRecord, forced: dict[str, str]) -> _Pending:
+        run_id = self.plan.run_id
+        ctx = StepCtx(self.plan, rec, start_url=self._start_url)
+        name = header_value(rec, "Name") or rec.id
+        if (rec.status or "").strip().lower() == "sent":
+            return _Pending("skipped", "already marked Sent in the sheet")
+
+        entry = self.ledger.get(run_id, rec.id)
+        if entry:
+            if entry["state"] == "verified":
+                ctx.verified = True
+            else:  # pending/unknown: never resend blindly, look at the conversation first
+                drv = next((d for d in self.drivers if hasattr(d, "reconcile")), None)
+                found = False
+                if drv is not None:
+                    try:
+                        found = await drv.reconcile(ctx, entry)
+                    except DriverUnavailable as e:
+                        raise AbortRun(str(e)) from e
+                    except Exception:
+                        found = False
+                if not found:
+                    self.ledger.mark(run_id, rec.id, "unknown")
+                    return _Pending("unknown", "an earlier attempt may have sent this; not resending")
+                self.ledger.mark(run_id, rec.id, "verified")
+                ctx.verified = True
+            if entry.get("status_written"):
+                return _Pending("verified", "already sent and recorded (ledger)")
+            # delivered but the sheet was not updated: only the write is missing
+            return await self._finish_status(rec, ctx, resume=True)
+
+        for i, node in enumerate(self.nodes):
+            if not ctx.verified:
+                await self._gate()
+            try:
+                if node.type == "DECIDE":
+                    res = await self._decide(rec, node, i, ctx, forced)
+                    if isinstance(res, _Pending):
+                        return res
+                    continue
+                if node.verb == "write_field" and (not ctx.verified or (node.field or "").lower() == "status"):
+                    continue  # the Status write happens once, after verification (_finish_status)
+                drv = self._driver_for(node)
+                is_send = self._is_send(node)
+                ann = _Announcer(self, rec, node, defer=is_send)
+                ctx.announce = ann
+                if is_send:
+                    res = await self._send(rec, node, drv, ctx)
+                    if isinstance(res, _Pending):
+                        return res
+                    await self._emit(rec, node, ann.point, note="delivery verified", verified=True)
+                    self._log(rec, node, True, res.via, "delivery verified in the conversation")
+                    continue
+                res = await self._step(node, drv, ctx, retries=0 if node.risk == "irreversible" else 1)
+                if not ann.announced:
+                    await self._emit(rec, node, res.screen_point, note=res.note if res.ok else None)
+                self._log(rec, node, res.ok, res.via or drv.name, res.note)
+                if not res.ok:
+                    return _Pending("failed", f"{node.id}: {res.note}")
+            except MissingInput as e:
+                return await self._park(rec, node, "missing_input", f"{name}: {e.what}", [], None)
+            except DriverUnavailable as e:
+                raise AbortRun(str(e)) from e
+        if not ctx.verified:
+            return _Pending("unknown", "steps finished but no delivery was verified")
+        return await self._finish_status(rec, ctx)
+
+    async def _finish_status(self, rec: SourceRecord, ctx: StepCtx, resume: bool = False) -> _Pending:
+        """Write Status "Sent" (header by name) once, only for a verified record."""
+        node = next((n for n in self.nodes if n.verb == "write_field" and (n.field or "").lower() == "status"),
+                    None) or SopNode(
+            id="auto-status", goal="Mark the lead as Sent", type="EXECUTE", app_class="spreadsheet",
+            verb="write_field", field="Status", slot=ValueRef(kind="constant", source="Sent"),
+        )
+        try:
+            drv = self._driver_for(node)
+            res = await self._step(node, drv, ctx, retries=1)
+        except Exception as e:
+            res = StepResult(False, str(e), "excel")
+        await self._emit(rec, node, None, note=res.note if not res.ok else "marked Sent")
+        self._log(rec, node, res.ok, res.via, res.note)
+        if res.ok:
+            self.ledger.mark(self.plan.run_id, rec.id, "verified", status_written=True)
+            return _Pending("verified", "resumed: wrote the missing Status" if resume else None)
+        # delivered but the sheet write failed: still a verified delivery, the ledger remembers the rest
+        return _Pending("verified", f"delivered; Status write failed ({res.note}); a resume will retry it")
+
+    async def _send(self, rec: SourceRecord, node: SopNode, drv: Driver, ctx: StepCtx):
+        run_id = self.plan.run_id
+        if not self.ledger.can_send(run_id, rec.id):
+            return _Pending("unknown", "ledger blocks a second send")
+        before = await drv.sent_count() if hasattr(drv, "sent_count") else 0
+        url = await drv.current_url() if hasattr(drv, "current_url") else None
+        self.ledger.mark(run_id, rec.id, "pending", url=url, text=ctx.message_text, target=ctx.selected)
+        res = StepResult(False, "not run")
+        try:
+            res = await drv.execute(node, ctx)
+        except StepError as e:
+            if not e.dispatched:  # the click never reached the page: safe to forget
+                self.ledger.discard(run_id, rec.id)
+                self._log(rec, node, False, drv.name, str(e))
+                return _Pending("failed", f"{node.id}: {e}")
+            res = StepResult(False, str(e), drv.name)
+        except DriverUnavailable:
+            self.ledger.mark(run_id, rec.id, "unknown")
+            raise
+        except Exception as e:
+            res = StepResult(False, f"{type(e).__name__}: {e}"[:200], drv.name)
+        verified = False
+        if hasattr(drv, "verify_delivery"):
+            verified = await drv.verify_delivery(ctx, ctx.message_text, ctx.selected, sent_before=before)
+        if verified:
+            why = await self._check_expects(node, drv, ctx)
+            verified = why is None
+        if not verified:
+            self.ledger.mark(run_id, rec.id, "unknown")
+            self._log(rec, node, False, drv.name, "could not verify the delivery")
+            await self._emit(rec, node, res.screen_point, note="could not verify the delivery")
+            return _Pending("unknown", "send clicked but the message did not appear in the conversation")
+        self.ledger.mark(run_id, rec.id, "verified", text=ctx.message_text, target=ctx.selected)
+        ctx.verified = True
+        return res
+
+    async def _decide(self, rec: SourceRecord, node: SopNode, index: int, ctx: StepCtx,
+                      forced: dict[str, str]):
+        drv = self._driver_for(node)
+        name = header_value(rec, "Name") or rec.id
+        cands = await drv.collect_candidates(node, ctx)
+        d = decide(cands, node, rec)
+        picked = None
+        note = None
+        if node.id in forced:
+            picked = next((c for c in d.pool if c.id == forced[node.id]), None)
+            if picked is None:
+                return await self._park(rec, node, "several_matches", f"That profile is gone: who is {name}?",
+                                        *question_options(d, rec))
+            note = "you picked this profile"
+        elif d.chosen is not None:
+            picked = d.chosen
+            if d.by_learned:
+                note = "used your rule"
+                self.rules_used += 1
+                for r in d.used_rules:
+                    r.uses += 1
+                    hook = getattr(self.hooks, "on_rule_used", None)
+                    if hook:
+                        with contextlib.suppress(Exception):
+                            await hook(r)
+        else:
+            options, suggested = question_options(d, rec)
+            if d.reason == "no_match" and not options:
+                text = f"I couldn't find a profile for {name}."
+                reason = "no_match"
+            else:
+                text = (f"Which {name} should I message?" if d.reason == "several_matches"
+                        else f"None of the matches fit {name} (rules removed them all).")
+                reason = d.reason or "several_matches"
+            return await self._park(rec, node, reason, text, options, suggested)
+        ctx.selected = picked.id
+        nxt = self.nodes[index + 1] if index + 1 < len(self.nodes) else None
+        opens = (nxt is not None and nxt.type == "EXECUTE" and nxt.verb in ("click", None) and nxt.target
+                 and ((nxt.target.hints or {}).get("testid", "").startswith("result-")
+                      or "{candidate}" in str((nxt.target.hints or {}).values())))
+        point = None
+        if not opens:
+            res = await drv.open_candidate(picked, ctx)
+            point = res.screen_point
+        why = await self._check_expects(node, drv, ctx)
+        if why:
+            self._log(rec, node, False, drv.name, why)
+            return _Pending("failed", f"{node.id}: {why}")
+        await self._emit(rec, node, point, note=note or f"matched {picked.get('company')}".strip())
+        self._log(rec, node, True, "rule" if d.by_learned else drv.name, note or f"picked {picked.id}")
+        return StepResult(True, note, drv.name)
+
+    # ------------------------------------------------------------- report
+    def _report(self, started: int) -> RunReport:
+        out: dict[str, list[str]] = {k: [] for k in ("verified", "failed", "unknown", "skipped", "handed_back")}
+        for rec in self.plan.records:
+            if rec.id in self.parked:
+                out["handed_back"].append(rec.id)  # asked, never answered: never auto-picked
+            else:
+                out[self.outcomes.get(rec.id, "skipped")].append(rec.id)
+        total = len(self.plan.records)
+        v = len(out["verified"])
+        parts = [f"{v} of {total} messages verified and marked Sent"]
+        for k, label in (("failed", "failed"), ("unknown", "unconfirmed"), ("skipped", "skipped"),
+                         ("handed_back", "handed back to you")):
+            if out[k]:
+                parts.append(f"{len(out[k])} {label}")
+        if self.summary_note:
+            parts.append(self.summary_note)
+        return RunReport(
+            run_id=self.plan.run_id, origin=self.plan.origin, skill_id=self.sop.id,
+            started=started, finished=now_ms(),
+            verified_ids=out["verified"], failed_ids=out["failed"], unknown_ids=out["unknown"],
+            skipped_ids=out["skipped"], handed_back_ids=out["handed_back"],
+            questions_asked=self.questions_asked, rules_used=self.rules_used, results=self.results,
+            summary="; ".join(parts) + ".", seconds_saved_estimate=v * SECONDS_SAVED_PER_RECORD,
+        )
+

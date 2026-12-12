@@ -1,0 +1,20 @@
+[
+  {"id": "p-anna-keller", "name": "Anna Keller", "company": "Northwind Logistics", "headline": "Head of Operations", "location": "Hamburg", "about": "Runs warehouse operations for a regional freight network. Likes clean data and short meetings."},
+  {"id": "p-marco-rossi", "name": "Marco Rossi", "company": "Helio Energy", "headline": "Procurement Lead", "location": "Milan", "about": "Buys solar inverters in bulk and negotiates supplier contracts."},
+  {"id": "p-jan-weber-kestrel", "name": "Jan Weber", "company": "Kestrel Analytics", "headline": "Data Engineer", "location": "Berlin", "about": "Builds streaming pipelines. Not the Jan Weber from Brightwave."},
+  {"id": "p-jan-weber-brightwave", "name": "Jan Weber", "company": "Brightwave GmbH", "headline": "Head of Partnerships", "location": "Munich", "about": "Partnerships for a mid-size marketing software company."},
+  {"id": "p-jana-weber", "name": "Jana Weber", "company": "Orbit Labs", "headline": "Product Designer", "location": "Vienna", "about": "Designs onboarding flows."},
+  {"id": "p-priya-nair", "name": "Priya Nair", "company": "Orbit Labs", "headline": "VP Growth", "location": "London", "about": "Growth and lifecycle marketing for developer tools."},
+  {"id": "p-tom-becker", "name": "Tom Becker", "company": "Fjord Systems", "headline": "Director of Sales", "location": "Oslo", "about": "Enterprise sales for infrastructure software."},
+  {"id": "p-lena-fischer-atlas", "name": "Lena Fischer", "company": "Atlas Freight", "headline": "Fleet Analyst", "location": "Rotterdam", "about": "Fleet analytics. Not the Lena Fischer from Lumen Retail."},
+  {"id": "p-lena-fischer-lumen", "name": "Lena Fischer", "company": "Lumen Retail", "headline": "Customer Success Manager", "location": "Cologne", "about": "Customer success for a retail analytics platform."},
+  {"id": "p-sofia-marin", "name": "Sofia Marin", "company": "Cobalt Health", "headline": "Operations Manager", "location": "Madrid", "about": "Clinic operations and scheduling.", "variant": "altered"},
+  {"id": "p-daniel-okafor", "name": "Daniel Okafor", "company": "Okafor Studio", "headline": "Founder", "location": "Lagos", "about": "Independent product studio."},
+  {"id": "p-mia-hartmann", "name": "Mia Hartmann", "company": "Verde Mobility", "headline": "Fleet Manager", "location": "Stuttgart", "about": "Electric fleet rollout for city logistics."},
+  {"id": "p-noah-lindqvist", "name": "Noah Lindqvist", "company": "Polar Cloud", "headline": "Platform Lead", "location": "Stockholm", "about": "Kubernetes and cost control."},
+  {"id": "p-elena-vogt", "name": "Elena Vogt", "company": "Quartz Robotics", "headline": "COO", "location": "Zurich", "about": "Scaling a robotics start-up."},
+  {"id": "p-ravi-menon", "name": "Ravi Menon", "company": "Saffron Pay", "headline": "Head of Risk", "location": "Dublin", "about": "Payments risk and fraud."},
+  {"id": "p-clara-dubois", "name": "Clara Dubois", "company": "Maison Verte", "headline": "Marketing Director", "location": "Lyon", "about": "Brand and retail marketing."},
+  {"id": "p-oskar-lund", "name": "Oskar Lund", "company": "Granite Bank", "headline": "Innovation Lead", "location": "Copenhagen", "about": "Innovation programmes in retail banking."},
+  {"id": "p-yuki-tanaka", "name": "Yuki Tanaka", "company": "Kite Labs", "headline": "CTO", "location": "Amsterdam", "about": "Applied ML for logistics."}
+]

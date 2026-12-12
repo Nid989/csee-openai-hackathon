@@ -1,0 +1,222 @@
+# ruff: noqa: E501
+"""RunImpl over a fake page and a real (openpyxl) workbook: parking, rules, ledger, pause/cancel."""
+
+import asyncio
+
+from openpyxl import load_workbook
+
+from brain.schema import Rule
+from executor.ledger import Ledger
+from executor.run import RunImpl
+from executor.tests.helpers import (
+    FakeBrowser,
+    Recorder,
+    excel_driver,
+    make_plan,
+    workbook_copy,
+)
+
+COMPANY_RULE = Rule(id="r-company", field="company", op="equals", value_from="lead.company", added_by="user")
+
+
+def status_by_id(path):
+    ws = load_workbook(path)["Leads"]
+    return {r[0]: r[4] for r in ws.iter_rows(min_row=2, values_only=True)}
+
+
+def build(tmp_path, *ids, browser=None, run_id="run-1", ledger=None, **kw):
+    xlsx = workbook_copy(tmp_path)
+    rec = Recorder()
+    browser = browser or FakeBrowser()
+    run = RunImpl(make_plan(*ids, run_id=run_id), rec, drivers=[browser, excel_driver(xlsx)],
+                  ledger=ledger or Ledger(tmp_path / "ledger.json"), pace=0, **kw)
+    return run, rec, browser, xlsx
+
+
+def test_clean_leads_are_sent_verified_and_marked(tmp_path):
+    run, rec, browser, xlsx = build(tmp_path, "L004", "L005")
+    report = asyncio.run(run.execute())
+    assert report.verified_ids == ["L004", "L005"] and not report.failed_ids
+    assert [m for _, m in browser.sent] == ["Hi Priya, quick hello.", "Hi Tom, quick hello."]
+    st = status_by_id(xlsx)
+    assert st["L004"] == "Sent" and st["L005"] == "Sent" and st["L003"] in (None, "")
+    assert report.seconds_saved_estimate > 0 and "2 of 2" in report.summary
+    assert any(p.verified and p.record_id == "L004" for p in rec.progress)
+    assert all(p.screen_point == (100.0, 200.0) for p in rec.progress if p.label.startswith("Click"))
+
+
+def test_namesake_is_parked_and_the_run_continues(tmp_path):
+    run, rec, browser, xlsx = build(tmp_path, "L003", "L004", "L005")
+    answers = {}
+
+    def on_q(q):  # the user answers only after the other rows were messaged
+        answers["q"] = q
+
+    rec.on_q = on_q
+
+    async def go():
+        task = asyncio.create_task(run.execute())
+        for _ in range(200):  # wait until the other leads are done and Jan is parked
+            await asyncio.sleep(0.02)
+            if len(browser.sent) == 2 and "q" in answers:
+                break
+        assert [p for p, _ in browser.sent] == ["p-priya-nair", "p-tom-becker"]
+        assert status_by_id(xlsx)["L003"] in (None, "")  # nothing written for the parked row
+        q = answers["q"]
+        assert q.blocking is False and q.reason == "several_matches" and q.record_id == "L003"
+        assert {o["id"] for o in q.options} == {"p-jan-weber-kestrel", "p-jan-weber-brightwave"}
+        best = next(o for o in q.options if o["id"] == "p-jan-weber-brightwave")
+        assert "company matches" in best["matched"] and q.suggested_option_id == best["id"]
+        run.answer(q.id, "p-jan-weber-brightwave")
+        return await task
+
+    report = asyncio.run(go())
+    assert report.verified_ids == ["L003", "L004", "L005"] and report.questions_asked == 1
+    assert ("p-jan-weber-brightwave", "Hi Jan, quick hello.") in browser.sent
+    assert all(p != "p-jan-weber-kestrel" for p, _ in browser.sent)  # never the wrong namesake
+    assert status_by_id(xlsx)["L003"] == "Sent"
+
+
+def test_learned_rule_resolves_the_second_namesake(tmp_path):
+    run, rec, browser, _xlsx = build(tmp_path, "L003", "L004", "L006")
+
+    def on_q(q):  # user answers Jan and ticks "remember": answer + learned rule
+        run.answer(q.id, "p-jan-weber-brightwave")
+        run.add_rule(q.node_id, COMPANY_RULE)
+
+    rec.on_q = on_q
+    report = asyncio.run(run.execute())
+    assert sorted(report.verified_ids) == ["L003", "L004", "L006"]
+    assert report.questions_asked == 1 and report.rules_used == 1
+    assert ("p-lena-fischer-lumen", "Hi Lena, quick hello.") in browser.sent
+    assert any(p.record_id == "L006" and p.note == "used your rule" for p in rec.progress)
+
+
+def test_skip_and_self_hand_the_record_back(tmp_path):
+    for choice in ("skip", "self"):
+        run, rec, browser, _xlsx = build(tmp_path / choice if False else tmp_path, "L003", "L004", run_id=f"r-{choice}")
+        rec.on_q = lambda q, run=run, choice=choice: run.answer(q.id, choice)
+        report = asyncio.run(run.execute())
+        assert report.handed_back_ids == ["L003"] and report.verified_ids == ["L004"]
+        assert not any(p == "p-jan-weber-kestrel" for p, _ in browser.sent)
+
+
+def test_unanswered_question_is_handed_back_never_guessed(tmp_path):
+    run, _rec, browser, xlsx = build(tmp_path, "L003", "L004", park_timeout=0.2)
+    report = asyncio.run(run.execute())
+    assert report.handed_back_ids == ["L003"] and report.verified_ids == ["L004"]
+    assert not any("jan-weber" in p for p, _ in browser.sent)
+    assert status_by_id(xlsx)["L003"] in (None, "")
+
+
+def test_missing_profile_parks_with_no_match(tmp_path):
+    run, rec, browser, _xlsx = build(tmp_path, "L004", park_timeout=0.1)
+    run.plan.records[0].fields["Name"] = "Nobody Here"
+    report = asyncio.run(run.execute())
+    assert rec.questions[0].reason == "no_match" and report.handed_back_ids == ["L004"]
+    assert browser.sent == []
+
+
+def test_status_is_never_written_when_delivery_is_not_verified(tmp_path):
+    run, _rec, _browser, xlsx = build(tmp_path, "L004", browser=FakeBrowser(verify_ok=False))
+    report = asyncio.run(run.execute())
+    assert report.unknown_ids == ["L004"] and not report.verified_ids
+    assert status_by_id(xlsx)["L004"] in (None, "")
+    assert run.ledger.get("run-1", "L004")["state"] == "unknown"
+
+
+def test_retry_with_the_same_run_id_does_not_send_twice(tmp_path):
+    led = Ledger(tmp_path / "ledger.json")
+    run1, _, b1, xlsx = build(tmp_path, "L004", ledger=led)
+    asyncio.run(run1.execute())
+    run2 = RunImpl(make_plan("L004", run_id="run-1"), Recorder(), drivers=[b2 := FakeBrowser(), excel_driver(xlsx)],
+                   ledger=Ledger(tmp_path / "ledger.json"), pace=0)
+    report = asyncio.run(run2.execute())
+    assert len(b1.sent) == 1 and b2.sent == [] and b2.steps == []
+    assert report.verified_ids == ["L004"]
+
+
+def test_pending_ledger_entry_is_reconciled_not_resent(tmp_path):
+    led = Ledger(tmp_path / "ledger.json")
+    led.mark("run-1", "L004", "pending", target="p-priya-nair", text="Hi Priya, quick hello.")
+    browser = FakeBrowser()
+    run, _rec, _, xlsx = build(tmp_path, "L004", browser=browser, ledger=led)
+    report = asyncio.run(run.execute())
+    assert report.unknown_ids == ["L004"] and browser.sent == []  # message not found: hand to the user
+    # ...but if the conversation shows it, the record is confirmed and only the Status is written
+    browser2 = FakeBrowser()
+    browser2.sent.append(("p-priya-nair", "Hi Priya, quick hello."))
+    run2 = RunImpl(make_plan("L004"), Recorder(), drivers=[browser2, excel_driver(xlsx)],
+                   ledger=Ledger(tmp_path / "ledger.json"), pace=0)
+    led2 = run2.ledger
+    led2.mark("run-1", "L004", "pending", target="p-priya-nair", text="Hi Priya, quick hello.")
+    report2 = asyncio.run(run2.execute())
+    assert report2.verified_ids == ["L004"] and len(browser2.sent) == 1
+    assert status_by_id(xlsx)["L004"] == "Sent"
+
+
+def test_verified_but_status_missing_is_completed_on_resume(tmp_path):
+    led = Ledger(tmp_path / "ledger.json")
+    led.mark("run-1", "L004", "verified", target="p-priya-nair", text="x")
+    run, _rec, browser, xlsx = build(tmp_path, "L004", ledger=led)
+    report = asyncio.run(run.execute())
+    assert report.verified_ids == ["L004"] and browser.sent == [] and browser.steps == []
+    assert status_by_id(xlsx)["L004"] == "Sent"
+
+
+def test_cancel_counts_the_rest_as_skipped(tmp_path):
+    run, rec, browser, xlsx = build(tmp_path, "L004", "L005", "L007")
+    first = {"n": 0}
+    orig = rec.on_progress
+
+    async def on_progress(p):
+        await orig(p)
+        if p.verified:
+            first["n"] += 1
+            run.cancel()
+
+    rec.on_progress = on_progress
+    report = asyncio.run(run.execute())
+    assert report.verified_ids == ["L004"] and report.skipped_ids == ["L005", "L007"]
+    assert len(browser.sent) == 1 and status_by_id(xlsx)["L004"] == "Sent"
+
+
+def test_pause_halts_between_steps_and_resume_continues(tmp_path):
+    run, _rec, browser, _xlsx = build(tmp_path, "L004")
+
+    async def go():
+        run.pause()
+        task = asyncio.create_task(run.execute())
+        await asyncio.sleep(0.15)
+        assert browser.steps == [] and not task.done()
+        run.resume()
+        return await task
+
+    report = asyncio.run(go())
+    assert report.verified_ids == ["L004"]
+
+
+def test_empty_company_does_not_block_a_unique_profile(tmp_path):
+    run, _rec, _browser, _xlsx = build(tmp_path, "L008")
+    report = asyncio.run(run.execute())
+    assert report.verified_ids == ["L008"]
+
+
+def test_an_answer_resumes_the_parked_record_before_the_remaining_rows(tmp_path):
+    run, rec, browser, _xlsx = build(tmp_path, "L003", "L004", "L005")
+    rec.on_q = lambda q: run.answer(q.id, "p-jan-weber-brightwave")
+    report = asyncio.run(run.execute())
+    assert [p for p, _ in browser.sent] == ["p-jan-weber-brightwave", "p-priya-nair", "p-tom-becker"]
+    assert sorted(report.verified_ids) == ["L003", "L004", "L005"]
+
+
+def test_a_rule_added_after_parking_resolves_the_parked_record(tmp_path):
+    run, rec, browser, _xlsx = build(tmp_path, "L006", "L004", "L005")
+
+    def on_q(q):  # no answer; the user only approves a rule a moment later
+        asyncio.get_running_loop().call_later(0.05, run.add_rule, q.node_id, COMPANY_RULE)
+
+    rec.on_q = on_q
+    report = asyncio.run(run.execute())
+    assert sorted(report.verified_ids) == ["L004", "L005", "L006"] and report.questions_asked == 1
+    assert ("p-lena-fischer-lumen", "Hi Lena, quick hello.") in browser.sent
