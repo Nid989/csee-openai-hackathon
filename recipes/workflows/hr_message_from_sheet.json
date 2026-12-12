@@ -1,0 +1,65 @@
+{
+  "id": "hr_message_from_sheet",
+  "name": "Write to a person from the applicant sheet",
+  "status": "live",
+  "kind": "HR demo: looks like the LinkedIn outreach at first (same sheet, same search)",
+  "per_week": 20,
+  "typical_s": 90,
+  "apps": [
+    {
+      "role": "source",
+      "app": "spreadsheets",
+      "what": "where the information is read: the applicant sheet in Excel",
+      "screens": {
+        "xlsx_applicants": 1.0
+      }
+    },
+    {
+      "role": "target",
+      "app": "hr_recruit",
+      "what": "where it is entered: recruit.demo",
+      "screens": {
+        "hr_people": 0.4,
+        "hr_conversation": 0.6
+      }
+    }
+  ],
+  "fields": {
+    "hr_people": [
+      {
+        "concept": "name",
+        "label": "Search people",
+        "shape": "text"
+      }
+    ],
+    "hr_conversation": [
+      {
+        "concept": "message",
+        "label": "Write a message",
+        "shape": "text"
+      }
+    ]
+  },
+  "finish": {
+    "hr_conversation": "^Send$"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Copy the name from the applicant sheet"
+    },
+    {
+      "id": "open_form",
+      "label": "Open the person on recruit.demo"
+    },
+    {
+      "id": "fill",
+      "label": "Write the message"
+    },
+    {
+      "id": "send",
+      "label": "Send it",
+      "irreversible": true
+    }
+  ]
+}

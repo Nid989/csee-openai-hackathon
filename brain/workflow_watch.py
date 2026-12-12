@@ -13,6 +13,10 @@ It reads the frontmost app (Quartz), Preview's front document (AppleScript) and 
   - sends ONE `pet:suggest` when a workflow is definitive and its steps happened in order.
   - T0035: before that, while it is unsure, sends `pet:candidates` (the notch shows a marble ×N and, on hover,
     the list). `pet:pick` from that list (or its search) offers that workflow at once.
+  - T0034: the offer has "No, something else": the typed sentence is looked up (`brain/workflow_chat.py`) and
+    the pet shows up to three stored workflows to pick from (`pet:options` / `pet:picked`).
+
+"Accept" starts the agent for the workflows in AGENTS (invoice, HR outreach); for the others it is logged.
 
 Env: PET_DECIDE=0 turns the decision model off (gpt-6-luna, asked once per unknown document or screen).
      WATCH_FRONT_FILE: a JSON file {"bundle", "title"} read instead of asking macOS (scripted checks only).
@@ -32,16 +36,19 @@ from brain import workflow_model as wm
 from brain.recipe_live import CDP, MUTE_S, ROOT, RecipeWatch
 
 POLL_S, SETTLE_S = 0.5, 1.2
-CHROME, PREVIEW = "com.google.Chrome", "com.apple.Preview"
+CHROME, PREVIEW, EXCEL = "com.google.Chrome", "com.apple.Preview", "com.microsoft.Excel"
 DOC_DIRS = [Path(os.getenv("INVOICES_DIR", Path.home() / "Desktop" / "Invoices")), ROOT / "demo" / "invoices"]
 FRONT_FILE = os.getenv("WATCH_FRONT_FILE")
 
 READ_PAGE = """() => {
+  // clicks are kept in sessionStorage: a page that reloads right after the click (recruit.demo) must not lose it
+  const take = () => { try { const c = JSON.parse(sessionStorage.getItem('__wf_clicks') || '[]'); sessionStorage.removeItem('__wf_clicks'); return c; } catch (e) { return []; } };
   if (!window.__wf) {
-    window.__wf = {clicks: []};
+    window.__wf = true;
     document.addEventListener('click', e => {
       const b = e.target.closest('button,[role=button],input[type=submit]');
-      if (b) window.__wf.clicks.push((b.innerText || b.value || '').trim().slice(0, 60));
+      if (!b) return;
+      try { sessionStorage.setItem('__wf_clicks', JSON.stringify([...JSON.parse(sessionStorage.getItem('__wf_clicks') || '[]'), (b.innerText || b.value || '').trim().slice(0, 60)])); } catch (e) {}
     }, true);
   }
   const lab = el => {
@@ -51,14 +58,16 @@ READ_PAGE = """() => {
     return t || el.getAttribute('aria-label') || el.placeholder || el.name || '';
   };
   const els = [...document.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=submit]),select,textarea')].filter(e => e.offsetParent !== null);
+  const n = {};
   const fields = els.map(e => ({
     label: lab(e),
+    key: (l => l + '#' + (n[l] = (n[l] || 0) + 1))(lab(e)),  // two fields may share a label (two "Applicant" pickers on the calendar)
     value: e.tagName === 'SELECT' ? ((e.selectedOptions[0] && e.value !== '') ? e.selectedOptions[0].text : '') : e.value,
     kind: e.tagName === 'SELECT' ? 'choice' : (e.type === 'date' ? 'date' : 'text'),
     focus: document.activeElement === e,
   }));
   return {url: location.href.split('?')[0], title: document.title, visible: document.visibilityState === 'visible', focused: document.hasFocus(),
-          heading: (document.querySelector('h1') || {}).innerText || '', fields, clicks: window.__wf.clicks.splice(0)};
+          heading: (document.querySelector('h1') || {}).innerText || '', fields, clicks: take()};
 }"""
 
 
@@ -87,6 +96,13 @@ def preview_doc() -> str:
     if FRONT_FILE:
         return front_app()[1]
     out = subprocess.run(["osascript", "-e", 'tell application "Preview" to get name of front document'], capture_output=True, text=True, timeout=3)
+    return out.stdout.strip()
+
+
+def excel_doc() -> str:
+    if FRONT_FILE:
+        return front_app()[1]
+    out = subprocess.run(["osascript", "-e", 'tell application "Microsoft Excel" to get name of active workbook'], capture_output=True, text=True, timeout=3)
     return out.stdout.strip()
 
 
@@ -128,7 +144,8 @@ class SafeDecider:
             return {"none": 1.0}, {}
 
 
-AGENT_FOR = "invoice_to_erp"  # the one workflow with an agent today (recipe_live's takeover)
+# workflows with an agent: the module recipe_live's takeover starts (None = its invoice agent). Each follows its SOP with the same CUA graph.
+AGENTS: dict[str, str | None] = {"invoice_to_erp": None, "hr_linkedin_outreach": "executor.prototype_cua_hr_outreach"}
 
 
 class WorkflowWatch(RecipeWatch):
@@ -144,7 +161,7 @@ class WorkflowWatch(RecipeWatch):
         self._fresh()
         say(f"{len(self.M.wfs)} stored workflows: " + ", ".join(self.M.wfs))
         say(f"background rates: {'measured' if bg.get('measured') else 'defaults'} · decision model: {'on' if self.decide else 'off'} · "
-            f"candidates from {self.M.par['show_at']:.0%}, definitive at {self.M.par['offer_at']:.0%} · accept starts the agent for the invoice workflow")
+            f"candidates from {self.M.par['show_at']:.0%}, definitive at {self.M.par['offer_at']:.0%} · accept starts an agent for: {', '.join(AGENTS)}")
 
     def _fresh(self) -> None:
         self.live = wm.Live(self.M, seq_gate=True, decider=SafeDecider(self.M) if self.decide else None)
@@ -172,6 +189,8 @@ class WorkflowWatch(RecipeWatch):
             key = (bundle, page["title"], page["url"]) if page else (bundle, app, None)
         elif bundle == PREVIEW:
             key = (bundle, preview_doc() or app, None)
+        elif bundle == EXCEL:
+            key = (bundle, excel_doc() or app, None)
         else:
             key = (bundle, app, None)
         if key != self.key:
@@ -179,7 +198,7 @@ class WorkflowWatch(RecipeWatch):
             self._feed(kind="window", bundle=key[0], title=key[1], url=key[2], doc_text=doc_text(key[1]) if bundle == PREVIEW else None)
             if page and page["fields"]:
                 self._feed(kind="ax_tree", heading=page["heading"], labels=[f["label"] for f in page["fields"]])
-                self.base.setdefault(page["url"], {f["label"]: f["value"] for f in page["fields"]})  # what was there before we watched is no evidence
+                self.base.setdefault(page["url"], {f["key"]: f["value"] for f in page["fields"]})  # what was there before we watched is no evidence
             else:
                 self.live.flush()
         if page:
@@ -200,19 +219,19 @@ class WorkflowWatch(RecipeWatch):
 
     def _fields(self, page: dict) -> None:
         url, now = page["url"], time.time()
-        base = self.base.setdefault(url, {f["label"]: f["value"] for f in page["fields"]})
-        changed = [f for f in page["fields"] if f["value"] != base.get(f["label"], "")]
-        if len(changed) > 1 and not any((url, f["label"]) in self.pending for f in changed):
+        base = self.base.setdefault(url, {f["key"]: f["value"] for f in page["fields"]})
+        changed = [f for f in page["fields"] if f["value"] != base.get(f["key"], "")]
+        if len(changed) > 1 and not any((url, f["key"]) in self.pending for f in changed):
             # several fields changed at once: one pick filled the others (the supplier fills the bank details). Count the pick only.
             lead = next((f for f in changed if f["focus"]), None) or next((f for f in changed if f["kind"] == "choice"), changed[0])
             for f in changed:
                 if f is not lead:
-                    base[f["label"]] = f["value"]
+                    base[f["key"]] = f["value"]
             changed = [lead]
         for f in changed:
-            k = (url, f["label"])
+            k = (url, f["key"])
             if not f["value"]:
-                base[f["label"]] = ""
+                base[f["key"]] = ""
                 self.pending.pop(k, None)
                 continue
             old = self.pending.get(k)
@@ -220,7 +239,7 @@ class WorkflowWatch(RecipeWatch):
                 old = self.pending[k] = (f["value"], f["kind"], now)
             if f["kind"] != "text" or not f["focus"] or now - old[2] >= SETTLE_S:  # typed text counts once the person pauses or leaves the field
                 self._feed(kind="ax_value", label=f["label"], shape=f["kind"] if f["kind"] != "text" else wm.shape(f["value"]), value=None)
-                base[f["label"]] = f["value"]
+                base[f["key"]] = f["value"]
                 self.pending.pop(k, None)
 
     # ---- what the terminal shows ----
@@ -284,8 +303,8 @@ class WorkflowWatch(RecipeWatch):
                     say(f"could not read the screen: {err!r:.160}")
                     continue
                 self._print()
-                await self._candidates()  # T0035
                 lv = self.live
+                await self._candidates()
                 if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until):
                     await self._offer(lv.offered[1])
                 if lv.finished and not self.reset_at:
@@ -323,11 +342,14 @@ class WorkflowWatch(RecipeWatch):
             await self.send({"type": "pet:candidates", "candidates": []})
         d, lv = self.M.wfs[w], self.live
         self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w}
-        msg = f"This looks like: {d['name']}. {lv.pet_line(w).capitalize()}. Shall I finish it?"
+        if w in lv.finished and w in AGENTS:  # the person did one round by hand (one applicant, one invoice): offer the others
+            msg = f"This looks like: {d['name']}. You did one by hand. Shall I do the others the same way?"
+        else:
+            msg = f"This looks like: {d['name']}. {lv.pet_line(w).capitalize()}. Shall I finish it?"
         say(f"   >>> OFFER to the pet: {msg}")
         await self.send({
             "type": "pet:suggest", "suggestionId": self.offer["id"], "origin": "recall", "skillId": w, "sopReady": True, "message": msg,
-            "eligibleCount": 1, "traceId": None, "choices": ["accept", "not_now", "never"], "workflowName": d["name"], "workflowKey": w,
+            "eligibleCount": 1, "traceId": None, "choices": ["accept", "not_now", "never", "something_else"], "workflowName": d["name"], "workflowKey": w,
             "steps": [{"label": label, "app": "sheet" if i == 0 else "browser"} for i, (_sid, label, _irr) in enumerate(d["steps"])],
         })
 
@@ -336,15 +358,53 @@ class WorkflowWatch(RecipeWatch):
         say("   the agent is done: starting a fresh session")
         self._fresh()
 
+    async def _lookup(self, pick_id: str, text: str, declined: str) -> None:
+        """Which stored workflow does the typed sentence mean? Up to three, the person picks one in the pet."""
+        from brain.workflow_chat import lookup
+        names = {w: d["name"] for w, d in self.M.wfs.items()}
+        try:
+            cands = (await asyncio.to_thread(lookup, text, declined, names))["candidates"] if text else []
+        except Exception as err:
+            say(f"       the lookup failed ({err!r:.120})")
+            cands = []
+        for c in cands:
+            say(f"       {c['name'][:42]:42} {c['p']:4.0%}")
+        if not cands:
+            say("       nothing stored fits")
+        if not self.offer or self.offer["id"] != pick_id:
+            return
+        await self.send({"type": "pet:options", "pickId": pick_id, "candidates": cands,
+                         "message": "Which one is it?" if cands else "I have nothing saved for that."})
+
+    async def picked(self, msg: dict) -> None:
+        """The person chose one from the list (key), or none of them (key null)."""
+        if not self.offer or msg.get("pickId") != self.offer["id"]:
+            return
+        key, self.offer = msg.get("key"), None
+        if key in self.M.wfs:
+            self.answered.add(key)
+            say(f"   >>> PICKED: {self.M.wfs[key]['name']}. No agent is started from this list. Carry on by hand.")
+        else:
+            say("   >>> PICKED: none of these")
+        await self.send({"type": "watch:state", "watching": True})
+
     async def choice(self, msg: dict) -> None:
         if not self.offer or msg.get("suggestionId") != self.offer["id"]:
             return
         choice, w, self.offer = msg.get("choice"), self.offer["item"], None
         self.answered.add(w)
-        if choice == "accept" and w == AGENT_FOR:
+        if choice == "accept" and w in AGENTS:
             say("   >>> ACCEPTED: the agent takes over. Watching pauses until it is done.")
+            self.takeover_module = AGENTS[w]
+            self.takeover_steps = [{"id": sid, "label": label} for sid, label, _irr in self.M.wfs[w]["steps"]] if AGENTS[w] else None
             self.run = {"id": "starting"}  # no second offer while it starts
             self.run_task = asyncio.create_task(self._run())  # never block the pet's socket: Stop must get through
+            return
+        if choice == "something_else":  # "No, something else": the person types what they are doing
+            text = str(msg.get("editedText") or "").strip()
+            say(f"   >>> NO, SOMETHING ELSE: the person typed «{text[:120]}»")
+            self.offer = {"id": f"rc-pick-{uuid.uuid4().hex[:6]}", "item": None}  # no offer and no list until it is answered
+            self.pick_task = asyncio.create_task(self._lookup(self.offer["id"], text, w))  # never block the pet's socket
             return
         if choice == "accept":
             say("   >>> ACCEPTED, but no agent exists for this workflow yet. Carry on by hand.")

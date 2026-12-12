@@ -192,6 +192,8 @@ class Model:
             if enum_own is None:  # 'other' / 'none': any type is as likely as another
                 return 1 / len(enum_all)
             return 0.97 if seen_value == enum_own else 0.03 / (len(enum_all) - 1) / 10  # a different type ends this workflow
+        if shape == "text" and seen_shape == "name":  # free text often looks like a name ("Call planned")
+            return 0.85
         return 0.85 if seen_shape == shape else 0.15 / (len(SHAPE_NAMES) - 1)
 
 
@@ -424,7 +426,7 @@ class Live:
             if s not in w["targets"]:
                 lik[hy] = none
                 continue
-            fs = {f["label"]: f for f in w["fields"][s]}
+            fs = {f["label"]: f for f in w["fields"].get(s, [])}
             done = self.filled[hy].setdefault(s, set())
             if lab in fs:
                 pl = 0.9 if lab not in done else 0.5  # this workflow fills this field; filling it again says little
@@ -443,12 +445,13 @@ class Live:
             return
         lik = {"none": 0.05, "other": 0.3}
         for hy, w in M.wfs.items():
-            if s in w["targets"] and re.search(w["finish"][s], e["label"], re.I):
-                frac = len(self.filled[hy].get(s, ())) / len(w["fields"][s])
+            if s in w["targets"] and re.search(w["finish"].get(s, "$^"), e["label"], re.I):
+                # over all its screens: the finish button may be on a screen without fields (search, then "Connect" on the profile)
+                frac = sum(len(v) for v in self.filled[hy].values()) / max(1, sum(len(v) for v in w["fields"].values()))
                 lik[hy] = 0.05 + 0.75 * frac
                 self.finished.add(hy)
             else:
-                lik[hy] = 0.05
+                lik[hy] = 0.02  # another workflow's finish button: this one does not end like that
         self._update(e["t"], lik, f"click '{e['label']}'")
 
     # -- the update: time passes, then the evidence

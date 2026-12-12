@@ -33,7 +33,7 @@
     ]
   },
   "finish": {
-    "hr_applicants": "Save|Update|Set"
+    "hr_applicants": "^(Save|Add applicant)$"
   },
   "steps": [
     {

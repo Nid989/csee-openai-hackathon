@@ -65,6 +65,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const acting = phase === 'working' || phase === 'paused';
   // After "not now" on an offer the island says so for a moment, so the dismissal is not silent.
   const [ack, setAck] = useState(false);
+  const [pickDone, setPickDone] = useState<string | null>(null); // T0034: this pick list was answered
   useEffect(() => { if (!ack) return; const t = setTimeout(() => setAck(false), 2400); return () => clearTimeout(t); }, [ack]);
   const [fcHidden, setFcHidden] = useState<string | null>(null); // T0030: hidden for this applicant; the ear brings it back
   const forecasting = view.forecast?.status === 'acting' || view.forecast?.status === 'ask';
@@ -86,6 +87,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const card =
     view.ask && askDone !== view.ask.askId ? 'ask'
     : phase === 'offer' && suggestion ? 'offer'
+    : view.pick && pickDone !== view.pick.id ? 'pick' // T0034
     : phase === 'preflight' && preflight ? 'preflight'
     : rule ? 'rule' // short-lived and answers the question that caused it, so it goes first
     : question && laterId !== question.id ? 'question'
@@ -107,6 +109,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
     : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
     : card === 'save' ? 60 + 46 + (doneSteps.length ? 20 + doneSteps.length * 20 : 0)
+    : card === 'pick' ? 96 + view.pick!.candidates.length * 38
     : card === 'review' && routine!.frames?.length ? 60 + 48
     : card ? 60 : 0;
 
@@ -363,7 +366,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           {card === 'offer' && suggestion && ( // T0031
             <OfferCard s={suggestion} pet={pet} menuBar={menuBar} preparing={view.preparing}
               onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck(true); }}
-              onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }} />
+              onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }}
+              onOther={(text) => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'something_else', editedText: text })} />
           )}
 
           {card === 'maybe' && ( // T0035
@@ -461,6 +465,26 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                   <GlassButton icon="check" tone="go" label="Send" onClick={() => answer(reply)} />
                   <GlassButton icon="x" tone="stop" label="Cancel" onClick={stop} />
                 </form>
+              </div>
+            );
+          })()}
+
+          {card === 'pick' && view.pick && (() => { // T0034: after "No, something else", the person picks the workflow
+            const p = view.pick;
+            const pick = (key: string | null) => { send({ type: 'pet:picked', pickId: p.id, key }); setPickDone(p.id); };
+            return (
+              <div className="panel cands picks">
+                <span className="did-title">{p.message}</span>
+                {p.candidates.map((c) => (
+                  <button key={c.key} type="button" className="cand cand-pick" onClick={() => pick(c.key)} onPointerEnter={() => host.setHit(true)}>
+                    <span className="cand-name">{c.name}</span>
+                    <span className="cand-bar"><i style={{ width: `${Math.round(c.p * 100)}%` }} /></span>
+                    <span className="cand-p">{Math.round(c.p * 100)}%</span>
+                  </button>
+                ))}
+                <div className="actions picks-foot">
+                  <TextButton label={p.candidates.length ? 'None of these' : 'OK'} onClick={() => pick(null)} />
+                </div>
               </div>
             );
           })()}

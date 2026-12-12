@@ -1,0 +1,55 @@
+{
+  "id": "hr_lookup_person",
+  "name": "Look up a person from the applicant sheet",
+  "status": "live",
+  "kind": "HR demo: looks like the LinkedIn outreach at first (same sheet, same search)",
+  "per_week": 25,
+  "typical_s": 90,
+  "apps": [
+    {
+      "role": "source",
+      "app": "spreadsheets",
+      "what": "where the information is read: the applicant sheet in Excel",
+      "screens": {
+        "xlsx_applicants": 1.0
+      }
+    },
+    {
+      "role": "target",
+      "app": "hr_recruit",
+      "what": "where it is entered: recruit.demo",
+      "screens": {
+        "hr_people": 0.6,
+        "hr_person": 0.4
+      }
+    }
+  ],
+  "fields": {
+    "hr_people": [
+      {
+        "concept": "name",
+        "label": "Search people",
+        "shape": "text"
+      }
+    ]
+  },
+  "finish": {},
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Copy the name from the applicant sheet"
+    },
+    {
+      "id": "open_form",
+      "label": "Open People on recruit.demo"
+    },
+    {
+      "id": "fill",
+      "label": "Search the person"
+    },
+    {
+      "id": "look",
+      "label": "Read the profile"
+    }
+  ]
+}

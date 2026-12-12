@@ -153,9 +153,13 @@ def default_snapshot(scope: Scope) -> SourceSnapshot | None:
         return ExcelSource(scope.workbook, scope.sheet).snapshot()
     except Exception as err:
         snap = openpyxl_snapshot(scope)
-        if snap is None:
+        if snap is None and _NO_SNAPSHOT.get("why") != repr(err):  # once per reason, not on every tick
+            _NO_SNAPSHOT["why"] = repr(err)
             log(f"no sheet snapshot ({err!r})")
         return snap
+
+
+_NO_SNAPSHOT: dict[str, str] = {}
 
 
 def openpyxl_snapshot(scope: Scope) -> SourceSnapshot | None:
@@ -578,6 +582,7 @@ class Brain:
             "watch:toggle": self._watch_toggle,
             "pet:shown": self._shown,
             "pet:choice": self._choice,
+            "pet:picked": getattr(self.recipe, "picked", None),  # T0034: something else
             "run:approve": self._approve,
             "run:answer": self._answer,
             "run:pause": self._pause,

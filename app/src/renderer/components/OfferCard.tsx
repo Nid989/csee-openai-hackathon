@@ -2,13 +2,14 @@
 // Top left: the mascot with the apps the workflow touches around it. Under the notch: what it
 // found and how long it takes by hand. Below: every step as a card with a screenshot from the
 // recording, scrollable. Then discard (X) or "Do for me".
-import { useRef, useState, type ReactNode, type WheelEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react';
 import type { Chip, PetKind } from '../../shared/protocol';
 import type { View } from '../lib/state';
 import { workflowEnds, type End } from '../lib/workflows';
 import { useBoop } from '../pets/boop';
 import { Marble } from '../pets/Marble';
 import { GlassButton, TextButton } from './Glass';
+import { host } from '../lib/host';
 
 export const OFFER_W = 600;
 const HERO_H = 116;   // mascot + app orbit, from the top edge
@@ -23,10 +24,22 @@ export function offerH(menuBar: number, hasSteps: boolean): number {
 
 type Suggestion = NonNullable<View['suggestion']>;
 
-export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
+export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onOther }: {
   s: Suggestion; pet: PetKind; menuBar: number; preparing?: boolean;
-  onAccept: () => void; onDiscard: () => void;
+  onAccept: () => void; onDiscard: () => void; /** T0034: "No, something else" with what the person typed */ onOther?: (text: string) => void;
 }) {
+  const [other, setOther] = useState<'closed' | 'typing' | 'sent'>('closed');
+  const [text, setText] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  // The overlay window takes no keyboard by default. Ask for it when the field opens (a focus event does not
+  // fire in a window that is not key), put the caret in once the window has it, and give it back on close.
+  useEffect(() => {
+    if (other !== 'typing') return;
+    host.setFocus(true);
+    const t = [60, 200, 500].map((ms) => setTimeout(() => field.current?.focus(), ms));
+    return () => { t.forEach(clearTimeout); host.setFocus(false); };
+  }, [other]);
+  const sendOther = () => { if (!text.trim() || !onOther) return; setOther('sent'); onOther(text.trim()); };
   const steps = s.steps ?? [];
   const apps = appsOf(steps, s.workflowName);
   const strip = useRef<HTMLDivElement>(null);
@@ -86,9 +99,20 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
       <div className="offer-foot">
         {preparing ? (
           <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />{fills ? `Writing ${s.eligible} entries… nothing is saved yet` : `Drafting ${s.eligible} messages… nothing is sent yet`}</span>
+        ) : other === 'sent' ? (
+          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />Looking for what fits…</span>
+        ) : other === 'typing' ? (
+          <form className="ask-reply offer-other" onSubmit={(e) => { e.preventDefault(); sendOther(); }}>
+            <input ref={field} value={text} placeholder="What are you doing instead?" onChange={(e) => setText(e.target.value)}
+              onPointerDown={() => host.setFocus(true)}
+              onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOther('closed'); } }} />
+            <GlassButton icon="check" tone="go" label="Send" onClick={sendOther} />
+            <GlassButton icon="x" label="Back" onClick={() => setOther('closed')} />
+          </form>
         ) : (
           <>
             <GlassButton icon="x" label="Discard" onClick={onDiscard} />
+            {onOther && s.canOther && <TextButton label="No, something else" onClick={() => setOther('typing')} />}
             <TextButton primary label="Do for me" onClick={onAccept} />
           </>
         )}

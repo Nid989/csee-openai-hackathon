@@ -53,6 +53,24 @@
           "shape": "text"
         }
       ]
+    },
+    {
+      "id": "hr_people",
+      "url_re": "/people$",
+      "title_re": "^People",
+      "heading_re": "^People$",
+      "coverage": 0.9,
+      "labels": [
+        {
+          "label": "Search people",
+          "shape": "text"
+        }
+      ]
+    },
+    {
+      "id": "hr_person",
+      "url_re": "/people/[^/]+$",
+      "coverage": 0.9
     }
   ]
 }

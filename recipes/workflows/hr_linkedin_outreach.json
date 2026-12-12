@@ -1,0 +1,59 @@
+{
+  "id": "hr_linkedin_outreach",
+  "name": "LinkedIn outreach from the applicant sheet",
+  "status": "live",
+  "kind": "HR demo (T0033 spec: docs/workflow-pattern-recognition.md)",
+  "per_week": 25,
+  "typical_s": 90,
+  "sop_ref": "executor/prototype_cua_hr_outreach_sop.md",
+  "apps": [
+    {
+      "role": "source",
+      "app": "spreadsheets",
+      "what": "where the information is read: the applicant sheet in Excel (rows with Status 'Not contacted')",
+      "screens": {
+        "xlsx_applicants": 1.0
+      }
+    },
+    {
+      "role": "target",
+      "app": "hr_recruit",
+      "what": "where it is entered: recruit.demo, People search and the person's profile",
+      "screens": {
+        "hr_people": 0.6,
+        "hr_person": 0.4
+      }
+    }
+  ],
+  "fields": {
+    "hr_people": [
+      {
+        "concept": "name",
+        "label": "Search people",
+        "shape": "text"
+      }
+    ]
+  },
+  "finish": {
+    "hr_person": "^Connect$"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Copy the name from the applicant sheet"
+    },
+    {
+      "id": "open_form",
+      "label": "Open People on recruit.demo"
+    },
+    {
+      "id": "fill",
+      "label": "Search the person and open the profile"
+    },
+    {
+      "id": "send",
+      "label": "Send the connection request",
+      "irreversible": true
+    }
+  ]
+}

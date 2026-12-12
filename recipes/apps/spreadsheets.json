@@ -6,6 +6,10 @@
     {
       "id": "xlsx_leads",
       "title_re": "leads.*\\.xlsx"
+    },
+    {
+      "id": "xlsx_applicants",
+      "title_re": "applicants.*\\.xlsx"
     }
   ]
 }

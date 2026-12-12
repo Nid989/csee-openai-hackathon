@@ -373,3 +373,17 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .maybe-row:hover .maybe-p { color: #fff; }
 .maybe-empty { margin: 0; height: 30px; display: flex; align-items: center; padding: 0 6px; font-size: 12px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .ear-maybe, .maybe, .maybe-rows li { animation: none; } }
+/* T0034: rows of the list after "No, something else" */
+.panel.cands { justify-content: flex-start; gap: 6px; padding: 10px 18px 12px; }
+.cand { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 20px; }
+.cand-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cand-bar { flex: none; width: 72px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+.cand-bar i { display: block; height: 100%; border-radius: 3px; background: var(--go); transition: width 0.4s ease; }
+.cand-p { flex: none; width: 34px; text-align: right; color: #c7c7cc; font-variant-numeric: tabular-nums; }
+
+/* T0034: "No, something else": the text field in the offer, and the list to pick from */
+.offer-other { width: 440px; }
+.offer-other input { flex: 1; min-width: 0; }
+.cand-pick { width: 100%; padding: 6px 10px; margin: 0 -10px; box-sizing: content-box; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.07); color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; pointer-events: auto; }
+.cand-pick:hover { background: rgba(255, 255, 255, 0.16); }
+.picks-foot { justify-content: flex-end; margin-top: 2px; }

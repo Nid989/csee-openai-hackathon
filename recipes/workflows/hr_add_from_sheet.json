@@ -1,0 +1,65 @@
+{
+  "id": "hr_add_from_sheet",
+  "name": "Add a person from the sheet to the applicant list",
+  "status": "live",
+  "kind": "HR demo: looks like the LinkedIn outreach at first (same sheet, same search)",
+  "per_week": 15,
+  "typical_s": 90,
+  "apps": [
+    {
+      "role": "source",
+      "app": "spreadsheets",
+      "what": "where the information is read: the applicant sheet in Excel",
+      "screens": {
+        "xlsx_applicants": 1.0
+      }
+    },
+    {
+      "role": "target",
+      "app": "hr_recruit",
+      "what": "where it is entered: recruit.demo",
+      "screens": {
+        "hr_people": 0.4,
+        "hr_applicants": 0.6
+      }
+    }
+  ],
+  "fields": {
+    "hr_people": [
+      {
+        "concept": "name",
+        "label": "Search people",
+        "shape": "text"
+      }
+    ],
+    "hr_applicants": [
+      {
+        "concept": "status",
+        "label": "Status",
+        "shape": "text"
+      }
+    ]
+  },
+  "finish": {
+    "hr_applicants": "^Add applicant$"
+  },
+  "steps": [
+    {
+      "id": "open_doc",
+      "label": "Copy the name from the applicant sheet"
+    },
+    {
+      "id": "open_form",
+      "label": "Open the person on recruit.demo"
+    },
+    {
+      "id": "fill",
+      "label": "Type the status"
+    },
+    {
+      "id": "save",
+      "label": "Add the applicant",
+      "irreversible": true
+    }
+  ]
+}

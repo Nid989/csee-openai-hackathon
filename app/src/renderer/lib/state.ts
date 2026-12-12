@@ -1,12 +1,14 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Candidate, Chip, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Pattern, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Candidate, Chip, Option3, Draft, Flag, Estimate, Forecast, Home, Learning, Mood, Option, Pattern, Phase, PlanStep, Quiet, Routine, Target } from '../../shared/protocol';
 import type { Tab } from '../../shared/settings';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
 
 export interface View {
   phase: Phase;
-  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null; workflowName?: string; workflowKey?: string; frames?: string[] }; // T0027: workflow, T0031: frames
+  /** T0034: after "No, something else": pick one of these (empty: nothing saved fits). */
+  pick?: { id: string; message: string; candidates: Option3[] };
+  suggestion?: { id: string; traceId?: string | null; message: string; eligible: number; steps?: Chip[]; estimate?: Estimate | null; /** T0034: the offer has a "No, something else" answer */ canOther?: boolean; workflowName?: string; workflowKey?: string; frames?: string[] }; // T0027: workflow, T0031: frames
   /** Distinct actions of the current run, in order, for the detailed save card ("What I did"). */
   did?: string[];
   preflight?: { runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] };
@@ -93,7 +95,9 @@ function step(view: View, msg: BrainMsg): View {
       return { phase: msg.watching ? 'watching' : 'off' };
     case 'pet:suggest':
       return { phase: 'offer', suggestion: { id: msg.suggestionId, traceId: msg.traceId, message: msg.message, eligible: msg.eligibleCount, steps: msg.steps, estimate: msg.estimate,
-        workflowName: msg.workflowName, workflowKey: msg.workflowKey, frames: msg.frames } }; // T0027, T0031: frames
+        workflowName: msg.workflowName, workflowKey: msg.workflowKey, frames: msg.frames, canOther: msg.choices?.includes('something_else') } };
+    case 'pet:options':
+      return { phase: 'watching', pick: { id: msg.pickId, message: msg.message, candidates: msg.candidates ?? [] } }; // T0027, T0031: frames
     case 'run:preflight':
       return { phase: 'preflight', preflight: { runId: msg.runId, draftVersion: msg.draftVersion, drafts: msg.drafts, flagged: msg.flagged } };
     case 'run:progress': {

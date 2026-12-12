@@ -162,6 +162,8 @@ class RecipeWatch:
         self._last_item = ""
         self.armed = False  # a fresh (empty) bill form was seen while watching: only then do values count
         self.last_seen = ""
+        self.takeover_module: str | None = None  # T0034: another agent than the invoice one (workflow_watch sets it per offer)
+        self.takeover_steps: list[dict] | None = None
 
     # ---- watching ----
 
@@ -308,7 +310,7 @@ class RecipeWatch:
 
     async def _run(self) -> None:
         run_id = f"rc-run-{uuid.uuid4().hex[:6]}"
-        module = "executor.prototype_scripted_invoices" if TAKEOVER == "scripted" else "executor.prototype_cua_invoices"
+        module = self.takeover_module or ("executor.prototype_scripted_invoices" if TAKEOVER == "scripted" else "executor.prototype_cua_invoices")
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-u", "-m", module, "--events", cwd=str(ROOT),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, limit=1 << 22)
@@ -332,13 +334,13 @@ class RecipeWatch:
                          "stepId": ev.get("step") or step_id(ev.get("label", ""))}
                 if not self.run["steps_sent"]:
                     self.run["steps_sent"] = True
-                    frame["steps"] = STEPS
+                    frame["steps"] = self.takeover_steps or STEPS
                 await self.send(frame)
             await proc.wait()
         finally:
             self.agent_active(False)
             results = last.get("results") or []
-            booked = sum(1 for r in results if r["result"].startswith(("booked", "continued: booked", "already booked")))
+            booked = sum(1 for r in results if r["result"].startswith(("booked", "continued: booked", "already booked", "contacted")))
             skipped = sum(1 for r in results if "skipped" in r["result"] or "asked" in r["result"])
             await self.send({"type": "run:done", "runId": run_id, "verified": booked,
                              "failed": len(results) - booked - skipped, "skipped": skipped, "handedBack": 0, "canSave": False})
