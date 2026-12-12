@@ -18,7 +18,7 @@ const PEEK: Record<PetKind, { hide: number; show: number; top: number; scale: nu
   clippy: { hide: 0.22, show: 0.56, top: 0.6, scale: 1.4 },
 };
 
-export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
+export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect, onPulling }: {
   pet: PetKind;
   /** Which side of the notch it peeks from: the side its docked seat is on. */
   side: 'left' | 'right';
@@ -28,6 +28,8 @@ export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
   onPull: (at?: { x: number; y: number }) => void;
   /** Its visible box, so the click-through overlay lets the pointer in. */
   onRect: (r: number[]) => void;
+  /** While it is held, the overlay must catch the whole screen, or the drag dies outside the peek. */
+  onPulling: (held: boolean) => void;
 }) {
   // Stays inside the menu bar: the head rises from behind the island, cut at its bottom edge.
   const fit = PEEK[pet];
@@ -39,6 +41,8 @@ export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
   const [pulled, setPulled] = useState(false);
   const grab = useRef<{ x: number; y: number } | null>(null);
 
+  // Gone while held (e.g. learning switched on from the tray): never leave the screen blocked.
+  useEffect(() => () => onPulling(false), []);
   const boxW = showW + 4;
   const boxX = side === 'right' ? edge : edge - boxW;
   // The hit area reaches 8 px further out than the small slice, so it is easy to grab.
@@ -48,15 +52,17 @@ export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
     if (asleep || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     grab.current = { x: e.clientX, y: e.clientY };
+    onPulling(true);
   };
   const move = (e: ReactPointerEvent) => {
     if (!grab.current) return;
-    const dx = e.clientX - grab.current.x;
-    setDrag({ dx: side === 'right' ? Math.max(0, dx) : Math.min(0, dx), dy: Math.max(0, e.clientY - grab.current.y) });
+    // Any direction: the whole pet follows the pointer out from behind the island.
+    setDrag({ dx: e.clientX - grab.current.x, dy: e.clientY - grab.current.y });
   };
   const up = (e: ReactPointerEvent) => {
     if (!grab.current) return;
     grab.current = null;
+    onPulling(false);
     const far = drag ? Math.hypot(drag.dx, drag.dy) : 0;
     setDrag(null);
     // A click counts too: nobody should have to discover the gesture first.
@@ -79,7 +85,7 @@ export function Peek({ pet, side, edge, menuBar, asleep, onPull, onRect }: {
         top: Math.round(menuBar - h * fit.top),
         // Left side: the mirror slice, so the face (not the tail) peeks out.
         left: side === 'right' ? -hideW : boxW - (w - hideW), width: w, height: h,
-        transform: drag ? `translate(${drag.dx * 0.5}px, ${drag.dy * 0.5}px) rotate(${(side === 'right' ? 1 : -1) * stretch * 8}deg)` : undefined,
+        transform: drag ? `translate(${drag.dx}px, ${drag.dy}px) rotate(${(drag.dx >= 0 ? 1 : -1) * stretch * 6}deg)` : undefined,
       }}>
         <Pet kind={pet} mood={asleep ? 'sulk' : stretch > 0.6 ? 'attentive' : 'idle'} height={h} />
       </div>

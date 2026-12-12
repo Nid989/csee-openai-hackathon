@@ -8,7 +8,8 @@
   overflow: hidden; /* left: the island's edge; bottom: the menu bar line */
   animation: peek-in 0.6s var(--spring) both;
 }
-.peek.is-pulling, .peek-pulled { cursor: grabbing; overflow: visible; clip-path: inset(0 -400px -400px 0); }
+/* Pulling: no clip, the whole pet follows the pointer; the island (z 10) still covers what is behind it. */
+.peek.is-pulling, .peek-pulled { cursor: grabbing; overflow: visible; }
 .peek-cat {
   position: absolute;
   transform: none; transform-origin: 0 100%;

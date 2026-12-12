@@ -98,6 +98,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
   const [dragging, setDragging] = useState(false);
   const [landing, setLanding] = useState(false); // T0020: pulled out of the notch, no slide
+  const [pulling, setPulling] = useState(false); // T0020: the peek is held
   const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
   // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
   const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
@@ -127,10 +128,10 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const stepsHover = showSteps && (hoverAt === petAt || hoverAt === stepsAt);
   useEffect(() => {
     // While dragging the whole screen catches the pointer, so a fast drag never slips off the pet.
-    host.setRects(dragging ? [[0, 0, width, height]] : [
+    host.setRects(dragging || pulling ? [[0, 0, width, height]] : [
       [left, 0, islandW, islandH], catHidden ? (peeking ? peekRect : NO_RECT) : [pos.x, pos.y, petW, petH], ...(showSteps && stepsRect ? [stepsRect] : []),
     ]);
-  }, [catHidden, peeking, peekRect, dragging, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height, showSteps, stepsRect]);
+  }, [catHidden, peeking, peekRect, dragging, pulling, left, islandW, islandH, pos.x, pos.y, petW, petH, width, height, showSteps, stepsRect]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
@@ -334,7 +335,7 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
         hover={stepsHover} onRect={setStepsRect} onClose={() => { setStepsClosed(run.id); host.setHit(false); }} />}
 
       {peeking && (
-        <Peek pet={pet} side={side} edge={side === 'right' ? left + islandW : left} menuBar={menuBar} asleep={!hidden} onRect={setPeekRect}
+        <Peek pet={pet} side={side} edge={side === 'right' ? left + islandW : left} menuBar={menuBar} asleep={!hidden} onRect={setPeekRect} onPulling={setPulling}
           onPull={(at) => {
             // Dragged out: the pet appears where it was let go (centred under the pointer), without
             // sliding over from its old seat. A click keeps its usual seat.
