@@ -497,3 +497,34 @@ def test_excel_copy_seen_after_switching_to_chrome_still_counts() -> None:
         assert [e.kind for e in events] == ["selection", "copy"]
 
     asyncio.run(_run())
+
+
+def test_excel_copy_is_stamped_when_seen_not_after_the_sheet_read() -> None:
+    """The sheet read takes ~0.45 s; a Chrome click in that time must still sort after the copy."""
+    async def _run() -> None:
+        events: list[Observation] = []
+        pb = [10]
+        snap, h_row, headers = build_snapshot_from_grid(
+            "leads.xlsx", "Leads", 1, 1, [["LeadID", "Name"], ["L01", "Jan Weber"]])
+        state = ExcelLiveState(
+            workbook_name="leads.xlsx", sheet_name="Leads", is_front_workbook=True,
+            sel_row=2, sel_col=2, header_row=h_row, col_headers=headers, snapshot=snap)
+        seen: list[int] = []
+
+        def slow_poll() -> ExcelLiveState:
+            time.sleep(0.05)
+            seen.append(int(time.time() * 1000))  # a Chrome click would land about here
+            return state
+        sensor = SensorImpl(
+            Scope(workbook="leads.xlsx", sheet="Leads", origins=[]), events.append, "sess-ts",
+            clipboard_reader=lambda: "Jan Weber",
+            frontmost_provider=lambda: ("com.microsoft.Excel", "Microsoft Excel"),
+            pasteboard_count_provider=lambda: pb[0], excel_poller=slow_poll)
+        sensor._running = True
+        sensor._baseline_pb_count = sensor._last_pb_count = pb[0]
+        pb[0] += 1
+        await sensor.poll_excel_once()
+        copy = next(e for e in events if e.kind == "copy")
+        assert copy.ts < seen[-1]
+
+    asyncio.run(_run())

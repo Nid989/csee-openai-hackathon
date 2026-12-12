@@ -1264,7 +1264,9 @@ class SensorImpl:
         # 2. Copy detection via NSPasteboard changeCount while scoped workbook is frontmost
         if pb_now != self._last_pb_count:
             self._last_pb_count = pb_now
-            self._emit_excel_copy(state, self._read_clip())
+            # stamped when the change was seen, before the ~0.45 s sheet read: by the time that read
+            # returns the user may already be clicking in Chrome, and the copy must sort first
+            self._emit_excel_copy(state, self._read_clip(), ts=poll_ms)
 
         # 3. Value edits (diff of the snapshot)
         if self._prev_excel_snapshot is not None:
