@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel
 
-from ai import config, tracing
+from ai import config, decisions, tracing
 
 
 def client():
@@ -27,9 +27,13 @@ def ask(prompt: str, system: str | None) -> str:
     return client().responses.create(input=prompt, **request_kwargs(system, "ask")).output_text
 
 
-def ask_json[T: BaseModel](prompt: str, schema: type[T], system: str | None) -> T:
+def ask_json[T: BaseModel](
+    prompt: str, schema: type[T], system: str | None, images: list[bytes] | None = None
+) -> T:
     response = client().responses.parse(
-        input=prompt, text_format=schema, **request_kwargs(system, "ask_json")
+        input=decisions._input(prompt, images or []),  # text, or text + input_image parts
+        text_format=schema,
+        **request_kwargs(system, "ask_json"),
     )
     if response.output_parsed is None:
         raise RuntimeError("OpenAI returned no parsable output (refusal or empty answer).")

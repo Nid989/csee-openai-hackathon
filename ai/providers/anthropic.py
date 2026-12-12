@@ -1,5 +1,7 @@
 """Claude through the official SDK. Langfuse has no Claude wrapper, so calls are traced by hand."""
 
+import base64
+
 from pydantic import BaseModel
 
 from ai import config, tracing
@@ -50,11 +52,17 @@ def ask(prompt: str, system: str | None) -> str:
 
 
 @tracing.observe(name="ask_json", as_type="generation", capture_input=False)
-def ask_json[T: BaseModel](prompt: str, schema: type[T], system: str | None) -> T:
+def ask_json[T: BaseModel](
+    prompt: str, schema: type[T], system: str | None, images: list[bytes] | None = None
+) -> T:
     import anthropic
 
+    content = [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}}
+        for b64 in (base64.b64encode(i).decode() for i in images or [])
+    ] + [{"type": "text", "text": prompt}]
     response = anthropic.Anthropic().beta.messages.parse(
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "user", "content": content if images else prompt}],
         output_format=schema,
         **request_kwargs(system),
     )

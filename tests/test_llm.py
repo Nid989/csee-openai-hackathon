@@ -154,3 +154,39 @@ def test_decide_sends_images_as_input_parts():
     assert parts[0] == {"type": "input_text", "text": "look"}
     assert parts[1]["image_url"].startswith("data:image/png;base64,")
     assert decisions._input("plain", []) == "plain"
+
+
+def test_ask_json_passes_images_and_caches_per_image(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LLM_CACHE", "on")
+    monkeypatch.setattr(llm, "PROVIDER", "openai")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    seen = []
+
+    def fake(prompt, schema, system, images=None):
+        seen.append(images)
+        return schema(city="Paris")
+
+    monkeypatch.setattr(openai, "ask_json", fake)
+    llm.ask_json("where?", Answer)
+    llm.ask_json("where?", Answer, images=[b"png-1"])
+    llm.ask_json("where?", Answer, images=[b"png-1"])  # cached
+    llm.ask_json("where?", Answer, images=[b"png-2"])  # other image, new call
+    assert seen == [None, [b"png-1"], [b"png-2"]]
+
+
+def test_openai_ask_json_sends_images_as_input_parts(monkeypatch):
+    sent = {}
+
+    class Responses:
+        def parse(self, **kw):
+            sent.update(kw)
+            return SimpleNamespace(output_parsed=Answer(city="Paris"))
+
+    monkeypatch.setattr(openai, "client", lambda: SimpleNamespace(responses=Responses()))
+    openai.ask_json("where?", Answer, None, images=[b"\x89PNG"])
+    parts = sent["input"][0]["content"]
+    assert parts[0] == {"type": "input_text", "text": "where?"}
+    assert parts[1]["type"] == "input_image"
+    openai.ask_json("plain", Answer, None)
+    assert sent["input"] == "plain"

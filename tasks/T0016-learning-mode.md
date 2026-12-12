@@ -65,7 +65,7 @@ Learning Mode on (tray, Cmd+Shift+., cat)
 ## Needs from others
 - [ ] T0008/T0009/T0015 @NoFunCode: OK for T0016 to add the call points listed in `paths` (wrap the sensor's emit in `brain/server.py:97`, refine + frames on `review:list`, the indicator and thumbnails in `app/`), or you add them (see For others). By Sat 12:00.
 - [ ] T0005 @NoFunCode: reframe `DEMO.md` as Marble Pet + Learning Mode (pitch line, live script step 1 and the review/SOP beat).
-- [ ] T0006 @NoFunCode: `ask_json(prompt, schema, images=[png bytes])` in `ai/llm.py`, same as `decide(images=)` (cache key includes the image hash).
+- [x] T0006 @NoFunCode: `ask_json(prompt, schema, images=[png bytes])` in `ai/llm.py`, same as `decide(images=)` (cache key includes the image hash). Built by T0016 with @NoFunCode's OK (12.12 10:40); refine is active now.
 - [ ] @team: confirm that D1 is reversed (Learning Mode records window images) before scope freeze, Sat 12:00.
 
 ## For others
@@ -79,3 +79,4 @@ Learning Mode on (tray, Cmd+Shift+., cat)
 - 08:55 @Duysburg claimed (agents act for @Duysburg); start with WP-1 and WP-2 (own files)
 - 09:20 WP-1 `sensor/frames.py` and WP-2 `review/refine.py` + `ai/prompts/sop_refine.md` done, 15 offline tests (`tests/test_frames.py`, `tests/test_refine.py`), full suite 220 passed; not wired yet (needs T0008 hook, T0006 images), real grab not tested live
 - 09:55 WP-3 done with @NoFunCode's OK: learn:state + review thumbnails (brain), Learning/Paused ears + thumbnail strip (pet); typecheck, npm test, shoot, pytest 234 green; demo.e2e not run (real Chrome + Excel)
+- 10:45 `ask_json(images=)` in `ai/llm.py` + both providers (image hashes in the cache key only when images are given, so the demo cache stays valid), 2 offline tests, one live call on gpt-6.1-terra ok; refine-sop is active. Pet: the cat also hides behind the notch while learning is paused (out-of-scope app in front), and now slides under the island instead of only fading

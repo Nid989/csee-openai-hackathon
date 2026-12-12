@@ -125,7 +125,8 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .glass-btn svg { position: relative; }
 
 .pet-seat { position: absolute; z-index: 11; cursor: pointer; transform-origin: right center; transition: right 0.45s var(--spring), opacity 0.4s, transform 0.45s var(--spring); }
-.pet-hidden { opacity: 0; transform: translateX(24px) scale(0.6); pointer-events: none; }
+/* Slides right, under the island (z 10), and fades: the cat hides behind the notch. */
+.pet-hidden { z-index: 9; opacity: 0; transform: translateX(var(--hide-x, 24px)) scale(0.7); pointer-events: none; }
 
 .marble-cursor {
   position: absolute; left: 0; top: 0; z-index: 12; pointer-events: none;

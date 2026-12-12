@@ -1,7 +1,8 @@
 """One LLM entry point for the whole team. Import from here, never from the modules behind it.
 
     ask(prompt, system=None) -> str
-    ask_json(prompt, Schema, system=None) -> Schema     (Schema = a pydantic BaseModel)
+    ask_json(prompt, Schema, system=None, images=None) -> Schema   (Schema = a pydantic BaseModel,
+                                                     images = PNG bytes, e.g. Learning Mode frames)
     decide(text, [Choice | Predicate | Score], images=[]) -> {name: Answer}
 
 ask / ask_json: provider via LLM_PROVIDER (openai | anthropic), model via LLM_MODEL.
@@ -79,8 +80,10 @@ def ask(prompt: str, system: str | None = None) -> str:
     return cache.cached(parts, lambda: provider.ask(prompt, system))
 
 
-def ask_json[T: BaseModel](prompt: str, schema: type[T], system: str | None = None) -> T:
-    """Send one prompt, return a validated instance of `schema` (structured output).
+def ask_json[T: BaseModel](
+    prompt: str, schema: type[T], system: str | None = None, images: list[bytes] | None = None
+) -> T:
+    """Send one prompt (and optional PNG images), return a validated instance of `schema`.
 
     OpenAI strict mode needs every field typed: no bare `dict` or `list[dict]` in the schema.
     """
@@ -95,7 +98,15 @@ def ask_json[T: BaseModel](prompt: str, schema: type[T], system: str | None = No
         system,
         prompt,
     ]
-    raw = cache.cached(parts, lambda: provider.ask_json(prompt, schema, system).model_dump_json())
+    if images:  # only then: cache keys of text-only calls stay as they were (demo cache)
+        parts.append([hashlib.sha256(i).hexdigest() for i in images])
+
+    def call() -> str:
+        if images:
+            return provider.ask_json(prompt, schema, system, images=images).model_dump_json()
+        return provider.ask_json(prompt, schema, system).model_dump_json()
+
+    raw = cache.cached(parts, call)
     return schema.model_validate_json(raw)
 
 

@@ -62,13 +62,16 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
   const petRight = width - left - petH * overlap;
   const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
+  // Visible cat = the screen is being recorded (T0014, T0016). Off, or learning paused because an
+  // app outside the allowlist is in front: the cat slides behind the notch; the ears still say why.
+  const catHidden = hidden || !!learning?.paused;
 
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat. The marble never blocks the desktop.
   useEffect(() => {
-    host.setRects(hidden ? [] : [[left, 0, islandW, islandH], [width - petRight - petW, 2, petW, petH]]);
-  }, [hidden, left, islandW, islandH, petRight, petW, petH, width]);
+    host.setRects(hidden ? [] : [[left, 0, islandW, islandH], ...(catHidden ? [] : [[width - petRight - petW, 2, petW, petH]])]);
+  }, [hidden, catHidden, left, islandW, islandH, petRight, petW, petH, width]);
 
   const onPetClick = () => {
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
@@ -238,7 +241,8 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       {phase === 'working' && !run && <div className="note" role="status" style={{ left: width / 2, top: islandH + 8 }}><Marble size={12} theme={pet} spinning />Starting…</div>}
       {phase === 'working' && !run?.note && view.held ? <div className="note" style={{ left: width / 2, top: islandH + 8 }}><span className="warn">!</span>{view.held} held back for you</div> : null}
 
-      <div className={`pet-seat ${hidden ? 'pet-hidden' : ''}`} aria-hidden={hidden} style={{ right: petRight, top: 2, height: petH }}
+      <div className={`pet-seat ${catHidden ? 'pet-hidden' : ''}`} aria-hidden={catHidden}
+        style={{ right: petRight, top: 2, height: petH, ['--hide-x' as string]: `${Math.round(petW)}px` }}
         role="button" aria-label={parked ? 'Open the parked question' : 'Stop watching'}
         onClick={onPetClick} onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
         <Pet kind={pet} mood={moodOf(view)} height={petH} holdsMarble={!acting} />
