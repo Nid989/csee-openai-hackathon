@@ -61,3 +61,5 @@
 - 09:00, @Duysburg, T0017 demo video storyline: `docs/demo-video-storyline.md` (scenes along Notice → Recall → Ask → Finish → Review, status per scene, design note for a bounded window job for pattern mining). Open for the team by Sat 12:00: Flow B "post content" in the mock (T0010), window job yes/no, who records.
 
 - 2026-12-12 09:10, T0017: Flow B "post content" is a teaser only in the demo video (edit overlay, labelled "Next"), no post feature in the mock. Why: scope freeze at 12:00, Flow A already shows all five steps.
+
+- 2026-12-12 09:40, T0018: Flow B "post content" is built as a second test case (replaces the 09:10 teaser decision). Mock feed (`/feed`, `/api/post`), `demo/posts.xlsx`, offline test: the miner finds the post routine unchanged. Finding: the "Post" click is not marked irreversible (`brain/plan.py`), so the executor would publish without approval; needs to T0008/T0010 in T0018.

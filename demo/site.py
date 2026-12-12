@@ -24,6 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from demo import feed  # Flow B, post content (T0018)
+
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("DEMO_SITE_PORT", "8790"))
 ROOT = Path(__file__).parent
@@ -108,7 +110,8 @@ def page(title: str, body: str, nav: str = "") -> str:
 <link rel="stylesheet" href="/static/style.css"></head><body>
 <header class="top"><div class="in"><a class="brand" href="/" data-testid="brand">network<span>.demo</span></a>
 <nav><a href="/"{on("search")} data-testid="nav-search">Search</a>
-<a href="/messages"{on("messages")} data-testid="nav-messages">Messages</a></nav></div></header>
+<a href="/messages"{on("messages")} data-testid="nav-messages">Messages</a>
+<a href="/feed"{on("feed")} data-testid="nav-feed">Feed</a></nav></div></header>
 <main>{body}</main><script src="/static/app.js"></script></body></html>"""
 
 
@@ -244,6 +247,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             with _lock:
                 return self._json({"conversations": _state})
+        if path == "/feed":  # T0018
+            return self._send(200, feed.render_feed(page).encode())
+        if path == "/api/posts":  # T0018
+            return self._json({"posts": feed.posts()})
         if path == "/healthz":
             return self._json({"ok": True})
         if path.startswith("/static/"):
@@ -259,6 +266,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b""
         if u.path == "/__reset":
             reset_state(seed=parse_qs(u.query).get("seed", ["0"])[0] == "1")
+            feed.reset_feed(seed=parse_qs(u.query).get("seed", ["0"])[0] == "1")  # T0018
             return self._json({"ok": True})
         if u.path == "/api/send":
             try:
@@ -267,6 +275,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "bad json"}, 400)
             msg = send_message(str(data.get("profile_id", "")), str(data.get("text", "")))
             return self._json({"ok": bool(msg), "message": msg}, 200 if msg else 400)
+        if u.path == "/api/post":  # T0018
+            try:
+                data = json.loads(raw or b"{}")
+            except ValueError:
+                return self._json({"ok": False, "error": "bad json"}, 400)
+            post = feed.publish(str(data.get("text", "")))
+            return self._json({"ok": bool(post), "post": post}, 200 if post else 400)
         self._send(404, b"not found")
 
 

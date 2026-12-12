@@ -19,7 +19,7 @@ Done when: the team agreed on `docs/demo-video-storyline.md`, the open decisions
   4. Finish: explanation and summary of what it did.
   5. Review: refine and save the SOP; other patterns found are offered, an agent turns them into an SOP / skill.
 - Use case: apps must be allowlisted. LinkedIn mock: (A) send messages to leads from Excel, (B) post content with a few clicks.
-- 2026-12-12 09:10, @Duysburg: Flow B is a teaser only (edit overlay, labelled "Next"); no post feature in the mock, T0010 needs nothing.
+- 2026-12-12 09:20, @Duysburg: Flow B is built as the second test case in T0018 (replaces the 09:10 teaser decision).
 - Design question from @Duysburg: a constant runner over Langfuse traces + DB that mines patterns in fixed windows, so token cost is predictable and it does not loop. Answer and recommendation: section "Design note" in the storyline file.
 - Live stage script stays `DEMO.md` (T0005). Learning Mode UI: T0016. Langfuse 1-minute video: T0011.
 
@@ -34,3 +34,4 @@ Done when: the team agreed on `docs/demo-video-storyline.md`, the open decisions
 ## Log
 - 09:00 created by @Duysburg's agent from the team storyline; scenes, gaps and the window-job design note in `docs/demo-video-storyline.md`
 - 09:10 Flow B cut to a teaser (decision @Duysburg); need to T0010 removed
+- 09:40 Flow B back in: built as the second test case in T0018; scene 5 shows it as the second routine

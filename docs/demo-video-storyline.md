@@ -18,7 +18,7 @@ Marble watches your work in allowlisted apps, notices a routine, asks before it 
 - **Allowlist first.** Marble only sees and automates apps on the allowlist (`Scope.origins` + allowlisted apps in `sensor/observer.py`). Everything else: grey dot "Paused", nothing recorded.
 - **App in the video:** our LinkedIn mock (`demo/mock-linkedin`, :8790) + Excel (`demo/leads.xlsx`).
 - **Flow A, outreach (main):** send messages to leads from the Excel sheet. Exists end to end (`DEMO.md` live script).
-- **Flow B, post content: teaser only** (decided 2026-12-12, @Duysburg). We do not build a post feature in the mock. Flow B appears as one ~10 s shot at the end of scene 5, made in the edit and labelled "Next", never shown as a working feature.
+- **Flow B, post content (second test case, T0018):** post ideas from a list (`demo/posts.xlsx`, sheet "Ideas"; a notes app is the wish, see T0018) → feed → "Start a post" → paste → "Post" → "Posted". Decided 2026-12-12 09:20 (@Duysburg), replaces the teaser. Mock feed and offline test exist; the live run needs T0008/T0010 (see T0018).
 
 ## Scenes
 Status: ✅ exists · 🟡 planned in a task · ❌ gap
@@ -31,7 +31,7 @@ Status: ✅ exists · 🟡 planned in a task · ❌ gap
 | 2b | 0:50–1:05 | **Recall** | Cut to Langfuse: session with `pet-suggestion` → `detect-pattern` → `gate`. Then a simple diagram: events → windows → PrefixSpan → candidate → LLM names it. | "Detection is plain code over fixed windows of events. Only a found candidate goes to the model, once. Every step is a trace in Langfuse." | ✅ traces / 🟡 window runner (see design below) |
 | 3 | 1:05–1:35 | **Ask** | The cat in the notch, speech bubble: *"You did this for 2. Do the other 8?"* The nudge card lists the proposed actions (8 drafts, 1 flagged). Approve. The **marble cursor** (highlighted) moves fast through LinkedIn and Excel. | "The pet asks first. The nudge shows exactly what it will do. When it runs, the marble cursor shows where it acts." | ✅ (T0009, T0010) |
 | 4 | 1:35–1:55 | **Finish** | Summary card: "7 sent, 1 skipped (no company). Jan: your pick. Lena: your rule. Sofia: via vision." Time saved. | "When it is done, it tells you what it did, and what it did not do, and why." | ✅ `explain-run` + detailed cards |
-| 5 | 1:55–2:20 | **After / Review** | "Stop learning". Review card: routine with thumbnails, SOP steps; I edit one step, Save SOP. If the session has a second routine, it shows below and "Make it a skill" runs the refine agent. Teaser (edit overlay, labelled "Next"): "Also found: Post weekly update (3×)". | "After the session you review. Refine the SOP, save it. Other patterns it found come to you too, and an agent turns them into a skill, an SOP for you and your AI. Next: the same for posting content." | ✅ review + save (T0015) / 🟡 thumbnails + refine (T0016) / Flow B: teaser in the edit |
+| 5 | 1:55–2:20 | **After / Review** | "Stop learning". Review card: routine with thumbnails, SOP steps; I edit one step, Save SOP. Below it the second routine of the session: "Also found: Post your ideas (2×)" (Flow B, done by hand earlier in the session) → "Make it a skill" runs the refine agent. | "After the session you review. Refine the SOP, save it. Other patterns it found come to you too, and an agent turns them into a skill, an SOP for you and your AI. Same for your posts." | ✅ review + save (T0015) / 🟡 thumbnails + refine (T0016) / 🟡 Flow B: mock + detection ✅, live run needs T0008/T0010 (T0018) |
 | 6 | 2:20–2:30 | Close | New sheet, columns reordered. 3 steps → *"Use your saved outreach routine?"* Logo. | "Next time, it remembers. Marble: notice, ask, finish." | ✅ recall |
 
 ### Shot rules
@@ -71,6 +71,6 @@ sensor events ──► local store (events.jsonl / SQLite) = source of truth
 **Small DB (SQLite):** `windows(id, start, end, status, trace_id, cost_usd)`, `candidates(signature, name, step_keys, support, first_seen, last_seen, status)`. `status`: `new | offered | saved | dismissed`, so a dismissed pattern is never offered again.
 
 ## Open decisions (team, before recording)
-- [x] Flow B (post content): teaser only, no post feature in the mock (2026-12-12).
+- [x] Flow B (post content): build it as the second test case (2026-12-12 09:20, T0018; replaces the 09:10 teaser decision).
 - [ ] Window job: build it (new task), or show today's per-session mining and the diagram only?
 - [ ] Who records and edits, and when (after feature freeze, deadline − 4 h).
