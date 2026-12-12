@@ -1,8 +1,8 @@
 ---
 id: T0027
 title: Pet and notch show which workflow: name on offers and in Routines, field table in the preflight
-owner: "@unassigned"
-status: next
+owner: "@diersmann"
+status: doing
 priority: medium
 paths: [app/tests/workflow-names.test.mjs]  # + lines marked T0027 in app/src/renderer/components/Overlay.tsx, NotchPanel.tsx, app/src/renderer/lib/state.ts, app/src/shared/protocol.ts, app/src/renderer/styles.css
 ---

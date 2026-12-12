@@ -1,8 +1,8 @@
 ---
 id: T0024
 title: PDF invoices as a record source (sensor, snapshot, source switch, status sidecar)
-owner: "@unassigned"
-status: next
+owner: "@diersmann"
+status: doing
 priority: high
 paths: [sensor/pdf.py, executor/pdf.py, sensor/tests/test_pdf.py]  # + lines marked T0024 in sensor/observer.py, brain/server.py (source switch), executor/run.py (book factory), pyproject.toml (pypdf)
 ---
