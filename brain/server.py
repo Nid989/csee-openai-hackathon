@@ -37,7 +37,9 @@ from brain.schema import Candidate, Preflight, Progress, Question, RunPlan, RunR
 from brain.skills import SkillStore, add_rule_to_sop, pick_skill
 from review.digest import digest_session
 from review.mine import mine_routine_candidates
+from review.refine import key_frames, refine_candidate
 from review.sop import draft_review_sop, save_review_candidate
+from sensor.frames import FrameBuffer, FrameRecorder, learning_paused, thumbnail_url
 from sensor.schema import Observation, Scope, SourceRecord, SourceSnapshot
 
 TICK_S = 0.25
@@ -46,6 +48,7 @@ USER_ID = "demo-user"
 CHOICE_SCORE = {"accept": "do_all", "not_now": "not_now", "never": "never"}
 GATE_SPANS_PER_TRACE = 12
 ROOT_SPANS: dict[str, str] = {}  # pet-suggestion trace id -> its root span id (parent of `gate`)
+REVIEW_THUMBS = 6  # Learning Mode (T0016): thumbnails per routine on the review card
 
 
 def edit_ratio(original: dict[str, str], final: dict[str, str]) -> tuple[bool, float]:
@@ -377,6 +380,28 @@ class Brain:
         )
         self.workbooks = allowed_workbooks()
         self.capture = CaptureStream(USER_ID)  # the sensor stream as capture-stream traces
+        # Learning Mode (T0016): window frames per human action, live sensor only
+        self.frames = FrameRecorder(FrameBuffer()) if sensor_factory is default_sensor else None
+        self._learn_since = 0
+        self._learn_sent: tuple[int, bool] | None = None
+
+    def _sensor_emit(self, emit: Callable[[Observation], None]) -> Callable[[Observation], None]:
+        return self.frames.wrap(emit) if self.frames else emit
+
+    async def _send_learn_state(self) -> None:
+        """Learning Mode indicator (T0016): steps seen and paused (out-of-scope app in front)."""
+        if not self.frames or not self.watching:
+            return
+        from sensor.observer import get_frontmost_app
+
+        state = (len(self._review_obs), learning_paused(get_frontmost_app()))
+        if state == self._learn_sent:
+            return
+        self._learn_sent = state
+        steps, paused = state
+        await self.send(
+            {"type": "learn:state", "since": self._learn_since, "steps": steps, "paused": paused}
+        )
 
     # ---- wire ----
     async def send(self, msg: dict) -> None:
@@ -463,6 +488,9 @@ class Brain:
         self._review_choices = []
         self._review_state = {}
         self.capture.start(self.session_id, self.scope.model_dump(by_alias=True))
+        self._learn_since, self._learn_sent = self.clock(), None
+        if self.frames:
+            self.frames.buffer.clear()
         loop = asyncio.get_running_loop()
 
         def emit(obs: Observation) -> None:  # may be called from a sensor thread
@@ -471,7 +499,7 @@ class Brain:
         if self.replay:
             self.tasks.append(asyncio.create_task(self._replay(self.replay)))
         else:
-            self.sensor = self.sensor_factory(self.scope, emit, self.session_id)
+            self.sensor = self.sensor_factory(self.scope, self._sensor_emit(emit), self.session_id)
             if self.sensor:
                 try:
                     await self.sensor.start()
@@ -530,6 +558,7 @@ class Brain:
         while self.watching:
             try:
                 await self.tick()
+                await self._send_learn_state()
             except Exception as err:
                 log(f"tick failed: {err!r}")
             await asyncio.sleep(TICK_S)
@@ -558,7 +587,7 @@ class Brain:
             def emit(obs: Observation) -> None:
                 loop.call_soon_threadsafe(self.ingest, obs)
 
-            self.sensor = self.sensor_factory(self.scope, emit, self.session_id)
+            self.sensor = self.sensor_factory(self.scope, self._sensor_emit(emit), self.session_id)
             if self.sensor:
                 try:
                     await self.sensor.start()
@@ -1252,6 +1281,17 @@ class Brain:
         snap = self.watcher.snapshot or await self.refresh_snapshot()
         choices = list(self._review_choices)
         session = self.session_id or "review"
+        frames = self.frames.buffer if self.frames else None
+
+        def refined(m, cand):
+            """Learning Mode (T0016): better step texts from the frames, and thumbnails."""
+            if frames is None or cand.sop is None:
+                return cand, []
+            cand, changes = refine_candidate(cand, m, frames, snap)
+            if changes:
+                log(f"refine-sop {m.routine.id}: {changes}")
+            pngs = key_frames(cand.sop, m, frames, limit=REVIEW_THUMBS)
+            return cand, [u for _, png in pngs if (u := thumbnail_url(png))]
 
         def work():
             with llm.trace_context(session_id=session, user_id=USER_ID):
@@ -1260,14 +1300,14 @@ class Brain:
                     sessions, breadcrumbs=breadcrumbs, live_offers=choices
                 )
                 return [
-                    (m, draft_review_sop(m, snapshot=snap))
+                    (m, *refined(m, draft_review_sop(m, snapshot=snap)))
                     for m in mined
                 ]
 
         items = await asyncio.to_thread(work)
         self._review_state = {}
         routines: list[dict] = []
-        for mined, cand in items:
+        for mined, cand, thumbs in items:
             if cand.refused:
                 continue
             r = mined.routine
@@ -1280,6 +1320,7 @@ class Brain:
                     "count": len(r.instance_ids),
                     "totalS": r.total_s,
                     "offeredLive": r.offered_live,
+                    **({"frames": thumbs} if thumbs else {}),
                 }
             )
         await self.send({"type": "review:list", "routines": routines})

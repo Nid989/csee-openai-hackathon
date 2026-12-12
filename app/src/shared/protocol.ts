@@ -3,7 +3,7 @@
 // Targets are screen fractions (0..1) so a fake brain works on any display.
 
 export type Mood = 'idle' | 'attentive' | 'working' | 'asking' | 'done' | 'sulk';
-export type PetKind = 'felix' | 'marble-cat';
+export type PetKind = 'felix' | 'pip' | 'clippy';
 // A parked question or a proposed rule rides on top of working/paused (the run keeps going), see View in lib/state.ts.
 export type Phase = 'off' | 'watching' | 'offer' | 'preflight' | 'working' | 'paused' | 'done' | 'muted';
 export interface Target { fx: number; fy: number }
@@ -15,10 +15,13 @@ export interface Option { id: string; label: string; evidence: string[] }
 export interface Chip { label: string; app: 'sheet' | 'browser' }
 export interface Estimate { byHandMin: number; petMin: number }
 /** A routine the after-review found in the watch session (T0015). */
-export interface Routine { id: string; name: string; summary: string; count: number; totalS: number; offeredLive: boolean }
+export interface Routine { id: string; name: string; summary: string; count: number; totalS: number; offeredLive: boolean; /** Learning Mode (T0016): thumbnail data URLs, one per step */ frames?: string[] }
+/** Learning Mode (T0016): since = start in ms epoch, steps = human actions seen, paused = an out-of-scope app is in front. */
+export interface Learning { since: number; steps: number; paused: boolean }
 
 export type BrainMsg =
   | { type: 'watch:state'; watching: boolean }
+  | ({ type: 'learn:state' } & Learning)
   | { type: 'pet:suggest'; suggestionId: string; origin: 'discovery' | 'recall'; skillId?: string | null; sopReady: boolean; message: string; eligibleCount: number; traceId?: string | null; choices: Array<'accept' | 'not_now' | 'never'>; steps?: Chip[]; estimate?: Estimate | null }
   | { type: 'run:preflight'; runId: string; draftVersion: number; drafts: Draft[]; flagged: Flag[] }
   | { type: 'run:progress'; runId: string; done: number; total: number; label: string; target?: Target; parked: number; note?: string; rowId?: string }

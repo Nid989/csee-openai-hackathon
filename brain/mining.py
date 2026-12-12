@@ -168,6 +168,47 @@ def _mask_label(o: Observation, raw_label: str) -> str:
     return re.sub(r"\s+", " ", masked).strip()[:40]
 
 
+def canon_tokens(tokens: list[str]) -> list[str]:
+    """Tokens saved before paste and typing were one step: a browser paste is a text_commit, and
+    the commit that follows a paste into the same field is the same step."""
+    out: list[str] = []
+    for t in tokens:
+        app, _, rest = t.partition("|")
+        if app != "spreadsheet" and rest.startswith("paste|"):
+            t = f"{app}|text_commit|{rest[len('paste|'):]}"
+        if not out or out[-1] != t:
+            out.append(t)
+    return out
+
+
+SUBMIT_TRIGGER_MS = 1000
+
+
+def _submit_triggers(obs: list[Observation]) -> set[str]:
+    """The Enter key or the button click that fired a form submit is that submit: one step,
+    however the person triggered it (ids of the trigger events to drop)."""
+    out: set[str] = set()
+    for i, o in enumerate(obs):
+        if o.kind != "submit":
+            continue
+        for j in (i - 1, i + 1):
+            if not 0 <= j < len(obs):
+                continue
+            t = obs[j]
+            near = abs(t.ts - o.ts) <= SUBMIT_TRIGGER_MS and t.app == o.app
+            enter = t.kind == "key_command" and (t.key or "").lower() in ("enter", "return")
+            button = t.kind == "click" and t.target is not None and t.target.role == "button"
+            if near and (enter or button):
+                out.add(t.id)
+    return out
+
+
+def _same_value_entry(prev: Observation, o: Observation) -> bool:
+    """A paste fires its own commit on blur: the same field, the same value, one step."""
+    return (prev.kind == "paste" and o.kind == "text_commit" and prev.app == o.app
+            and prev.target == o.target)
+
+
 def event_token(o: Observation) -> str:
     """Build a value-free semantic token `app_class|kind|role:label` from DOM/AX targets only."""
     if is_password_observation(o):
@@ -177,6 +218,8 @@ def event_token(o: Observation) -> str:
     if kind == "outcome":
         state = str((o.outcome or {}).get("state", "unknown")).strip().lower()
         return f"{app}|outcome|outcome:{state}"
+    if kind == "paste" and app != "spreadsheet":
+        kind = "text_commit"  # pasted or typed, the field got the value: one step (canon_tokens)
 
     role = (o.target.role if o.target else "").strip().lower()
     if not role and kind == "key_command":
@@ -244,6 +287,8 @@ def sessionize(
     ]
     kept.sort(key=lambda o: (o.ts, o.id))
     kept = _commit_before_click(kept)
+    triggers = _submit_triggers(kept)
+    kept = [o for o in kept if o.id not in triggers]
     if not kept:
         return []
 
@@ -280,6 +325,8 @@ def sessionize(
         if not tok:
             continue
         cur_app = o.app.app_class
+        if cur_obs and _same_value_entry(cur_obs[-1], o):
+            continue  # the paste already is this step
         if cur_obs:
             prev = cur_obs[-1]
             prev_app = prev.app.app_class
@@ -587,7 +634,7 @@ def _known_tokens_and_id(item: RoutineCandidate | Sop | list[str]) -> tuple[list
     if isinstance(item, RoutineCandidate):
         return item.tokens, item.id
     if isinstance(item, Sop):
-        return list(item.trigger_prefix), item.id
+        return canon_tokens(list(item.trigger_prefix)), item.id  # skills saved before the merge
     if isinstance(item, (list, tuple)):
         return list(item), None
     if isinstance(item, dict):

@@ -3,7 +3,7 @@
 // Text stays to one short line per card; every action is a liquid-glass ✕ / ✓.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
-import { Pet } from '../pets/Pet';
+import { PET_BOX, Pet } from '../pets/Pet';
 import { Marble } from '../pets/Marble';
 import { GlassButton } from './Glass';
 import { host, launch } from '../lib/host';
@@ -42,20 +42,25 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
     : card === 'rule' ? 60 : card === 'preflight' && preflight!.flagged.length ? 76
     : card === 'offer' && detailed ? 60 + (suggestion!.steps?.length ? 40 : 0) + (suggestion!.estimate ? 22 : 0)
     : card === 'save' && detailed && view.did?.length ? 60 + 16 + view.did.length * 20
+    : card === 'review' && routine!.frames?.length ? 60 + 48
     : card ? 60 : 0;
 
   // Off = nothing is recorded, so nothing is shown: the island hides in the notch and the cat is gone
   // (T0014). Watching comes back from the tray or Cmd+Shift+.
   const hidden = phase === 'off';
-  const ears = acting || phase === 'done';
+  // Learning Mode (T0016): red dot + time + steps beside the notch while it watches; grey when paused.
+  const learning = phase === 'watching' && !card ? view.learning : undefined;
+  const now = useNow(!!learning);
+  const ears = acting || phase === 'done' || !!learning;
   const islandW = card ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
   const islandH = menuBar + cardH;
   const left = (width - islandW) / 2;
-  const petH = Math.round(menuBar * (pet === 'felix' ? 2.1 : 1.7));
+  const box = PET_BOX[pet];
+  const petH = Math.round(menuBar * box.scale);
   // Beside the hardware notch the cat must not overlap it: the notch has no pixels.
-  const overlap = card ? 0.12 : !ears ? 0 : pet === 'felix' ? 0.5 : 0.3;
+  const overlap = card ? 0.12 : !ears ? 0 : box.overlap;
   const petRight = width - left - petH * overlap;
-  const petW = petH * (pet === 'felix' ? 1.4 : 2.2);
+  const petW = petH * box.ratio;
   const parked = question && laterId === question.id;
 
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
@@ -80,7 +85,16 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
       <div className="island-wrap" style={{ left, width: islandW, height: islandH }}
         onPointerEnter={() => host.setHit(true)} onPointerLeave={() => host.setHit(false)}>
         <div className="island" style={{ borderRadius: card ? '0 0 30px 30px' : '0 0 10px 10px' }}>
+          {learning && (
+            <div className="ear ear-left" style={{ height: menuBar }} role="status">
+              <span className={`dot ${learning.paused ? '' : 'dot-rec'}`} aria-hidden="true" />
+              {learning.paused ? 'Paused' : 'Learning'}
+            </div>
+          )}
           <div className="ear ear-right" style={{ height: menuBar }}>
+            {learning && (
+              <span className="count" aria-label={`${learning.steps} steps`}>{clock(now - learning.since)} · {learning.steps}</span>
+            )}
             {phase === 'working' && run && (
               <>
 <GlassButton size={small} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
@@ -204,7 +218,9 @@ export function Overlay({ view, pet, width, height, menuBar, detailed = false, s
           )}
 
           {card === 'review' && routine && (
-            <Card>
+            <Card top={!!routine.frames?.length && (
+              <div className="thumbs">{routine.frames.map((src, i) => <img key={i} src={src} alt={`Step ${i + 1}`} />)}</div>
+            )}>
               <Line
                 title={`Save “${routine.name}” as skill?`}
                 sub={`${routine.count}× · ~${Math.max(1, Math.round(routine.totalS / 60))} min${review!.length > 1 ? ` · ${review!.length - 1} more` : ''}`} />
@@ -245,6 +261,24 @@ function GlassFilter() {
       </filter>
     </svg>
   );
+}
+
+/** Wall-clock time, ticking once a second while `on`. */
+function useNow(on: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+/** 252000 ms -> "04:12" */
+function clock(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function Card({ children, top }: { children: ReactNode; top?: ReactNode }) {

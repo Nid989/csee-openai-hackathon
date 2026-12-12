@@ -256,7 +256,14 @@ class BrowserDriver:
             raise StepError(f"target not found: {self._describe(node.target)}")
         point = await self.screen_point(loc)
         await ctx.announce(point)
-        if verb in ("click", "submit", None):
+        if verb == "submit" and node.target is not None and node.target.role not in ("button", "link"):
+            # a submit recorded on the form, whether the person pressed Enter or clicked a button:
+            # submit the form itself (any site), else a real Enter in the element
+            if await loc.evaluate("e => e.tagName") == "FORM":
+                await loc.evaluate("f => f.requestSubmit()")
+            else:
+                await loc.press("Enter", timeout=int(self.timeout * 1000))
+        elif verb in ("click", "submit", None):
             await loc.click(timeout=int(self.timeout * 1000))
         elif verb in ("input", "paste"):
             value = ctx.value_for(node)

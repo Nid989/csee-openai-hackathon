@@ -3,6 +3,7 @@
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { Overlay } from './Overlay';
 import { Marble } from '../pets/Marble';
+import { PET_KINDS } from '../pets/Pet';
 import type { View } from '../lib/state';
 import { PREVIEWS } from '../lib/previews';
 import type { Source } from '../lib/brain';
@@ -101,8 +102,9 @@ export function Stage({ view, pet, source, send, onWatch, onAnswered, onPet, onR
           <button key={p.label} type="button" className={`ctl ${p.view === view ? 'ctl-on' : ''}`} onClick={() => onPreview(p.view)}>{p.label}</button>
         ))}
         <span className="ctl-sep" />
-        <button type="button" className={`ctl ${pet === 'felix' ? 'ctl-on' : ''}`} onClick={() => onPet('felix')}>Felix</button>
-        <button type="button" className={`ctl ${pet === 'marble-cat' ? 'ctl-on' : ''}`} onClick={() => onPet('marble-cat')}>Marble cat</button>
+        {PET_KINDS.map(({ kind, name }) => (
+          <button key={kind} type="button" className={`ctl ${pet === kind ? 'ctl-on' : ''}`} onClick={() => onPet(kind)}>{name}</button>
+        ))}
         <span className="source">{source === 'brain' ? 'Live brain' : 'Scripted demo'}</span>
       </div>
     </div>

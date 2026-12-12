@@ -446,3 +446,98 @@ def test_typed_name_still_gets_a_pick_profile_step(llm_calls):
     assert any(n.type == "DECIDE" for n in nodes)
     assert not any(n.type == "EXECUTE" and n.verb == "click" and n.target and n.target.label
                    and "Roth" in n.target.label for n in nodes)
+
+
+def _rounds(obs):
+    out, cur = [], []
+    for o in obs:
+        if o.kind == "copy" and cur and any(x.kind == "outcome" for x in cur):
+            out.append(cur[:-1])  # the click on the next lead's cell starts the next round
+            cur = cur[-1:]
+        cur.append(o)
+    return [*out, cur]
+
+
+def _typed(r):
+    res, name = [], None
+    for o in r:
+        if o.kind == "copy":
+            name, o = o.target.label, o.model_copy(update={"kind": "selection"})
+        elif o.kind == "paste":
+            o = o.model_copy(update={"kind": "text_commit", "text": name, "clip_hash": None})
+        res.append(o)
+    return res
+
+
+def _status_first(r):
+    st = [o for o in r if o.kind == "text_commit" and (o.record_ref or {}).get("field") == "Status"]
+    rest = [o for o in r if o not in st]
+    i = next(k for k, o in enumerate(rest) if o.app.app_class == "browser")
+    return rest[:i] + st + rest[i:]
+
+
+def _clicked_search(r):
+    """Clicked the Search button instead of pressing Enter."""
+    from sensor.schema import Target as STarget
+
+    out = []
+    for o in r:
+        if o.kind == "key_command" and (o.key or "").lower() == "enter":
+            o = o.model_copy(update={"kind": "click", "key": None, "target": STarget(
+                role="button", label="Search", hints={"testid": "search-submit"}, via="dom")})
+        out.append(o)
+    return out
+
+
+def _closed_dialog_after_send(r):
+    """Clicked a Close button after the message went out."""
+    from sensor.schema import Target as STarget
+
+    i = next(k for k, o in enumerate(r) if o.kind == "outcome")
+    close = r[i].model_copy(update={"kind": "click", "outcome": None, "id": r[i].id + "-close",
+                                    "target": STarget(role="button", label="Close", via="dom")})
+    return [*r[: i + 1], close, *r[i + 1:]]
+
+
+def _retime(rounds):
+    out, t = [], 1_000_000
+    for r in rounds:
+        for o in r:
+            t += 700
+            out.append(o.model_copy(update={"ts": t}))
+        t += 3_000
+    return out
+
+
+@pytest.mark.parametrize("variant", ["pasted+typed", "typed+pasted", "typed+typed",
+                                     "status-first", "typed+status-first", "enter+click",
+                                     "click+enter", "close-after-send"])
+def test_mixed_ways_of_doing_a_lead_still_give_a_complete_plan(variant, llm_calls):
+    """People paste one lead and type the next, or set Status before sending: the routine is still
+    found, and its plan still enters the name, picks the profile, writes and sends the message."""
+    obs, snap = load("two-leads")
+    a, b = _rounds(obs)
+    rounds = {"pasted+typed": [a, _typed(b)], "typed+pasted": [_typed(a), b],
+              "typed+typed": [_typed(a), _typed(b)], "status-first": [_status_first(a), b],
+              "typed+status-first": [_status_first(_typed(a)), b],
+              "enter+click": [a, _clicked_search(b)], "click+enter": [_clicked_search(a), b],
+              "close-after-send": [_closed_dialog_after_send(a),
+                                   _closed_dialog_after_send(b)]}[variant]
+    seq = _retime(rounds)
+    w = Watcher()
+    w.snapshot = snap
+    for o in seq:
+        w.ingest(o)
+    d = w.tick(max(o.ts for o in seq) + 1)
+    assert d.action == "offer"
+    sop, _plan = draft(d, snap)
+    nodes = [n for sg in sop.subgoals for n in sg.nodes]
+    verbs = [(n.type, n.verb) for n in nodes]
+    assert ("EXECUTE", "input") in verbs or ("EXECUTE", "paste") in verbs  # the name goes in
+    assert any(n.type == "DECIDE" for n in nodes) and any(n.type == "GENERATE" for n in nodes)
+    assert any(n.risk == "irreversible" for n in nodes)  # the send
+    assert any(n.verb == "submit"
+               or (n.target and (n.target.hints or {}).get("testid") == "search-submit")
+               for n in nodes)  # the search is triggered, by Enter or by the button
+    send = next(i for i, n in enumerate(nodes) if n.risk == "irreversible")
+    assert all(n.app_class == "spreadsheet" for n in nodes[send + 1:])  # only bookkeeping after

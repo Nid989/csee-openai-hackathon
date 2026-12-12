@@ -6,6 +6,7 @@ import { connectBrain, type Brain, type Source } from './lib/brain';
 import { host, launch } from './lib/host';
 import { answered, initialView, reduce, type View } from './lib/state';
 import { PREVIEWS } from './lib/previews';
+import { petKind } from './pets/Pet';
 
 type Answer = 'question' | 'rule' | 'save' | 'resume' | 'approve' | 'review' | 'accept';
 type Action = { kind: 'msg'; msg: BrainMsg } | { kind: 'set'; view: View } | { kind: 'answered'; what: Answer };
@@ -37,7 +38,7 @@ export function App() {
       else if (v.phase === 'preflight' && v.preflight) b.send({ type: 'run:cancel', runId: v.preflight.runId });
     };
     const offs = [
-      host.onPet((p) => setPet(p === 'marble-cat' ? 'marble-cat' : 'felix')),
+      host.onPet((p) => setPet(petKind(p))),
       host.onWatch((on) => b.send({ type: 'watch:toggle', watching: on })),
       host.onEscape(cancel),
       host.onRestart(() => b.restart()),

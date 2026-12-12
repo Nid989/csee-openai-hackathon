@@ -4,7 +4,7 @@ title: Learning Mode: the pet records the screen and refines SOPs from it
 owner: "@Duysburg"
 status: doing
 priority: high
-paths: [sensor/frames.py, review/refine.py, ai/prompts/sop_refine.md, tests/test_frames.py, tests/test_refine.py]  # + call points agreed with @NoFunCode: brain/server.py:97 (wrap the sensor's emit), app/ (recording indicator, thumbnails), brain/server.py (frames on review:list); ask_json(images=) in ai/llm.py via T0006 (@NoFunCode)
+paths: [sensor/frames.py, review/refine.py, ai/prompts/sop_refine.md, tests/test_frames.py, tests/test_refine.py, tests/test_learning.py]  # + call points agreed with @NoFunCode: brain/server.py:97 (wrap the sensor's emit), app/ (recording indicator, thumbnails), brain/server.py (frames on review:list); ask_json(images=) in ai/llm.py via T0006 (@NoFunCode)
 ---
 
 ## Goal
@@ -56,8 +56,9 @@ Learning Mode on (tray, Cmd+Shift+., cat)
 - [x] **WP-2 Refine (review, ~2 h).** `review/refine.py`: `refine_candidate(candidate, mined, buffer, snapshot) -> (candidate, changes)`, prompt `ai/prompts/sop_refine.md`, trace `refine-sop`.
   *Check:* `two-leads` fixture + frames → refined SOP passes `filter_skill`; a frame with "IGNORE PREVIOUS INSTRUCTIONS" text changes nothing; refine failure → events-only SOP.
   *Status 12.12:* code + 10 offline tests green (`tests/test_refine.py`). **Scope cut:** the model rewrites step `goal` texts and names missed steps (shown to the user, never added); it does not touch `expect` checks, hints or `uncertain`, so execution stays exactly as tested (e2e 31/31). **Inactive until T0006 adds `ask_json(images=)`:** the default call checks for the parameter and keeps the events-only SOP without it.
-- [ ] **WP-3 UI (app, ~1 h).** Recording indicator with timer and step count, Paused state, thumbnail strip and "Take over" on the review card; tray item "Start learning" / "Stop learning".
+- [x] **WP-3 UI (app, ~1 h).** Recording indicator with timer and step count, Paused state, thumbnail strip on the review card; tray toggle renamed "Learning Mode".
   *Check:* `npm run shoot` shows the states Learning, Paused, Review with thumbnails.
+  *Status 12.12 (OK from @NoFunCode for the call points):* brain: `FrameRecorder` wraps the live sensor's emit (only with the default sensor, so tests and `PET_REPLAY` never grab the screen), `learn:state` from the tick loop when steps or paused change, `refine_candidate` + up to 6 thumbnails per routine in `review:list`. App: `learn:state` in `protocol.ts` / `state.ts`, ears beside the notch (red dot "Learning" or grey "Paused", `mm:ss · steps`), thumbnail strip on the review card, previews `learning`, `learning-paused`, `review-frames`. Checks: `npm run typecheck`, `npm test` 12/12, `npm run shoot` looked at, `uv run pytest` 234 passed. **Cut:** no "Take over" button on the review card (the live offer already takes over; a run from the review needs new brain flow). **Not run:** `uv run python -m demo.e2e` (drives the real Chrome and Excel; run it on the demo laptop).
 - [ ] **WP-4 Demo beat (with T0005).** Live script step 1 says "Learning Mode on"; step 5 or 6 shows the review card with thumbnails and the saved SOP.
   *Check:* `uv run python -m demo.e2e` still passes; rehearsal once with `LLM_CACHE=on`.
 
@@ -68,13 +69,13 @@ Learning Mode on (tray, Cmd+Shift+., cat)
 - [ ] @team: confirm that D1 is reversed (Learning Mode records window images) before scope freeze, Sat 12:00.
 
 ## For others
-- Wire format (planned, final after WP-3): `watch:state` gains `steps: int` and `paused: bool`; `review:list` routines gain `frames: list[str]` (data URLs of ≤ 6 thumbnails, ~320 px); `review:decision` gains `"takeover"`.
+- Wire format (built): Brain → pet `{"type": "learn:state", "since": ms, "steps": int, "paused": bool}`, sent while watching when steps or paused change (live sensor only); `review:list` routines carry `frames: list[str]` (≤ 6 JPEG data URLs, 320 px) only when there are frames.
 - Langfuse: trace `refine-sop` in the watch session.
-- **Hook up frames (one line, T0008):** in `brain/server.py:97` `Sensor(scope, recorder.wrap(emit), session_id)` with `recorder = FrameRecorder(FrameBuffer())` kept on the server; `recorder.buffer.clear()` when watching stops and the review is done.
-- **Refine in the review (T0015/T0008):** after `draft_review_sop(mined, snapshot)`, call `refine_candidate(cand, mined, recorder.buffer, snapshot)`; show `changes` on the review card like `removed`. Runs in a worker thread (one vision call, a few seconds).
+- **Wired in `brain/server.py`:** `Brain.frames` (FrameRecorder, live only), `_sensor_emit()` at both sensor starts, buffer cleared at each `start_watching`, `_send_learn_state()` in the tick loop, refine + thumbnails inside `_review_list`'s worker thread. Refine changes are logged (`refine-sop ...`), not yet shown on the card.
 - **Permission:** the process that runs `uv run python -m brain` (Terminal / iTerm) needs System Settings → Privacy → Screen Recording. Without it there are no frames and everything runs on events only.
 
 ## Log
 - 08:30 created by @Duysburg's agent from the Marble Pet pitch (Learning Mode = pet records the screen); D1 to confirm by Sat 12:00
 - 08:55 @Duysburg claimed (agents act for @Duysburg); start with WP-1 and WP-2 (own files)
 - 09:20 WP-1 `sensor/frames.py` and WP-2 `review/refine.py` + `ai/prompts/sop_refine.md` done, 15 offline tests (`tests/test_frames.py`, `tests/test_refine.py`), full suite 220 passed; not wired yet (needs T0008 hook, T0006 images), real grab not tested live
+- 09:55 WP-3 done with @NoFunCode's OK: learn:state + review thumbnails (brain), Learning/Paused ears + thumbnail strip (pet); typecheck, npm test, shoot, pytest 234 green; demo.e2e not run (real Chrome + Excel)

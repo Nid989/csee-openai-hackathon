@@ -1,5 +1,5 @@
 // What the pet shows, derived from brain messages only. No timers or decisions here.
-import type { BrainMsg, Chip, Draft, Flag, Estimate, Mood, Option, Phase, Routine, Target } from '../../shared/protocol';
+import type { BrainMsg, Chip, Draft, Flag, Estimate, Learning, Mood, Option, Phase, Routine, Target } from '../../shared/protocol';
 
 type Question = { id: string; rowId: string; prompt: string; options: Option[] };
 
@@ -23,11 +23,19 @@ export interface View {
   held?: number;
   /** "Do it" was clicked: the brain drafts the messages until run:preflight arrives. */
   preparing?: boolean;
+  /** Learning Mode indicator (T0016); kept across phases until watching goes off. */
+  learning?: Learning;
 }
 
 export const initialView: View = { phase: 'off' };
 
 export function reduce(view: View, msg: BrainMsg): View {
+  if (msg.type === 'learn:state') return { ...view, learning: { since: msg.since, steps: msg.steps, paused: msg.paused } };
+  const next = step(view, msg);
+  return next.phase === 'off' || next.learning ? next : { ...next, learning: view.learning };
+}
+
+function step(view: View, msg: BrainMsg): View {
   switch (msg.type) {
     case 'watch:state':
       return { phase: msg.watching ? 'watching' : 'off' };
