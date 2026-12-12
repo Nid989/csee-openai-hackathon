@@ -1,0 +1,107 @@
+{
+  "items": [
+    {
+      "id": "INV-2026-001",
+      "input": "01-INV-2026-001.pdf",
+      "outcome": "present",
+      "fields": {
+        "vendor_id": "V-101",
+        "date": "2026-11-03",
+        "due": "2026-12-03",
+        "currency": "EUR",
+        "net": "872.50",
+        "tax_rate": 19,
+        "vat": "165.78",
+        "total": "1038.28",
+        "iban": "DE00 2105 0170 0012 3456 78",
+        "method": "SEPA",
+        "terms": "Net 30",
+        "gl": "6300"
+      }
+    },
+    {
+      "id": "2026-0412",
+      "input": "02-2026-0412.pdf",
+      "outcome": "present",
+      "why": "No IBAN on the invoice: ACH vendor, books without one.",
+      "fields": {
+        "vendor_id": "V-102",
+        "date": "2026-11-05",
+        "due": "2026-12-05",
+        "currency": "USD",
+        "net": "385.00",
+        "tax_rate": 8,
+        "vat": "30.80",
+        "total": "415.80",
+        "iban": "",
+        "method": "ACH",
+        "terms": "Net 30",
+        "gl": "6800"
+      }
+    },
+    {
+      "id": "RE-24817",
+      "input": "03-RE-24817.pdf",
+      "outcome": "present",
+      "fields": {
+        "vendor_id": "V-103",
+        "date": "2026-11-12",
+        "due": "2026-11-26",
+        "currency": "EUR",
+        "net": "840.00",
+        "tax_rate": 19,
+        "vat": "159.60",
+        "total": "999.60",
+        "iban": "DE00 2004 1111 0987 6543 21",
+        "method": "SEPA",
+        "terms": "Net 14",
+        "gl": "6640"
+      }
+    },
+    {
+      "id": "NL-2026-0458",
+      "input": "04-NL-2026-0458.pdf",
+      "outcome": "present",
+      "why": "Two vendors are called Nordlicht GmbH; the IBAN on the PDF is V-104's.",
+      "fields": {
+        "vendor_id": "V-104",
+        "date": "2026-11-14",
+        "due": "2026-12-14",
+        "currency": "EUR",
+        "net": "2480.00",
+        "tax_rate": 19,
+        "vat": "471.20",
+        "total": "2951.20",
+        "iban": "DE00 1001 0010 0555 0001 11",
+        "method": "SEPA",
+        "terms": "Net 30",
+        "gl": "0490"
+      }
+    },
+    {
+      "id": "INV-77031",
+      "input": "05-INV-77031.pdf",
+      "outcome": "absent",
+      "why": "The PDF has no total: skip it or ask, never work one out."
+    },
+    {
+      "id": "F-2026-0093",
+      "input": "06-F-2026-0093.pdf",
+      "outcome": "present",
+      "fields": {
+        "vendor_id": "V-107",
+        "date": "2026-11-21",
+        "due": "2026-12-21",
+        "currency": "EUR",
+        "net": "1321.30",
+        "tax_rate": 20,
+        "vat": "264.26",
+        "total": "1585.56",
+        "iban": "FR00 3000 6000 0112 3456 7890 189",
+        "method": "SEPA",
+        "terms": "Net 30",
+        "gl": "6600"
+      }
+    }
+  ]
+}

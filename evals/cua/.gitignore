@@ -1,0 +1,2 @@
+# run records and prepared state: local to the machine that ran them
+.runs/
