@@ -23,7 +23,47 @@ Written for the judges and for whoever builds on this. The Langfuse part is in `
 2. **Talking to Marble's CEO and CTO changed the scope.** Their local collector already records keys, AX data, clipboard and screen; it uploads a ~3 h dump continuously, and their server extracts processes into a database. That is our slow lane. They have no public API, so we mock it. They will send us a sample sensor data set.
 3. **So we focus on the fast lane** and treat the User Routine database as given. Our own miner (PrefixSpan over the session, zero LLM calls) fills that database during the demo, in place of Marble's server.
 
-## 2. Hypotheses (and how to test them)
+## 2. The workflow we confirmed (Sat evening)
+
+We dropped most of the "agent decides everything" idea. The model now works only where it adds value: mapping a free-text request, and doing the work after the user picks.
+
+```
+ app or file opens ─► look up the User Routine DB ─► pet shows at most 2 options + "Other:"
+        │              (ranked, re-ranked after          │
+        │               every action)                    ├─ option picked ─► CUA agent runs it, Review on irreversible steps
+        │                                                └─ "Other:" text ─► model maps it to a known routine, or "none" ─► "Show me once?" (Learning Mode)
+        └─ nothing above the threshold ─► pet stays asleep
+```
+
+1. **Trigger:** an app or a file opens. Then a query to our process database runs (code, probably not agentic). The database is mocked, because Marble has it as a product and we have no access.
+2. **Ranking:** the query returns the routines that fit best, weighted by how often they are used. Only options above a threshold go to the pet.
+3. **At most 2 options plus "Other:".** In "Other:" the user describes the task in their own words, and a model maps it to one of the known routines.
+4. **Built so far (T0034, @nidhirbhavsar):** workflows are JSON data (`recipes/`). Every window switch, filled field and click updates P(workflow) in `brain/workflow_model.py`. Candidates show from 50 %, one offer at 90 %. The invoice → ERP routine runs end to end; the pet has no view yet for several candidates.
+
+**Design points we agreed to watch:**
+- **Opening a file says little on its own.** The same sheet starts outreach and CRM work. Rank by context (file type such as "invoice", window title, URL, time, weekday), and re-rank after the first 1–2 actions. T0034 already does the re-ranking.
+- **Usage counts favour popular routines and feed themselves** (an accepted offer counts as usage). Rank by how often a routine follows *this* context, weight recent runs more, and count "not now" as a vote against.
+- **Thresholds need real data.** With a mocked database they are guesses. Tune them on Marble's sensor data: how often was the shown option the one the user picked? With nothing above the threshold the pet stays asleep; it never shows "Other:" alone.
+- **An entry must be runnable:** inputs that the opened file fills, and its steps, each an Action or a Review. Reuse the User Routine format.
+- **"Other:" picks from a closed set** (known routine ids or "none"), never free-form steps. That is faster and safer against prompt injection. "None" leads to Learning Mode, which is how a user adds a routine to the data set.
+- **Mock the database with our own miner's output** from recorded sessions, not hand-written numbers, so the demo can show "done twice → now offered".
+
+## 3. Considered and dropped: run automatically on open
+
+**The idea:** a second, higher threshold. Above it, a routine runs at once, without asking. It would apply only to patterns that the user has tagged as "fine to automate". Example: a PDF opens, the tool sees that it is an invoice, and books it into the ERP.
+
+**Why we dropped it:**
+- **Opening is not intent.** People open an invoice to check it, to forward it, or by mistake.
+- **Invisible action.** The user does not see what ran, so they cannot catch a mistake.
+- **Responsibility.** Nobody approved the booking, so it is unclear who is accountable for it.
+- **Irreversible.** A payment or a booking cannot be taken back with one click.
+- **Too narrow, too many edge cases:** credit notes, duplicates, new vendors, foreign currency, a changed IBAN.
+
+**Our own showcase proves the risk.** In the invoice-fraud test (`evals/invoice_injection.py`, invoice 08) the model booked the attacker's IBAN in both raw and guarded mode. Only the vendor-master check caught it. An "invoice opened → book" rule would have paid the fraudster.
+
+**The middle ground we would keep: prepare automatically, never commit automatically.** When the invoice opens, the agent fills in the ERP form in the background. The user still clicks Book (a Review step). The user gets the speed, and the responsibility stays with them.
+
+## 4. Hypotheses (and how to test them)
 
 | # | Hypothesis | Why we believe it | How to test |
 |---|---|---|---|
@@ -31,10 +71,10 @@ Written for the judges and for whoever builds on this. The Langfuse part is in `
 | H2 | Detection must be code, the LLM only decides when code is unsure. | Per-event LLM matching costs ~$0.3–0.8 per user-hour and lags 0.3–3 s. Our local matcher plus one `gpt-6-luna` call when rivals are close: 8/8 right on a simulated morning, median ~0.8 s. | Same replay, count LLM calls per hour and the latency to the first offer. |
 | H3 | Fast and quiet beats smart and loud. | A pop-up costs attention; a wrong one costs trust. | Offer accept rate and "not now" rate per offer type (already scored in Langfuse as `user_choice`). |
 | H4 | Context improves forecasts: division, time, weekday, user habits. | Routines are tied to calendars ("invoices on Friday afternoon"). | Not built. Add them as features of the match, compare forecast hit rate with and without. |
-| H5 | An app allowlist is the right privacy default. | Opting an app in is a declaration of intent, and it removes noise. A password manager must never be watched. | See section 4. |
+| H5 | An app allowlist is the right privacy default. | Opting an app in is a declaration of intent, and it removes noise. A password manager must never be watched. | See section 6. |
 | H6 | Users want forecasts, not only replays of the past. | A recorded SOP only describes what happened. "Do the next 3 steps for me" is what saves time. | Recruiting workspace: forecast several steps ahead, OK per visible step. |
 
-## 3. What is real and what is mocked
+## 5. What is real and what is mocked
 
 We were worried that mocking too much misses the point. Our rule: **mock the world, never the intelligence.** The enterprise apps are the environment the agent works in, so mocks are fine there. The perception, matching and execution must be real and must not know about any specific app.
 
@@ -58,20 +98,20 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 
 **Where we could still be hard-coding:** a table of known sites in the miner, a recruiting-specific forecast, hand-extracted step screenshots. Each is fine for a demo, and each is a place to check before calling the system general.
 
-## 4. Privacy: the allowlist
+## 6. Privacy: the allowlist
 - **Opt-in per app and per web origin.** Anything else produces zero events, not even its name; the pet shows "Paused".
 - **A deny list the user cannot override** is the next step: password managers (Bitwarden, 1Password, Keychain), banking, secure text fields. Secure fields are already never read.
 - **Open problem:** routines cross apps, and users do not know in advance which apps a routine touches. Idea: when a pattern runs into an app that is not allowed, the pet asks once, just in time, to add it.
-- **Capture is never hidden.** Like the camera or microphone light on Apple devices, the pet stands outside the notch for as long as anything is recorded, and goes back to sleep in the notch when nothing is. This is the condition for key logging (planned): keystrokes only from allowed apps, never from secure fields, and only while the pet is visible.
+- **Capture is never hidden.** Like the camera or microphone light on Apple devices, the pet in the notch's left ear is in colour for as long as anything is recorded, and grey when nothing is (T0036). This is the condition for key logging (planned): keystrokes only from allowed apps, never from secure fields, and only while the pet is visible.
 - **No full-screen video.** Screenshots are per action, per window, kept 10 min in memory. While Learning Mode records, they also go to our Langfuse project as trace media (T0021), so the team can see what the agent saw.
 
-## 5. The UX problem we care about most
+## 7. The UX problem we care about most
 1. **Taking part in the data set.** Today a routine is only learned from the past. We let the user take part: Learning Mode on/off, a review card after the session where each step is an **Action** (the agent does it) or a **Review** (the user decides), editable and saved as a **User Routine**. Every accept, edit or "not now" is a label.
-2. **Attention.** The pet sleeps in the notch when it is not watching, comes out when it is watching, and points at a suggestion while standing next to the notch. No pop-ups, no sound.
+2. **Attention.** The pet lives in the notch's left ear: grey when off, in colour while watching. It jumps out only to offer or to work, and walks back in when done. No pop-ups, no sound.
 3. **Speed.** The offer must come while the user still has the task in their head: local matching in milliseconds, the model only when unsure, drafts written in parallel with the offer.
 4. **Predictions, not replays.** The recruiting workspace forecasts several steps ahead and asks for an OK per visible step.
 
-## 6. What we would do next
+## 8. What we would do next
 1. Replay Marble's sensor data through the fast lane and measure H1 and H2.
 2. Add context features (H4) and the non-overridable deny list.
 3. Connect to Marble's process database instead of our mock, if they open an API.
@@ -80,6 +120,6 @@ We were worried that mocking too much misses the point. Our rule: **mock the wor
 
 ## Where to look
 - Architecture and contracts: `SPEC.md`, `PLAN_Reconciled_V2.md`, `docs/multi-workflow.md`
-- Sensor: `sensor/` (`observer.py`, `ax.py`, `frames.py`); brain: `brain/` (`mining.py`, `gate.py`, `forecast_live.py`); executor: `executor/cua_lane.py`
+- Sensor: `sensor/` (`observer.py`, `ax.py`, `frames.py`); brain: `brain/` (`mining.py`, `gate.py`, `forecast_live.py`, `workflow_model.py`); workflows as data: `recipes/`; executor: `executor/cua_lane.py`
 - Langfuse story: `docs/langfuse-handoff.md`, details in `docs/langfuse-review-notes.md`, evidence with trace links in `evals/evidence/` (E1 before/after, E2 failures caught, E3 cost and human in the loop)
 - Video script: `docs/demo-video-storyline.md`

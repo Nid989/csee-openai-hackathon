@@ -33,3 +33,4 @@ Done when: `docs/handoff.md` (project) and `docs/langfuse-handoff.md` (Langfuse)
 - 18:10 proof traces from Langfuse (MCP) in the Langfuse handoff and page; Marble sensor format mapped in `docs/marble-sensor-format.md`
 - 18:20 showcase 3 built: two poisoned invoices, vendor-master check, Langfuse code evaluator + rule; results in `docs/langfuse-handoff.md`. Key logging + always-visible capture pet written into the handoffs as planned (decision @Duysburg)
 - 19:05 eval evidence E1–E3 (`evals/evidence/`, @Nid989) linked into the Langfuse handoff, judge page and handoff.md
+- 21:55 new sections in handoff.md/.html: the confirmed workflow (app/file open → DB lookup → max 2 options + "Other:", T0034 state) and "considered and dropped: run automatically on open" with the "prepare, never commit" middle ground; capture-indicator bullets follow T0036 (pet in the notch ear)

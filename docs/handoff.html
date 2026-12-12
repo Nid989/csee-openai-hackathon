@@ -85,7 +85,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
 </div></header>
 
 <nav><div class="scroll">
- <a href="#arch">Architecture</a><a href="#hyp">Hypotheses</a><a href="#real">Real vs. mocked</a><a href="#privacy">Privacy</a><a href="#ux">UX</a><a href="#langfuse">Langfuse</a><a href="#next">Next</a>
+ <a href="#arch">Architecture</a><a href="#flow">Workflow</a><a href="#dropped">Dropped: auto-run</a><a href="#hyp">Hypotheses</a><a href="#real">Real vs. mocked</a><a href="#privacy">Privacy</a><a href="#ux">UX</a><a href="#langfuse">Langfuse</a><a href="#next">Next</a>
 </div></nav>
 
 <section><div class="w">
@@ -107,6 +107,41 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
  <p>Our own miner (PrefixSpan over the session, zero LLM calls) fills the User Routine database during the demo, in place of Marble's server. The fast lane matches the live window against it and forecasts the next steps.</p>
 </div></section>
 
+<section id="flow"><div class="w">
+ <h2>The workflow we confirmed: at most two options, the user picks</h2>
+ <p>We dropped most of the "agent decides everything" idea. The model works only where it adds value: mapping a free-text request, and doing the work after the user picks.</p>
+ <ol>
+  <li><b>Trigger:</b> an app or a file opens. A query to the process database runs (code, probably not agentic). The database is mocked: Marble has it as a product, we have no access.</li>
+  <li><b>Ranking:</b> the routines that fit best, weighted by use. Only options above a threshold go to the pet. Nothing above it: the pet stays asleep.</li>
+  <li><b>At most 2 options plus "Other:".</b> In "Other:" the user describes the task in their own words, and a model maps it to a known routine.</li>
+  <li><b>Picked:</b> the computer-using agent runs it, with a Review on irreversible steps.</li>
+ </ol>
+ <p><b>Built so far</b> (T0034): workflows are JSON data. Every window switch, filled field and click updates the probability of each workflow; candidates from 50 %, one offer at 90 %. Invoice → ERP runs end to end.</p>
+ <h3>Design points we agreed to watch</h3>
+ <ul>
+  <li><b>Opening a file says little.</b> The same sheet starts outreach and CRM work. Rank by context (file type, window title, URL, time, weekday) and re-rank after the first actions.</li>
+  <li><b>Usage counts feed themselves.</b> Rank by how often a routine follows this context, weight recent runs more, count "not now" as a vote against.</li>
+  <li><b>Thresholds need real data.</b> On a mocked database they are guesses; tune them on Marble's sensor data.</li>
+  <li><b>An entry must be runnable:</b> inputs the opened file fills, steps that are each an Action or a Review.</li>
+  <li><b>"Other:" picks from a closed set</b> (known routines or "none"), never free-form steps. "None" leads to "Show me once?", Learning Mode: that is how a user adds a routine to the data set.</li>
+ </ul>
+</div></section>
+
+<section id="dropped"><div class="w">
+ <h2>Considered and dropped: run automatically on open</h2>
+ <p><b>The idea:</b> a second, higher threshold. Above it, a routine the user has tagged as "fine to automate" runs at once, without asking. Example: a PDF opens, the tool sees an invoice, and books it into the ERP.</p>
+ <ul>
+  <li><b>Opening is not intent.</b> People open an invoice to check it, forward it, or by mistake.</li>
+  <li><b>Invisible action.</b> The user does not see what ran, so they cannot catch a mistake.</li>
+  <li><b>Responsibility.</b> Nobody approved the booking.</li>
+  <li><b>Irreversible.</b> A payment cannot be taken back with one click.</li>
+  <li><b>Too many edge cases:</b> credit notes, duplicates, new vendors, foreign currency, a changed IBAN.</li>
+ </ul>
+ <p><b>Our own test proves the risk.</b> In the invoice-fraud showcase the model booked the attacker's IBAN in raw and in guarded mode; only the vendor-master check caught it. An "invoice opened → book" rule would have paid the fraudster.</p>
+ <p class="rule">Prepare automatically, never commit automatically.</p>
+ <p>The middle ground we keep: when the invoice opens, the agent fills in the ERP form in the background. The user still clicks Book. Speed for the user, responsibility stays with them.</p>
+</div></section>
+
 <section id="hyp"><div class="w">
  <h2>Six hypotheses, each with a test</h2>
  <table class="stack"><thead><tr><th>#</th><th>Hypothesis</th><th>Why we believe it</th><th>How to test</th></tr></thead><tbody id="hyps"></tbody></table>
@@ -126,7 +161,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
   <li><b>Opt-in per app and per web origin.</b> Anything else produces zero events, not even its name. Opting in is also a declaration of intent, which removes noise.</li>
   <li><b>Next: a deny list the user cannot override</b>: password managers (Bitwarden, 1Password, Keychain), banking, secure text fields. Secure fields are already never read.</li>
   <li><b>Open problem:</b> routines cross apps, and users do not know in advance which ones. Idea: when a pattern runs into an app that is not allowed, the pet asks once, just in time.</li>
-  <li><b>Capture is never hidden.</b> Like the camera light on Apple devices, the pet stands outside the notch for as long as anything is recorded. That is the condition for key logging (planned): only allowed apps, never secure fields, only while the pet is visible.</li>
+  <li><b>Capture is never hidden.</b> Like the camera light on Apple devices, the pet in the notch's left ear is in colour for as long as anything is recorded, grey when nothing is. That is the condition for key logging (planned): only allowed apps, never secure fields, only while the pet is visible.</li>
   <li><b>No full-screen video.</b> One screenshot per action, of one window, kept 10 minutes in memory; while Learning Mode records, also sent to our Langfuse project as trace media.</li>
  </ul>
 </div></section>
@@ -135,7 +170,7 @@ footer{padding:28px 0;color:var(--soft);font-size:14px}
  <h2>The hard part is UX, not detection</h2>
  <ol>
   <li><b>Taking part in the data set.</b> Learning Mode on and off; after the session a review card where each step is an <b>Action</b> (the agent does it) or a <b>Review</b> (the user decides), editable and saved as a <b>User Routine</b>. Every accept, edit or "not now" is a label.</li>
-  <li><b>Attention by gesture.</b> The pet sleeps in the notch when it is not watching, comes out when it is, and points at a suggestion while standing next to the notch. No pop-ups, no sound.</li>
+  <li><b>Attention by gesture.</b> The pet lives in the notch's left ear: grey when off, in colour while watching. It jumps out only to offer or to work, and walks back in when done. No pop-ups, no sound.</li>
   <li><b>Speed.</b> The offer comes while the task is still in the user's head: local matching in milliseconds, the model only when unsure, drafts written while the offer shows.</li>
   <li><b>Predictions, not replays.</b> A recorded procedure only says what happened. The recruiting workspace forecasts several steps ahead and asks for an OK per visible step.</li>
  </ol>
