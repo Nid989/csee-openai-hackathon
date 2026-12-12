@@ -112,6 +112,10 @@ def token_of(o: Observation, values: dict[str, str], bound_field: str | None) ->
         return f"{app}|text|{role}:{mask(o.target.label if o.target else '', values)}"
     role = o.target.role if o.target else ""
     label = mask(o.target.label if o.target else "", values)
+    if role in ("link", "listitem") and "<" in label:
+        # a result card ("AK <Name> <Role> <Company> Hamburg"): keep only the bound columns, so
+        # initials and other per-record text do not make two rounds look different
+        label = " ".join(dict.fromkeys(re.findall(r"<[^<>]+>", label)))
     return f"{app}|{o.kind}|{role}:{label}"
 
 
@@ -148,15 +152,39 @@ def segment(observations: list[Observation], snapshot: SourceSnapshot | None) ->
         inst.steps.append(Step(o, token_of(o, values, bound), rid, bound))
         if o.kind == "outcome" and (o.outcome or {}).get("state") == "verified":
             inst.verified = True
-    # collapse immediate repeats (double clicks, re-copies)
     for inst in instances.values():
-        dedup: list[Step] = []
-        for s in inst.steps:
-            if dedup and dedup[-1].token == s.token and s.obs.kind != "outcome":
-                continue
-            dedup.append(s)
-        inst.steps = dedup
+        inst.steps = _collapse(inst.steps)
     return list(instances.values())
+
+
+SAME_ACTION_MS = 150
+
+
+def _same_target(a: Observation, b: Observation) -> bool:
+    ta, tb = a.target, b.target
+    return bool(ta and tb and ta.role == tb.role and ta.label == tb.label)
+
+
+def _collapse(steps: list[Step]) -> list[Step]:
+    """One user action = one step, whatever order the DOM reported it in:
+    - a form `submit` fired by a button click (same ~ms, either order) is that click,
+    - a field's `text_commit` after a paste into the same field is that paste,
+    - immediate repeats (double clicks, re-copies) count once."""
+    clicks = [s.obs for s in steps if s.obs.kind == "click" and s.obs.target
+              and s.obs.target.role == "button"]
+    out: list[Step] = []
+    for s in steps:
+        o = s.obs
+        if o.kind == "submit" and any(abs(c.ts - o.ts) <= SAME_ACTION_MS and c.app.app_class
+                                      == o.app.app_class for c in clicks):
+            continue
+        if (o.kind == "text_commit" and not (o.record_ref or {}).get("field")
+                and any(p.obs.kind == "paste" and _same_target(p.obs, o) for p in out[-3:])):
+            continue
+        if out and out[-1].token == s.token and o.kind != "outcome":
+            continue
+        out.append(s)
+    return out
 
 
 # ---- L3 detector + matcher -----------------------------------------------------------------
@@ -167,10 +195,22 @@ def similarity(a: list[str], b: list[str]) -> float:
 
 
 def prefix_tokens(tokens: list[str]) -> list[str]:
-    """Prefix up to the distinguishing action: the first button click in another app after the
-    cross-app paste (e.g. "Message" on a profile). Copy + search alone could be research."""
-    seen_paste = False
+    """Prefix up to the distinguishing action: the first button click after the cross-app paste
+    that is not on the page of the paste (e.g. "Message" on a profile, not the search button next
+    to the pasted field). Copy + search alone could be research.
+
+    `tokens` alone has no pages: the button right after the paste (its submit) is skipped when
+    a link click (navigation) follows before the next button."""
+    seen_paste = navigated = False
     for i, t in enumerate(tokens):
+        if "|paste|" in t:
+            seen_paste, navigated = True, False
+        elif seen_paste and "|click|link:" in t:
+            navigated = True
+        elif seen_paste and navigated and "|click|button:" in t:
+            return tokens[: i + 1]
+    seen_paste = False
+    for i, t in enumerate(tokens):  # no navigation after the paste: first button after it
         if "|paste|" in t:
             seen_paste = True
         elif seen_paste and "|click|button:" in t:

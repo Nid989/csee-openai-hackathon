@@ -5,6 +5,7 @@ session (names, emails, companies, row text) is scrubbed out of the SOP (§7).
 """
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -15,8 +16,9 @@ ROOT = Path(__file__).resolve().parent.parent / "skills"
 
 
 class SkillStore:
-    def __init__(self, root: Path = ROOT) -> None:
-        self.root = Path(root)
+    def __init__(self, root: Path | None = None) -> None:
+        # PET_SKILLS_DIR: a separate store (the e2e harness uses a temp dir)
+        self.root = Path(root or os.getenv("PET_SKILLS_DIR") or ROOT)
 
     # ---- read -------------------------------------------------------------------------------
 
@@ -105,12 +107,21 @@ def add_rule_to_sop(sop: Sop, node_id: str, rule: Rule) -> Sop:
     return sop
 
 
+STRUCTURAL_KEYS = {"valueFrom", "source", "id", "field", "kind", "type", "verb", "op",
+                   "appClass", "addedBy", "transform", "triggerApps", "triggerPrefix",
+                   "requiredColumns", "evidenceEventIds"}
+
+
 def scrub_text(text: str, values: list[str]) -> str:
-    for v in sorted(
-        {v.strip() for v in values if v and len(v.strip()) >= 3}, key=len, reverse=True
-    ):
-        text = re.sub(re.escape(v), "{value}", text, flags=re.IGNORECASE)
-    return text
+    """Replace record values with {value}: whole words only, never inside a {placeholder}."""
+    vals = sorted({v.strip() for v in values if v and len(v.strip()) >= 3}, key=len, reverse=True)
+    if not vals:
+        return text
+    pattern = re.compile(
+        r"(?<![\w])(?:" + "|".join(re.escape(v) for v in vals) + r")(?![\w])", re.IGNORECASE
+    )
+    parts = re.split(r"(\{[^{}]*\})", text)
+    return "".join(p if p.startswith("{") else pattern.sub("{value}", p) for p in parts)
 
 
 def scrub(sop: Sop, values: list[str]) -> Sop:
@@ -118,13 +129,15 @@ def scrub(sop: Sop, values: list[str]) -> Sop:
     raw = sop.model_dump_json(by_alias=True)
     data = json.loads(raw)
 
-    def walk(x):
+    def walk(x, key: str = ""):
+        if key in STRUCTURAL_KEYS:
+            return x  # ids, column names, verbs and rule sources are not row values
         if isinstance(x, str):
             return scrub_text(x, values)
         if isinstance(x, list):
             return [walk(i) for i in x]
         if isinstance(x, dict):
-            return {k: walk(v) for k, v in x.items() if k != "examples"}
+            return {k: walk(v, k) for k, v in x.items() if k != "examples"}
         return x
 
     return Sop.model_validate(walk(data))

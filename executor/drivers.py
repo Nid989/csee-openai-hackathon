@@ -382,7 +382,8 @@ class ExcelDriver:
         return (app_class or infer_app_class(node)) == "spreadsheet" or node.verb in SHEET_VERBS
 
     async def execute(self, node: SopNode, ctx: StepCtx) -> StepResult:
-        if node.verb in ("read_field", "focus_app", "wait", None):
+        if node.verb in ("read_field", "focus_app", "wait", "click", None):
+            # selecting a cell is how a human reads it; the approved record already has the value
             return StepResult(True, note="value comes from the approved record", via=self.name)
         if node.verb != "write_field":
             raise StepError(f"excel driver cannot do {node.verb}")

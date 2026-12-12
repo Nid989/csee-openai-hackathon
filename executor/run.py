@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ from executor.drivers import (
 )
 from executor.excel import ExcelBook
 from executor.ledger import Ledger
-from executor.rules import MissingInput, decide, header_value, question_options
+from executor.rules import MissingInput, decide, header_value, question_options, subst
 from sensor.schema import SourceRecord
 
 HAND_BACK = {"skip", "self", "none"}  # answers that give the record back to the human
@@ -265,13 +266,18 @@ class RunImpl:
             c.target and (c.target.hints or {}).get("testid") == "msg-sent" for c in node.expect
         )
 
-    def _label(self, node: SopNode) -> str:
+    def _label(self, node: SopNode, rec: SourceRecord | None = None) -> str:
         if node.type == "DECIDE":
             return "Pick profile"
         if node.type == "GENERATE":
             return "Write message"
         what = (node.target.label if node.target and node.target.label else None) or node.field or ""
+        if rec is not None and "{" in what:  # "Click {lead.Name}" -> "Click Jan Weber"
+            what = subst(what, rec) or ""
+        what = re.sub(r"\{[^{}]*\}", "", what).strip()  # never show a raw placeholder
         verb = VERB_LABEL.get(node.verb or "", "")
+        if node.verb == "click" and node.target and node.target.role == "textfield":
+            verb = "Click in"  # "Click in Message" (the box), not "Click Message" (the button)
         if not what:
             return node.goal[:28]
         return f"{verb} {what}".strip()
@@ -279,7 +285,7 @@ class RunImpl:
     async def _emit(self, rec: SourceRecord, node: SopNode, point=None, note=None, verified=False) -> None:
         p = Progress(
             run_id=self.plan.run_id, record_id=rec.id, name=header_value(rec, "Name") or rec.id,
-            node_id=node.id, label=self._label(node), screen_point=point, note=note, verified=verified,
+            node_id=node.id, label=self._label(node, rec), screen_point=point, note=note, verified=verified,
         )
         with contextlib.suppress(Exception):
             await self.hooks.on_progress(p)

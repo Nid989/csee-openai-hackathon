@@ -129,6 +129,31 @@ def default_run_factory():
         return None
 
 
+def allowed_workbooks() -> list[str]:
+    """Workbooks the user allowed (PET_WORKBOOKS, comma list). The brain watches whichever of
+    them is the active workbook in Excel, so opening the fresh sheet keeps the pet watching."""
+    raw = os.getenv("PET_WORKBOOKS") or ",".join(
+        dict.fromkeys([os.getenv("PET_WORKBOOK", "leads.xlsx"), "leads-fresh-reordered.xlsx"])
+    )
+    return [w.strip() for w in raw.split(",") if w.strip()]
+
+
+def front_workbook() -> str | None:
+    """Name of Excel's active workbook, or None. Never launches Excel."""
+    import subprocess
+
+    if subprocess.run(["pgrep", "-x", "Microsoft Excel"], capture_output=True).returncode != 0:
+        return None
+    try:
+        p = subprocess.run(
+            ["osascript", "-e", 'tell application "Microsoft Excel" to get name of active workbook'],
+            capture_output=True, text=True, timeout=5,
+        )
+    except Exception:
+        return None
+    return p.stdout.strip() or None if p.returncode == 0 else None
+
+
 def scope_from_env() -> Scope:
     origins = os.getenv("PET_ORIGINS", "http://127.0.0.1:8790")
     return Scope(
@@ -171,6 +196,7 @@ class Brain:
         run_factory=None,
         clock: Callable[[], int] = now_ms,
         screen: tuple[float, float] | None = None,
+        workbook_fn: Callable[[], str | None] | None = None,
     ) -> None:
         self.store = store or SkillStore()
         self.scope = scope or scope_from_env()
@@ -189,6 +215,11 @@ class Brain:
         self.run: dict | None = None  # run state, see _approve
         self.done: dict | None = None  # finished discovery run waiting for skills:decision
         self._last_snapshot = 0.0
+        # follow the active allowlisted workbook (live only; tests and replays keep their scope)
+        self.workbook_fn = workbook_fn if workbook_fn is not None else (
+            front_workbook if sensor_factory is default_sensor else None
+        )
+        self.workbooks = allowed_workbooks()
 
     # ---- wire ----
     async def send(self, msg: dict) -> None:
@@ -315,8 +346,40 @@ class Brain:
                 log(f"tick failed: {err!r}")
             await asyncio.sleep(TICK_S)
 
+    async def follow_workbook(self) -> None:
+        """The user switched to another allowed workbook (e.g. opened the fresh sheet): watch that
+        one. Never during an offer, preflight or run."""
+        if not self.workbook_fn or self.replay or self.watcher.busy or self.run:
+            return
+        name = await asyncio.to_thread(self.workbook_fn)
+        allowed = {w.lower(): w for w in self.workbooks}
+        if not name or name.lower() not in allowed or name == self.scope.workbook:
+            return
+        log(f"scope -> {name} (was {self.scope.workbook})")
+        self.scope = self.scope.model_copy(update={"workbook": name})
+        self.watcher.reset()
+        self.watcher.snapshot = None
+        if self.sensor:
+            with contextlib.suppress(Exception):
+                await self.sensor.stop()
+            self.sensor = None
+        if self.watching:
+            loop = asyncio.get_running_loop()
+
+            def emit(obs: Observation) -> None:
+                loop.call_soon_threadsafe(self.watcher.ingest, obs)
+
+            self.sensor = self.sensor_factory(self.scope, emit, self.session_id)
+            if self.sensor:
+                try:
+                    await self.sensor.start()
+                except Exception as err:
+                    log(f"sensor failed to restart ({err!r})")
+                    self.sensor = None
+
     async def tick(self) -> None:
         if time.monotonic() - self._last_snapshot > SNAPSHOT_EVERY_S:
+            await self.follow_workbook()
             await self.refresh_snapshot()
         decision = self.watcher.tick(self.clock())
         cand = decision.candidate
@@ -757,6 +820,9 @@ class Brain:
         self.run = None
         self.watcher.reset()
         self.watcher.busy = False
+        # the user accepted and the run finished: the anti-nagging cooldown is for offers that
+        # were ignored or declined, so a recall right after a discovery run may speak up
+        self.watcher.last_offer_ms = None
 
     async def _skills_decision(self, msg: dict) -> None:
         run = self.done
@@ -781,7 +847,8 @@ def _values(records: list[SourceRecord]) -> list[str]:
             if k.lower() == "status" or not v:
                 continue
             out.add(v.strip())
-            out.update(p for p in v.split() if len(p) >= 3)
+            if "name" in k.lower():  # first / last names on their own; not role or company words
+                out.update(p for p in v.split() if len(p) >= 3)
     return sorted(out)
 
 

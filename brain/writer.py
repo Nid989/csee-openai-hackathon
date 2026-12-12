@@ -146,12 +146,19 @@ def _clean_hints(hints: dict | None, values: dict[str, str]) -> dict | None:
 def _candidates_from(target: Target, name_header: str) -> dict:
     """How executor/ finds the candidates: the shared data-testid prefix of the result links
     (e.g. "result-anna-roth" -> [data-testid^="result-"]), and which column holds the name."""
-    out = {"role": target.role, "label": target.label, "name_header": name_header}
-    testid = str((target.hints or {}).get("testid", ""))
+    hints = target.hints or {}
+    testid = str(hints.get("testid", ""))
+    if not testid:  # the sensor may only give a selector: [data-testid="result-p-anna-keller"]
+        m = re.search(r'data-testid="([^"]+)"', str(hints.get("selector", "")))
+        testid = m.group(1) if m else ""
+    # the recorded card's own text and ids (initials, city, profile slug) are one person's data:
+    # keep only the column placeholder, never a value
+    label = "{lead." + name_header + "}"
+    out = {"role": target.role, "label": label, "name_header": name_header}
     if "-" in testid:
         out["item_selector"] = f'[data-testid^="{testid.split("-", 1)[0]}-"]'
-    if target.hints:
-        target.hints = {k: v for k, v in target.hints.items() if k != "testid"} or None
+    target.label = label
+    target.hints = None
     return out
 
 
@@ -249,6 +256,8 @@ def template_sop(
                     question=f"Which {{{first_param}}}?",
                 )
             )
+        elif o.kind == "click" and app == "spreadsheet":
+            continue  # selecting a cell is how the human reads it; the record already has the value
         elif o.kind == "click":
             nodes.append(SopNode(**base, type="EXECUTE", verb="click", goal=f"Click {label}"))
         elif o.kind == "text_commit" and (o.record_ref or {}).get("field"):

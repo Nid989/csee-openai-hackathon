@@ -9,7 +9,7 @@ d = w.tick(now_ms)                 # Decision(action="offer"|"quiet", reason, ca
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from brain.pipeline import detect, match_skill, routine_key, segment
+from brain.pipeline import NOISE_KINDS, detect, match_skill, routine_key, segment
 from brain.schema import Candidate, Sop
 from sensor.schema import Observation, SourceSnapshot
 
@@ -56,9 +56,14 @@ class Watcher:
     def _at_break(self, now_ms: int, recall_prefix_end: str | None) -> str | None:
         """Natural break: last event is an outcome / submit / sheet write (or, for recall, the
         distinguishing action that opens the compose panel) and 2 s passed with no new event."""
-        if not self.observations:
+        # selection / focus / navigate / idle are noise: a cell click after the Status write
+        # must not hide the break (the last meaningful event decides)
+        events = [o for o in self.observations if o.kind not in NOISE_KINDS]
+        if not events:
             return "no events"
-        last = max(self.observations, key=lambda o: o.ts)
+        last = max(events, key=lambda o: o.ts)
+        if now_ms - max(o.ts for o in self.observations) < IDLE_MS:
+            return "not idle"
         if now_ms - last.ts < IDLE_MS:
             return "not idle"
         is_sheet_write = last.kind == "text_commit" and bool((last.record_ref or {}).get("field"))
