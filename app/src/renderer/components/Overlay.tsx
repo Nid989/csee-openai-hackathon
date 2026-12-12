@@ -60,6 +60,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const fillDrafts = preflight?.drafts.filter((d) => d.fields && !skippedIds.has(d.rowId)) ?? [];
   const fillDraft = fillDrafts[Math.min(fieldAt, fillDrafts.length - 1)];
   const acting = phase === 'working' || phase === 'paused';
+  // After "not now" on an offer the island says so for a moment, so the dismissal is not silent.
+  const [ack, setAck] = useState(false);
+  useEffect(() => { if (!ack) return; const t = setTimeout(() => setAck(false), 2400); return () => clearTimeout(t); }, [ack]);
   const [fcHidden, setFcHidden] = useState<string | null>(null); // T0030: hidden for this applicant; the ear brings it back
   const forecasting = view.forecast?.status === 'acting' || view.forecast?.status === 'ask';
 
@@ -75,14 +78,17 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     : view.forecast && !acting && phase !== 'off' && fcHidden !== view.forecast.caseId ? 'forecast' // T0030
     : view.due?.length && !acting && phase !== 'off' && fcHidden !== quietKey(view.due) ? 'quiet'
     : routine && !acting ? 'review'
+    : ack && !acting ? 'ack'
     : null;
+  // Done reports the steps the offer promised (same names), or the actions seen when there was no offer.
+  const doneSteps = suggestion?.steps?.length ? suggestion.steps.map((c) => c.label) : view.did ?? [];
   const cardH = card === 'forecast' ? forecastH(view.forecast!) : card === 'quiet' ? quietH(view.due!) : card === 'question' ? 44 + (question!.options.length + 2) * 40
     : card === 'rule' ? 60
     : card === 'preflight' ? (preflight!.flagged.length ? 76 : 60) + (fillDraft ? 22 + Object.keys(fillDraft.fields!).length * 28 : 0) // T0027: field table
     : card === 'offer' ? offerH(menuBar, !!suggestion!.steps?.length) // T0031
     : card === 'ask' ? 70 + 40 + (view.ask!.options.length ? 40 : 0) + 52
     : card === 'cua' ? 60 + 22 + view.cua!.rows.length * 40
-    : card === 'save' && view.did?.length ? 60 + 16 + view.did.length * 20
+    : card === 'save' ? 60 + 46 + (doneSteps.length ? 20 + doneSteps.length * 20 : 0)
     : card === 'review' && routine!.frames?.length ? 60 + 48
     : card ? 60 : 0;
 
@@ -207,6 +213,11 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
   const [seatBoop, boopSeat] = useBoop();
   const [earBoop, boopEar] = useBoop();
+  useEffect(() => { // Done: the pet celebrates the result with a hop and a heart
+    if (card !== 'save') return;
+    const t = setTimeout(boopSeat, 450);
+    return () => clearTimeout(t);
+  }, [card === 'save', result?.runId]);
   const onPetClick = () => {
     boopSeat(); // every click gets a little reaction, whatever the click then does
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
@@ -286,7 +297,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               <button type="button" className="ear-pill" onClick={() => setFcHidden(null)} title="Show the forecast">{view.forecast.steps.length} ahead</button>
             )}
             {learning && !!review?.length && (
-              <span className="count count-news" aria-label={`${review.length} routines found`}>{review.length} found</span>
+              <span className="count count-news" aria-label={`${review.length} skills found`}>{review.length} found</span>
             )}
             {expanded && !card && ( // T0032: the small settings gear; it opens the pet picker
               <GlassButton size={small} icon="gear" label="Choose your pet" pressed={gearOn} onClick={() => setGearOn((o) => !o)} />
@@ -302,16 +313,13 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                 <span className="dot dot-rec" aria-hidden="true" />Assist me
               </button>
             )}
-            {card === 'offer' && suggestion && !view.preparing && <span className="ear-pill ear-pill-news">Found a routine</span>}
-            {phase === 'working' && run && (
+            {card === 'offer' && suggestion && !view.preparing && <span className="ear-pill ear-pill-news">Found a skill</span>}
+            {acting && run && ( // pause to look (Esc does the same), or cancel the whole run: nothing more is sent
               <>
-<GlassButton size={small} icon="x" tone="stop" label="Stop" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
-              </>
-            )}
-            {phase === 'paused' && run && (
-              <>
-                <GlassButton size={small} icon="play" tone="go" label="Resume" onClick={() => { send({ type: 'run:resume', runId: run.id }); onAnswered('resume'); }} />
-                <GlassButton size={small} icon="x" tone="stop" label="End run" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
+                {phase === 'working'
+                  ? <EarButton height={small} glyph="pause" label="Pause" title="Pause (Esc)" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
+                  : <EarButton height={small} glyph="play" label="Resume" tone="go" onClick={() => { send({ type: 'run:resume', runId: run.id }); onAnswered('resume'); }} />}
+                <EarButton height={small} glyph="stop" label="Cancel" title="Cancel the run: stops now, nothing more is sent" tone="stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
               </>
             )}
             {phase === 'done' && result && result.verified > 0 && !card && (
@@ -321,7 +329,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
           {card === 'offer' && suggestion && ( // T0031
             <OfferCard s={suggestion} pet={pet} menuBar={menuBar} preparing={view.preparing}
-              onDiscard={() => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' })}
+              onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck(true); }}
               onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }} />
           )}
 
@@ -349,7 +357,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               </div>
             )}>
               <Line
-                title={`${preflight.drafts.length - skippedIds.size} ${fillDraft ? 'entries' : 'messages'} ready`}
+                title={`${preflight.drafts.length - skippedIds.size} of ${preflight.drafts.length} ${fillDraft ? 'entries' : 'messages'} ready`}
                 sub={preflight.flagged.length ? <><span className="warn">!</span>{preflight.flagged.map((f) => f.issue).join(', ')}, skipped</> : undefined} />
               <Actions
                 no={{ label: 'Cancel', onClick: () => { host.setFocus(false); send({ type: 'run:cancel', runId: preflight.runId }); } }}
@@ -442,21 +450,37 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             <QuietCard people={view.due} top={menuBar} send={send} onHide={() => setFcHidden(quietKey(view.due!))} />
           )}
 
-          {card === 'save' && result && (
-            <Card top={!!view.did?.length && (
-              <div className="did">
-                <span className="did-title">What I did</span>
-                {view.did.map((d, i) => <span key={d} className="did-row"><span className="did-n">{i + 1}</span>{d}</span>)}
-              </div>
-            )}>
+          {card === 'save' && result && (() => {
+            const total = result.verified + result.skipped + result.handedBack + result.failed;
+            const est = suggestion?.estimate;
+            const saved = est ? Math.max(1, est.byHandMin - est.petMin) : 0;
+            return (
+            <Card top={
+              <>
+                <div className="done-head">
+                  <span className="done-big"><span className="done-check"><Check /></span>{result.verified} of {total} sent</span>
+                  <span className="sub">{[result.skipped && `${result.skipped} skipped`, result.handedBack && `${result.handedBack} handed back`, result.failed && `${result.failed} failed`, saved && `about ${saved} min saved`].filter(Boolean).join(' · ') || 'all done'}</span>
+                </div>
+                {doneSteps.length > 0 && (
+                  <div className="did">
+                    <span className="did-title">Steps I took</span>
+                    {doneSteps.map((d, i) => <span key={`${i}-${d}`} className="did-row"><span className="did-n">{i + 1}</span>{d}</span>)}
+                  </div>
+                )}
+              </>
+            }>
               <Line
                 title="Save as skill?"
-                sub={result.removed?.length ? <><span className="warn">!</span>removed: {result.removed.join(', ')}</>
-                  : [`${result.verified} sent`, result.skipped && `${result.skipped} skipped`, result.handedBack && `${result.handedBack} handed back`, result.failed && `${result.failed} failed`].filter(Boolean).join(' · ')} />
+                sub={result.removed?.length ? <><span className="warn">!</span>removed: {result.removed.join(', ')}</> : 'Next time I can offer it right away'} />
               <Actions
                 no={{ label: 'Just this once', onClick: () => { send({ type: 'skills:decision', runId: result.runId, decision: 'once' }); onAnswered('save'); } }}
                 yes={{ label: 'Save skill', onClick: () => { send({ type: 'skills:decision', runId: result.runId, decision: 'save' }); onAnswered('save'); } }} />
             </Card>
+            );
+          })()}
+
+          {card === 'ack' && (
+            <Card><Line title="Okay, not now" sub="I’ll keep watching and ask another time" small /></Card>
           )}
 
           {card === 'review' && routine && (
@@ -498,6 +522,18 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
       {forecasting && view.forecast?.target && <MarbleCursor pet={pet} start={{ x: at.x + petW * 0.3, y: at.y + petH * 0.8 }} target={{ x: view.forecast.target.fx * width, y: view.forecast.target.fy * height }} paused={view.forecast.status === 'ask'} />}
       {acting && <MarbleCursor pet={pet} start={{ x: at.x + petW * 0.3, y: at.y + petH * 0.8 }} target={run?.target && { x: run.target.fx * width, y: run.target.fy * height }} paused={phase === 'paused'} />}
     </div>
+  );
+}
+
+/** A labelled pill for the right ear: run controls read as words, not as icons to guess. */
+function EarButton({ height, glyph, label, title, tone, onClick }: {
+  height: number; glyph: 'pause' | 'play' | 'stop'; label: string; title?: string; tone?: 'go' | 'stop'; onClick: () => void;
+}) {
+  return (
+    <button type="button" className={`ear-stop ${tone ? `ear-btn-${tone}` : ''}`} style={{ height }} onClick={onClick}
+      onPointerEnter={() => host.setHit(true)} aria-label={title ?? label} title={title ?? label}>
+      <span className={`ear-glyph ear-glyph-${glyph}`} aria-hidden="true" />{label}
+    </button>
   );
 }
 

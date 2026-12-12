@@ -38,6 +38,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
   };
   const headTop = menuBar + 4;
   const stripTop = Math.max(HERO_H + 8, menuBar + 80);
+  const fills = /crm|form/i.test(s.workflowName ?? ''); // fills records rather than sending messages
 
   return (
     <div className="offer" style={{ animationDelay: '0.05s' }}>
@@ -84,7 +85,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard }: {
 
       <div className="offer-foot">
         {preparing ? (
-          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />Writing {s.eligible} entries… nothing is sent yet</span>
+          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />{fills ? `Writing ${s.eligible} entries… nothing is saved yet` : `Drafting ${s.eligible} messages… nothing is sent yet`}</span>
         ) : (
           <>
             <GlassButton icon="x" label="Discard" onClick={onDiscard} />

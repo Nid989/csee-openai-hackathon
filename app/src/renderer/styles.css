@@ -255,6 +255,11 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .chip { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .chip-arrow { color: #8e8e93; }
 .estimate { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #c7c7cc; }
+.done-head { display: flex; flex-direction: column; gap: 2px; }
+.done-big { display: inline-flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; animation: rise 0.45s var(--spring) 0.1s both; }
+.done-check { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--go); color: #000; animation: done-pop 0.5s var(--spring) 0.2s both; }
+.done-check svg { width: 13px; height: 13px; }
+@keyframes done-pop { from { transform: scale(0); } 70% { transform: scale(1.25); } to { transform: scale(1); } }
 .did { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; }
 .did-title { font-size: 12px; font-weight: 600; color: #c7c7cc; margin-bottom: 2px; }
 .did-row { display: flex; align-items: center; gap: 8px; }
@@ -325,7 +330,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .ear-pet:active { transform: scale(0.95); }
 .ear-pet .boop { display: inline-flex; align-items: flex-end; }
 .ear-pet.is-dozing { filter: grayscale(1) brightness(0.7); }
-.ear-z { position: absolute; right: -6px; top: 1px; font-size: 10px; font-weight: 700; color: var(--muted); animation: breathe 2s ease-in-out infinite; }
+.ear-z { position: absolute; right: -8px; top: -1px; font-size: 13px; font-weight: 700; color: var(--muted); animation: breathe 2s ease-in-out infinite; }
 .ear-pill-news { background: rgba(140, 190, 255, 0.16); color: var(--live); padding: 0 10px; }
 @keyframes ear-pet-in { from { opacity: 0; transform: translateX(28px) scale(0.6); } to { opacity: 1; transform: none; } }
 
@@ -377,7 +382,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .offer-foot .text-btn-primary { height: 36px; padding: 0 22px; font-size: 14px; }
 .offer-foot .icon-btn { width: 36px !important; height: 36px !important; }
 .offer-busy { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #c7c7cc; }
-@media (prefers-reduced-motion: reduce) { .offer, .offer-step, .app-tile, .ear-pet, .offer-pet-in { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .offer, .offer-step, .app-tile, .ear-pet, .offer-pet-in, .done-big, .done-check { animation: none; } }
 .ear-assist { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px 0 10px; border: 0; border-radius: 13px; background: #fff; color: #000; font: 600 12.5px var(--font); letter-spacing: -0.01em; animation: rise 0.3s var(--spring) both; transition: transform 0.15s var(--spring), background 0.15s; }
 .ear-assist:hover { background: #e9e9ee; }
 .ear-assist:active { transform: scale(0.95); }
@@ -387,4 +392,13 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .ear-stop:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .ear-stop:active { transform: scale(0.95); }
 .ear-stop:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
-.ear-stop-glyph { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.ear-stop-glyph, .ear-glyph-stop { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+/* Run controls in the ear: Pause / Resume and Cancel, words beside a tiny glyph. */
+.ear-glyph { flex: none; display: inline-block; }
+.ear-glyph-pause { width: 8px; height: 9px; border-left: 2.5px solid currentColor; border-right: 2.5px solid currentColor; box-sizing: border-box; }
+.ear-glyph-play { width: 0; height: 0; border-left: 8px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.ear-btn-go { background: rgba(48, 209, 88, 0.2); color: #7ee29b; }
+.ear-btn-go:hover { background: rgba(48, 209, 88, 0.3); color: #a6f0bb; }
+.ear-btn-stop { background: rgba(255, 69, 58, 0.18); color: #ff8a82; }
+.ear-btn-stop:hover { background: rgba(255, 69, 58, 0.3); color: #ffb1ab; }
+.ear-right .ear-stop + .ear-stop { margin-left: -1px; }
