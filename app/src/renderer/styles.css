@@ -373,3 +373,12 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 /* The offer's steer field: adjust the steps in words before the agent runs */
 .offer-steer { width: 340px; }
 .offer-steer input { height: 36px; }
+
+/* A run finished: confetti over the screen (Overlay → Confetti), click-through. */
+.confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 30; }
+.confetti > span { position: absolute; top: -20px; opacity: 0; animation-name: confetti-fall; animation-timing-function: cubic-bezier(0.25, 0.6, 0.45, 1); animation-fill-mode: forwards; }
+@keyframes confetti-fall {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--drift), 105vh) rotate(var(--spin)); }
+}

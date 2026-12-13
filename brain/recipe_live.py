@@ -344,6 +344,10 @@ class RecipeWatch:
             self._stop(proc)
         self.agent_active(True)
         log(f"takeover {run_id} started (pid {proc.pid})")
+        # at once, not at the agent's first action (seconds later): the pet switches to working, glow and step list on
+        self.run["steps_sent"] = True
+        await self.send({"type": "run:progress", "runId": run_id, "rowId": "", "done": 0, "total": 0, "label": "Starting · ",
+                         "parked": 0, "steps": self.takeover_steps or STEPS})
         last: dict = {}
         try:
             assert proc.stdout
@@ -363,6 +367,9 @@ class RecipeWatch:
                 frame = {"type": "run:progress", "runId": run_id, "rowId": ev.get("row"), "done": ev.get("done", 0),
                          "total": ev.get("total", 0), "label": f"{ev.get('label', '')} · {ev.get('row', '')}", "parked": 0,
                          "stepId": ev.get("step") or step_id(ev.get("label", ""))}
+                if ev.get("x") is not None and ev.get("y") is not None:  # where the agent clicks (screen points): the pet's marble goes there
+                    w, h = self.screen()
+                    frame["target"] = {"fx": round(min(1.0, max(0.0, ev["x"] / w)), 4), "fy": round(min(1.0, max(0.0, ev["y"] / h)), 4)}
                 if not self.run["steps_sent"]:
                     self.run["steps_sent"] = True
                     frame["steps"] = self.takeover_steps or STEPS
@@ -392,6 +399,11 @@ class RecipeWatch:
             return True
         self._stop(proc)
         return True
+
+    @staticmethod
+    def screen() -> tuple[float, float]:
+        from brain.server import screen_size
+        return screen_size()
 
     @staticmethod
     def _stop(proc) -> None:

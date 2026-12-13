@@ -186,6 +186,17 @@ AGENTS: dict[str, str | None] = {"invoice_to_erp": None, "hr_linkedin_outreach":
 GENERIC = "executor.cua_task"  # T0034 "Other": any step list in the ERP or on recruit.demo (generic CUA runner)
 HOSTS = {"127.0.0.1:8792": "erp", "127.0.0.1:8793": "hr"}  # where the generic runner can act
 AFTER_ONE_BY_HAND = {"hr_linkedin_outreach"}  # offered only after the first Connect by hand, even when a typed message already makes it certain
+INVOICE_W = "invoice_to_erp"  # offered only while an invoice PDF is not booked yet (after a run the person often stays in the ERP)
+
+
+def invoices_left() -> int | None:
+    """Invoice PDFs in the folder that the ERP has not booked yet; None when the ERP cannot be asked."""
+    from brain.recipe_live import booked_numbers, items
+    try:
+        done = booked_numbers()
+        return sum(1 for i in items() if i["want"]["erp-invoice-no"].lower() not in done)
+    except Exception:
+        return None
 
 
 class WorkflowWatch(RecipeWatch):
@@ -198,6 +209,7 @@ class WorkflowWatch(RecipeWatch):
         self.decide = os.getenv("PET_DECIDE", "1") != "0"
         self.items = {i.key: i for i in self.search_items()}  # T0035: name and apps per workflow, for the pet
         self.sent_cands: tuple = ()  # T0035: what the pet shows now, so an unchanged list is not sent again
+        self.left, self.left_at, self.left_said = None, 0.0, False  # invoices_left(), asked at most every 3 s; the log says it once
         self._fresh()
         say(f"{len(self.M.wfs)} stored workflows: " + ", ".join(self.M.wfs))
         say(f"background rates: {'measured' if bg.get('measured') else 'defaults'} · decision model: {'on' if self.decide else 'off'} · "
@@ -379,13 +391,27 @@ class WorkflowWatch(RecipeWatch):
         lv = self.live
         await self._candidates()
         if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until or self.other_busy()):
-            await self._offer(lv.offered[1])
+            if await self._nothing_left(lv.offered[1]):
+                if not self.left_said:
+                    self.left_said = True
+                    say("   every invoice is booked: no offer")
+            else:
+                await self._offer(lv.offered[1])
         if lv.finished and not self.reset_at:
             self.reset_at = time.time() + 4
         # not while the list after X is open: a fresh session would empty it at once (HR: X right after the first Connect)
         if self.reset_at and time.time() >= self.reset_at and not self.offer and not self.declined:
             say("   the workflow was finished by hand: starting a fresh session")
             self._fresh()
+
+    async def _nothing_left(self, w: str) -> bool:
+        """The invoice workflow with every invoice booked: nothing to offer. Any other workflow: False."""
+        if w != INVOICE_W:
+            return False
+        if time.monotonic() - self.left_at > 3:
+            self.left, self.left_at = await asyncio.to_thread(invoices_left), time.monotonic()
+            self.left_said = self.left_said and self.left == 0
+        return self.left == 0
 
     async def _candidates(self, open_list: bool = False) -> None:
         """T0035: the likely workflows while it is not sure (stage 'candidates'), at most 2 (+ the search, "Other"); [] clears them.
@@ -398,6 +424,8 @@ class WorkflowWatch(RecipeWatch):
             keys = [w for w in self.declined_keys if w not in self.answered]  # fixed at the X: recognition itself started again from zero
         else:
             keys = lv.candidates()[:2] if self._stage()[0] == "candidates" else []  # top 2 with their odds, until the offer (@Duysburg 2026-12-13)
+            if INVOICE_W in keys and await self._nothing_left(INVOICE_W):  # nothing left to book: not a guess worth showing
+                keys = [w for w in keys if w != INVOICE_W]
         p = self.declined_p if self.declined else lv.p
         sig = tuple((w, round(p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
         if sig == self.sent_cands and not open_list:

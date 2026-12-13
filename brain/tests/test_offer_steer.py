@@ -178,3 +178,39 @@ def test_after_the_agent_the_pet_goes_back_to_watching(monkeypatch):
     monkeypatch.setattr(workflow_watch, "DONE_HOLD_S", 0)
     asyncio.run(w._run())
     assert [m["type"] for m in sent] == ["run:done", "watch:state"]
+
+
+def test_no_invoice_offer_or_guess_once_every_invoice_is_booked(monkeypatch):
+    """The loop after a run: the person stays in the ERP, recognition sees the invoice workflow again, but nothing is left to book."""
+    from brain import workflow_watch
+    w, _sent = _watch()
+    monkeypatch.setattr(workflow_watch, "invoices_left", lambda: 0)
+    assert asyncio.run(w._nothing_left("invoice_to_erp")) is True
+    assert asyncio.run(w._nothing_left("hr_linkedin_outreach")) is False
+    w.left_at = 0.0
+    monkeypatch.setattr(workflow_watch, "invoices_left", lambda: 2)  # new PDFs in the folder: offered again
+    assert asyncio.run(w._nothing_left("invoice_to_erp")) is False
+    w.left_at = 0.0
+    monkeypatch.setattr(workflow_watch, "invoices_left", lambda: None)  # ERP not reachable: no reason to hold back
+    assert asyncio.run(w._nothing_left("invoice_to_erp")) is False
+
+
+def test_agent_click_points_move_the_pets_marble(monkeypatch):
+    """The agents print x, y (screen points) per action; the pet gets them as screen fractions in run:progress."""
+    import sys
+
+    from brain.recipe_live import RecipeWatch
+    w, sent = _watch()
+    monkeypatch.setattr(RecipeWatch, "screen", staticmethod(lambda: (1000.0, 500.0)))
+    script = 'print(\'@@ {"label": "Click Save", "row": "R1", "done": 0, "total": 1, "x": 250, "y": 400}\'); print(\'@@ {"end": true, "results": []}\')'
+    w.takeover_module, w.takeover_steps = None, [{"id": "s1", "label": "Save"}]
+    real = asyncio.create_subprocess_exec
+
+    async def fake_exec(*_a, **kw):
+        return await real(sys.executable, "-c", script, **kw)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    asyncio.run(RecipeWatch._run(w))
+    prog = [m for m in sent if m["type"] == "run:progress"][-1]
+    assert sent[0]["type"] == "run:progress" and sent[0]["steps"] and sent[0]["done"] == 0  # at once: the pet glows before the first action
+    assert prog["target"] == {"fx": 0.25, "fy": 0.8}
+    assert sent[-1]["type"] == "run:done"

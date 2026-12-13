@@ -3,7 +3,7 @@
 // Text stays to one short line per card; every decision is a labelled pair of capsules.
 // The pet has one seat, the notch's left ear; dragged away, it walks back there. While it works, the
 // island shows what it is doing; hovering it (or clicking the pet) unfolds every planned step.
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { PET_BOX, Pet } from '../pets/Pet';
 import { nudgeMs } from '../pets/Sprite';
@@ -251,6 +251,14 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     const t = setTimeout(earPet ? boopEar : boopSeat, 450);
     return () => clearTimeout(t);
   }, [card === 'save', result?.runId]);
+  // A run finished with something done: confetti over the screen and the pet hops along (a little party).
+  const party = phase === 'done' && !!result && result.verified > 0;
+  useEffect(() => {
+    if (!party) return;
+    const hop = earPet ? boopEar : boopSeat;
+    const ts = [300, 750, 1200].map((ms) => setTimeout(hop, ms));
+    return () => ts.forEach(clearTimeout);
+  }, [party, result?.runId]);
   const onPetClick = () => {
     boopSeat(); // every click gets a little reaction, whatever the click then does
     if (question) return setLaterId(parked ? null : question.id); // the cat toggles the parked question
@@ -562,7 +570,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               home={view.home} tab={view.settingsTab} />
           )}
 
-          {acting && run && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}
+          {acting && run && run.total > 0 && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}
         </div>
       </div>
 
@@ -583,8 +591,30 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         )}
       </div>
 
+      {party && <Confetti key={result!.runId} width={width} />}
+
       <MarbleCursor pet={pet} active={acting || (forecasting && !!view.forecast?.target)} start={marbleHome}
         target={handTarget && { x: handTarget.fx * width, y: handTarget.fy * height }} paused={acting ? phase === 'paused' : view.forecast?.status === 'ask'} />
+    </div>
+  );
+}
+
+/** Confetti falling over the whole screen for a few seconds after a run (click-through, gone by itself). */
+function Confetti({ width }: { width: number }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setOn(false), 4200); return () => clearTimeout(t); }, []);
+  const bits = useMemo(() => Array.from({ length: 90 }, (_, i) => ({
+    x: Math.random() * width, delay: Math.random() * 0.9, dur: 2.2 + Math.random() * 1.6, drift: (Math.random() - 0.5) * 220,
+    spin: (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 720), w: 6 + Math.random() * 6, round: i % 4 === 0,
+    color: ['#ff5fa2', '#ffd166', '#8fd3ff', '#7ee08a', '#c69cff', '#ff9f43'][i % 6],
+  })), [width]);
+  if (!on || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
+  return (
+    <div className="confetti" aria-hidden="true">
+      {bits.map((b, i) => (
+        <span key={i} style={{ left: b.x, width: b.w, height: b.round ? b.w : b.w * 0.45, background: b.color, borderRadius: b.round ? '50%' : 2,
+          animationDelay: `${b.delay}s`, animationDuration: `${b.dur}s`, ['--drift' as string]: `${b.drift}px`, ['--spin' as string]: `${b.spin}deg` }} />
+      ))}
     </div>
   );
 }
@@ -659,7 +689,7 @@ function Activity({ run, plan, paused, pet, top, unfolded }: {
             ? <span className="act-sub act-sub-ok"><Check />{note}</span>
             : plan.name && <span className="act-sub">{paused && current ? `${current} · ` : ''}{plan.name}</span>)}
         </span>
-        {run && <span className="act-lead">{run.lead ?? Math.min(run.done + 1, run.total)}<span className="act-of"> of {run.total}</span></span>}
+        {run && run.total > 0 && <span className="act-lead">{run.lead ?? Math.min(run.done + 1, run.total)}<span className="act-of"> of {run.total}</span></span>}
       </div>
       {run?.message && (
         <div className="act-message">
