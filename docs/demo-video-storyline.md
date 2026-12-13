@@ -12,7 +12,8 @@ How the pet decides (the same for every workflow, nothing scripted per demo):
 - **From the moment Assist me is on**, every screen event updates a probability per stored workflow (`recipes/workflows/*.json`, `brain/workflow_model.py`).
 - **Maybe list from 69 %:** once the stored workflows together are likely (`show_at` 0.69), the notch shows the most probable ones (marble ×N in the right ear, hover opens the list with name, apps and %). Natural-language search below it ("Other").
 - **One offer at 95 %:** when one workflow is definitive (`offer_at` 0.95, 90 % after one round by hand for the outreach), the offer card shows its steps as screenshots. Accept starts the agent; X goes back to the list; the steer field changes the steps in words.
-- **No agent yet:** a workflow without an agent says "I can't do this one yet" and offers "Show me once".
+- **"Other":** under the two options, the person types what to do and presses Enter. One model call (`brain/workflow_other.py`) either opens a stored workflow, changed by the words ("the first one, but only Nordlicht"), or plans a new task in the ERP or on recruit.demo ("New: …"). On yes the generic CUA runner (`executor/cua_task.py`) does it. Nothing is saved: the slow lane learns a repeated task later.
+- **No agent yet:** stored workflows in the ERP or on recruit.demo run on the generic runner; only a workflow outside the demo apps (the bank) says "I can't do this one yet" and offers "Show me once".
 - **Esc is the emergency stop** of a running agent; the ear shows "Stop · Esc".
 
 | Beat | Lea does | The pet shows |

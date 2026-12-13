@@ -611,6 +611,7 @@ class Brain:
             "demo:restart": self._demo_restart,
             "search:query": self.recipe.search,  # T0035
             "pet:pick": self.recipe.pick,
+            "other:submit": self.recipe.other,  # T0034: the "Other" field's words (Enter)
             "home:get": self._home_get,  # T0021
             "allowlist:set": self._allowlist_set,
             "record:toggle": self._record_toggle,

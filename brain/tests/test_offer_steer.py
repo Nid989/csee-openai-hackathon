@@ -68,9 +68,8 @@ def test_steer_without_a_model_keeps_the_steps():
 
 
 def test_a_workflow_without_an_agent_is_offered_as_show_me_once():
-    from brain.workflow_watch import AGENTS
     w, sent = _watch()
-    key = next(k for k in w.M.wfs if k not in AGENTS)
+    key = next(k for k in w.M.wfs if not w.runnable(k))  # the bank: no agent, no demo app for the generic runner
     asyncio.run(w._offer(key))
     offer = sent[-1]
     assert offer["choices"] == ["learn", "not_now", "never"]  # no Accept, no steer field

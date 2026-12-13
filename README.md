@@ -45,7 +45,8 @@ One workflow only: `demo/start_invoice_demo.sh` (ERP) or `demo/start_hr_demo.sh`
 1. Turn on Assist me: hover the notch and click "Assist me" (or press `Cmd+Shift+.`).
 2. **Invoices:** open a PDF from Finder, in the ERP window click "+ Neue Rechnung" and start typing. The notch lists the likely workflows; once it is sure, it offers "Supplier invoice into the ERP". Accept: the agent books the open invoices (it skips the one with no total).
 3. **Applicants:** take a "Not contacted" name from Excel, in recruit.demo go People → search → profile → Connect. The pet offers to do the others the same way. Accept: the agent connects them and fills Status, Last contact and Notes.
-4. After an answer or a run, recognition starts again from zero.
+4. **Other:** in the list, type what you want ("the first one, but only Nordlicht", "send Jonas a thank-you message") and press Enter. The pet offers that workflow changed by your words, or a new task ("New: …") that the generic agent does on yes.
+5. After an answer or a run, recognition starts again from zero.
 
 Keys: `Cmd+Shift+.` toggles watching, `Esc` stops a running agent (emergency stop). Tray icon: watching on/off, choose pet, restart, quit.
 

@@ -121,4 +121,6 @@ export type PetMsg =
   | { type: 'forecast:stop' }
   // T0035: open the offer for one likely process or search hit; search the stored processes in plain words
   | { type: 'pet:pick'; key: string; from: 'candidate' | 'search' }
-  | { type: 'search:query'; query: string };
+  | { type: 'search:query'; query: string }
+  // T0034 "Other": Enter in the search field. The brain offers a stored workflow (maybe changed by the words) or a new task
+  | { type: 'other:submit'; text: string };

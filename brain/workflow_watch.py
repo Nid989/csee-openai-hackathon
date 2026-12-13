@@ -183,6 +183,8 @@ class SafeDecider:
 AGAIN_QUIET_S = 15  # after an answer or a run: no new offer for this long
 DONE_HOLD_S = 6  # the result card stays this long after a run
 AGENTS: dict[str, str | None] = {"invoice_to_erp": None, "hr_linkedin_outreach": "executor.prototype_cua_hr_outreach"}
+GENERIC = "executor.cua_task"  # T0034 "Other": any step list in the ERP or on recruit.demo (generic CUA runner)
+HOSTS = {"127.0.0.1:8792": "erp", "127.0.0.1:8793": "hr"}  # where the generic runner can act
 AFTER_ONE_BY_HAND = {"hr_linkedin_outreach"}  # offered only after the first Connect by hand, even when a typed message already makes it certain
 
 
@@ -416,9 +418,56 @@ class WorkflowWatch(RecipeWatch):
         self.muted_until = 0.0
         await self._offer(w)
 
+    async def other(self, msg: dict) -> None:
+        """T0034: the "Other" field. Never blocks the pet's socket: the model call runs in its own task."""
+        self.other_task = asyncio.create_task(self._other(str(msg.get("text") or "").strip()[:300]))
+
+    async def _other(self, text: str) -> None:
+        """The person's words become a stored workflow (maybe changed by the words) or a new task for the generic runner."""
+        from brain.workflow_other import route
+        busy = lambda: self.run or self.offer or self.other_busy()  # noqa: E731
+        if not text or busy():
+            say(f"   >>> OTHER «{text[:80]}» ignored" + (" (busy)" if text else ""))
+            return
+        shown = [{"key": k, "name": self.M.wfs[k]["name"]} for k, _b in self.sent_cands if k in self.M.wfs]
+        out = await asyncio.to_thread(route, text, shown, list(self.items.values()), os.getenv("PET_SEARCH_MODEL", "1") != "0")
+        say(f"   >>> OTHER «{text[:80]}» -> {out}")
+        if busy():  # an offer or a run came meanwhile
+            return
+        if out["kind"] == "existing":
+            self.answered.discard(out["key"])
+            self.muted_until = 0.0
+            await self._offer(out["key"])
+            if out["steer"] and self.runnable(out["key"]):
+                self.steer_task = asyncio.create_task(self._steer(self.offer["id"], out["steer"]))
+        elif out["kind"] == "new":
+            self.declined = None
+            self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": "new", "steps": out["steps"], "said": [text],
+                          "new": {"name": out["name"], "target": out["target"]}}
+            if self.sent_cands:
+                self.sent_cands = ()
+                await self.send({"type": "pet:candidates", "candidates": []})
+            await self._suggest(f"New task: {out['name']}. I made a plan from your words. Shall I do it?")
+        else:  # nothing runs here: the list says so and points to "Show me once"
+            await self.send({"type": "search:result", "query": text, "hits": []})
+
+    def _target(self, w: str) -> str | None:
+        """erp | hr: the demo app a stored workflow works in, so the generic runner can do it; None: not here (the bank)."""
+        return next((HOSTS[h] for sid in self.M.wfs[w]["targets"] if (h := self.M.screens[sid].get("host")) in HOSTS), None)
+
+    def runnable(self, w: str) -> bool:
+        """An agent can do it: its own (AGENTS), the generic runner (a stored workflow in a demo app), or a new task."""
+        return w == "new" or w in AGENTS or self._target(w) is not None
+
+    def _name(self, w: str) -> str:
+        return f"New: {self.offer['new']['name']}" if w == "new" else self.M.wfs[w]["name"]
+
     def _tiles(self, w: str, labels: list[str]) -> list[dict]:
         """The step tiles of the offer card, each with the app it happens in: the first step where the information is
         read (a PDF, a sheet, a website), the others where it is entered."""
+        if w == "new":  # a new task from the "Other" field: read where its app reads, act in the browser
+            first = {"erp": "pdf", "hr": "sheet"}[self.offer["new"]["target"]]
+            return [{"label": label, "app": first if i == 0 else "browser"} for i, label in enumerate(labels)]
         d = self.M.wfs[w]
         kind = {"com.apple.Preview": "pdf", "com.microsoft.Excel": "sheet"}
         ends = {role: next((kind.get(self.M.screens[sid].get("bundle"), "browser") for sid in d[role + "s"]), "browser") for role in ("source", "target")}
@@ -432,8 +481,10 @@ class WorkflowWatch(RecipeWatch):
         if self.sent_cands:  # T0035: sure now (or picked): the guesses go
             self.sent_cands = ()
             await self.send({"type": "pet:candidates", "candidates": []})
-        if w not in AGENTS:  # recognised, but nothing can run it: no "Shall I finish it?" and no Accept
+        if not self.runnable(w):  # recognised, but nothing can run it: no "Shall I finish it?" and no Accept
             msg = f"This looks like: {d['name']}. I can't do this one yet."  # the card adds how to show it once
+        elif w not in AGENTS:  # the generic runner does it from the stored steps
+            msg = f"This looks like: {d['name']}. Shall I do it?"
         elif w in lv.finished:  # the person did one round by hand (one applicant, one invoice): offer the others
             msg = f"This looks like: {d['name']}. You did one by hand. Shall I do the others the same way?"
         else:
@@ -444,10 +495,10 @@ class WorkflowWatch(RecipeWatch):
     async def _suggest(self, msg: str) -> None:
         """The offer as the pet shows it: the steps as they stand (adjusted by the steer field, if it was used)."""
         w = self.offer["item"]
-        choices = ["accept", "not_now", "never", "steer"] if w in AGENTS else ["learn", "not_now", "never"]  # no agent: show me once
+        choices = ["accept", "not_now", "never", "steer"] if self.runnable(w) else ["learn", "not_now", "never"]  # no agent: show me once
         await self.send({
             "type": "pet:suggest", "suggestionId": self.offer["id"], "origin": "recall", "skillId": w, "sopReady": True, "message": msg,
-            "eligibleCount": 1, "traceId": None, "choices": choices, "workflowName": self.M.wfs[w]["name"], "workflowKey": w,
+            "eligibleCount": 1, "traceId": None, "choices": choices, "workflowName": self._name(w), "workflowKey": w,
             "steps": self._tiles(w, self.offer["steps"]),
         })
 
@@ -456,7 +507,7 @@ class WorkflowWatch(RecipeWatch):
         from brain.workflow_steer import steer
         o = self.offer
         said = [*o["said"], text]
-        out = await asyncio.to_thread(steer, self.M.wfs[o["item"]]["name"], o["steps"], said)
+        out = await asyncio.to_thread(steer, self._name(o["item"]), o["steps"], said)
         if self.offer is not o or o["id"] != offer_id:  # answered or replaced meanwhile
             return
         o.update(id=f"rc-{uuid.uuid4().hex[:8]}", steps=out["steps"], said=said)
@@ -490,8 +541,17 @@ class WorkflowWatch(RecipeWatch):
         offer, self.offer = self.offer, None
         choice, w = msg.get("choice"), offer["item"]
         self.answered.add(w)
-        if choice == "accept" and w in AGENTS:
+        if choice == "accept" and self.runnable(w):
             say("   >>> ACCEPTED: the agent takes over. Watching pauses until it is done.")
+            self.takeover_env = {}
+            if w not in AGENTS:  # the generic runner: a stored workflow in a demo app, or a new task from "Other"
+                task = offer["new"] if w == "new" else {"name": self.M.wfs[w]["name"], "target": self._target(w)}
+                self.takeover_module, self.takeover_steer = GENERIC, None
+                self.takeover_steps = [{"id": f"s{i}", "label": label} for i, label in enumerate(offer["steps"], 1)]
+                self.takeover_env = {"PET_TASK": json.dumps({**task, "steps": offer["steps"], "said": offer["said"]}, ensure_ascii=False)}
+                self.run = {"id": "starting"}
+                self.run_task = asyncio.create_task(self._run())
+                return
             self.takeover_module = AGENTS[w]
             if not AGENTS[w]:
                 self.takeover_steps = None

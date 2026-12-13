@@ -367,6 +367,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           {card === 'maybe' && ( // T0035
             <div className="maybe-wrap" style={{ top: head }}>
               <MaybeList view={view} pet={pet} query={query} onType={setQuery}
+                onSubmit={(text) => send({ type: 'other:submit', text })}
                 onPick={(key, from) => { send({ type: 'pet:pick', key, from }); setQuery(''); setMaybeHover(false); setListPinned(false); }}
                 onClose={() => { setMaybeHover(false); setListPinned(false); }} />
             </div>

@@ -165,6 +165,7 @@ class RecipeWatch:
         self.takeover_module: str | None = None  # T0034: another agent than the invoice one (workflow_watch sets it per offer)
         self.takeover_steps: list[dict] | None = None
         self.takeover_steer: str | None = None  # the person's words from the offer's steer field (workflow_watch), env PET_STEER for the agent
+        self.takeover_env: dict[str, str] = {}  # extra env for the agent (workflow_watch: PET_TASK for the generic runner)
         self.other_busy: Callable[[], bool] = lambda: False  # the server's own offer or run is open: no second card over it
 
     # ---- watching ----
@@ -293,6 +294,10 @@ class RecipeWatch:
         log(f"search {query!r}: " + (", ".join(f"{h['key']} {h['p']:.0%}" for h in hits) or "nothing"))
         await self.send({"type": "search:result", "query": msg.get("query", ""), "hits": hits})
 
+    async def other(self, msg: dict) -> None:
+        """The "Other" field: this recogniser only searches (PET_RECOGNISER=model plans and runs new tasks)."""
+        await self.search({"query": msg.get("text", "")})
+
     async def pick(self, msg: dict) -> None:
         """Only the workflow model (PET_RECOGNISER=model) can offer a stored workflow on request."""
         log(f"pick {msg.get('key')!r}: this recogniser cannot offer it (PET_RECOGNISER=model can)")
@@ -326,7 +331,7 @@ class RecipeWatch:
         try:
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, "-u", "-m", module, "--events", cwd=str(ROOT),
-                env={**os.environ, "PET_STEER": self.takeover_steer or ""},
+                env={**os.environ, "PET_STEER": self.takeover_steer or "", **self.takeover_env},
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, limit=1 << 22)
         except Exception as err:
             log(f"takeover {run_id} could not start: {err!r}")
@@ -368,7 +373,7 @@ class RecipeWatch:
                 proc.terminate()
             self.agent_active(False)
             results = last.get("results") or []
-            booked = sum(1 for r in results if r["result"].startswith(("booked", "continued: booked", "already booked", "contacted")))
+            booked = sum(1 for r in results if r["result"].startswith(("booked", "continued: booked", "already booked", "contacted", "done")))
             skipped = sum(1 for r in results if "skipped" in r["result"] or "asked" in r["result"])
             await self.send({"type": "run:done", "runId": run_id, "verified": booked,
                              "failed": len(results) - booked - skipped, "skipped": skipped, "handedBack": 0, "canSave": False})

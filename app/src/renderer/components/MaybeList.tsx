@@ -1,7 +1,7 @@
 // T0035: the model sees a few likely processes but none for sure (under 90 %). The ear shows a marble
 // and ×N; hovering the island opens this list: one row per process (app icon, name, apps, how likely),
 // and a search field on top to describe a process in your own words. A pick opens the normal offer.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Candidate, PetKind } from '../../shared/protocol';
 import type { View } from '../lib/state';
 import { host } from '../lib/host';
@@ -31,24 +31,32 @@ export function maybeH(rows: number): number {
   return 8 + SEARCH_H + 8 + (rows ? rows * ROW_H : EMPTY_H) + 12;
 }
 
-export function MaybeList({ view, pet, query, onType, onPick, onClose }: {
+export function MaybeList({ view, pet, query, onType, onSubmit, onPick, onClose }: {
   view: View; pet: PetKind;
   /** What the search field holds (the overlay keeps it, so the island can size itself). */
   query: string; onType: (text: string) => void;
+  /** Enter: the words go to the brain, which offers a stored workflow or plans a new task (T0034 "Other"). */
+  onSubmit: (text: string) => void;
   onPick: (key: string, from: 'candidate' | 'search') => void;
   /** Esc in an empty search field. */
   onClose: () => void;
 }) {
-  const { rows, from, busy } = maybeRows(view, query);
+  const { rows, from, busy: searching } = maybeRows(view, query);
+  const [planning, setPlanning] = useState(''); // the words sent with Enter, until the answer comes
+  // the brain answers "nothing runs here" with an empty search result for these words; an offer closes the list anyway
+  useEffect(() => { if (planning && view.search?.query === planning && !view.search.hits.length) setPlanning(''); }, [view.search, planning]);
+  useEffect(() => { if (!planning) return; const t = setTimeout(() => setPlanning(''), 30000); return () => clearTimeout(t); }, [planning]);
+  useEffect(() => { if (planning && planning !== query.trim()) setPlanning(''); }, [query, planning]);
+  const busy = searching || !!planning;
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => () => host.setFocus(false), []); // never leave the overlay holding the keyboard
-  const empty = !query.trim() ? 'Not sure yet: describe what you are doing' : busy ? 'Looking…' : `Nothing stored matches “${clip(query.trim())}”. Show me once: do it by hand while I watch, and I’ll learn the steps.`;
+  const empty = !query.trim() ? 'Not sure yet: say what to do, then Enter' : planning ? 'Making a plan…' : busy ? 'Looking…' : `I can’t do “${clip(query.trim())}” here. Show me once: do it by hand while I watch, and I’ll learn the steps.`;
 
   return (
     <div className="maybe">
-      <form className="maybe-search" onSubmit={(e) => e.preventDefault()}>
+      <form className="maybe-search" onSubmit={(e) => { e.preventDefault(); const t = query.trim(); if (t && !planning) { setPlanning(t); onSubmit(t); } }}>
         <SearchGlyph />
-        <input ref={input} value={query} placeholder="Find a process… e.g. “invoice into the ERP”" spellCheck={false}
+        <input ref={input} value={query} placeholder="Other: say what to do, then Enter" spellCheck={false}
           onChange={(e) => onType(e.target.value)}
           onFocus={() => host.setFocus(true)} onBlur={() => host.setFocus(false)}
           onKeyDown={(e) => {
