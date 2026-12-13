@@ -17,7 +17,7 @@ Updated 2026-12-13 to the flow the code runs (`demo/start_both_demo.sh`). The ea
 | Part | Time | Content |
 |---|---|---|
 | Problem | 20 s | Lea, office manager at ACME, books supplier invoices into the ERP and contacts applicants, one by one: open, copy, type, check, again. Nobody writes these routines down. |
-| Solution | 15 s | A pet in the MacBook notch. While Assist me is on, it turns what she does into a probability per stored workflow. From 69 % it lists the likely ones; at 95 % it offers to finish one, and an agent does it in her real apps. |
+| Solution | 15 s | A pet in the MacBook notch. While Assist me is on, it turns what she does into a probability per stored workflow. From 10 % it lists the two most likely (plus "Other" for her own words); from 80 % it offers to finish one, and an agent does it in her real apps. |
 | Live demo | 90 s | The script below: invoices, then applicants. |
 | Why it matters | 20 s | It acts from the moment it is sure, not after a fixed number of rounds, and it says so when it cannot do a workflow yet. |
 | What's next | 15 s | More stored workflows from real routines (Marble's sensor data), and "Show me once" turning a watched round into a new agent. |
@@ -30,7 +30,7 @@ Updated 2026-12-13 to the flow the code runs (`demo/start_both_demo.sh`). The ea
 ## Live script
 1. **Start state:** Finder with 6 invoice PDFs (left), Chrome with the ERP and recruit.demo (right), Excel with the applicant sheet. Turn on Assist me: the pet sits in the notch's left ear, in colour.
 2. **Invoices, notice:** open a PDF, switch to the ERP. The notch shows the likely workflows with their odds.
-3. **Invoices, offer:** click "+ Neue Rechnung" and type the supplier. At 95 %: *"This looks like: Supplier invoice into the ERP …"* with the steps. Optional: X shows the other likely workflows; the steer field changes the steps in words.
+3. **Invoices, offer:** click "+ Neue Rechnung" and type the supplier. From 80 %: *"This looks like: Supplier invoice into the ERP …"* with the steps. Optional: X shows the other likely workflows; the steer field changes the steps in words.
 4. **Invoices, agent:** accept. The agent books the open invoices in the ERP, skips 05 (no total) and checks the IBAN for the two "Nordlicht GmbH" suppliers. Esc is the emergency stop ("Stop · Esc" in the ear).
 5. **Applicants:** take a "Not contacted" name from Excel, recruit.demo: People → search → profile → Connect. The pet: *"You did one by hand. Shall I do the others the same way?"* Accept: the agent connects the others and fills Status, Last contact and Notes in Excel.
 6. **Langfuse (10 s):** the session: which steps were a model call, which were code.
