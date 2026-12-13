@@ -148,6 +148,8 @@ class HrScreen(inv.WindowScreen):
             self._refresh(app)
         missing = [a for a in APPS if a not in self.windows]
         if missing:
+            if away := ca.off_space([APPS[a] for a in missing], self.session):
+                sys.exit(f"The demo windows ({', '.join(away)}) are on another desktop (Space): switch to it, then start again.")
             sys.exit(f"Need the windows {missing}: run demo/start_hr_demo.sh first (Chrome on recruit.demo, Excel with applicants.xlsx).")
         ca.cua("set_agent_cursor_enabled", {"session": self.session, "enabled": True})
 

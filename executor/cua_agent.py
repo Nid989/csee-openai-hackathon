@@ -105,6 +105,16 @@ def png_width(png: Path) -> int:
     return int(subprocess.check_output(["sips", "-g", "pixelWidth", str(png)], text=True).split()[-1])
 
 
+def off_space(apps: list[str], session: str) -> list[str]:
+    """The apps whose windows exist but none on the desktop (Space) on screen now: the agent cannot see them there."""
+    away = []
+    for app in apps:
+        rows = [w for w in cua("list_windows", {"app": app, "session": session}).get("windows") or [] if w.get("layer") == 0]
+        if rows and not any(w.get("on_current_space", True) for w in rows):
+            away.append(app)
+    return away
+
+
 def window_bounds(row: dict) -> tuple[float, float, float, float] | None:
     """(x, y, width, height) in screen points from a list_windows row, if it says where the window is."""
     b = row.get("bounds") or row.get("frame") or row

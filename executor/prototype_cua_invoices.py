@@ -208,6 +208,8 @@ class WindowScreen(ca.Screen):
             self._refresh(app)
         missing = [a for a in ("browser", "files") if a not in self.windows]
         if missing:
+            if away := ca.off_space([APPS[a] for a in missing], self.session):
+                sys.exit(f"The demo windows ({', '.join(away)}) are on another desktop (Space): switch to it, then start again.")
             sys.exit(f"Need the windows {missing}: run demo/start_invoice_demo.sh first (Chrome on the ERP, Finder on {INVOICES}).")
         ca.cua("set_agent_cursor_enabled", {"session": self.session, "enabled": True})
 
