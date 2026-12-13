@@ -186,3 +186,10 @@ def test_a_reconnect_forgets_the_brains_own_card(tmp_path):
     brain.run = {"run_id": "run-2", "phase": "running"}
     brain._forget_cards()
     assert brain.run is not None  # a running run is not a card: it stays
+
+
+def test_erp_check_is_off_with_the_model_recogniser(tmp_path, monkeypatch):
+    """Decision 2026-12-13: with PET_RECOGNISER=model only the recogniser offers the invoice workflow."""
+    monkeypatch.setenv("PET_RECOGNISER", "model")
+    brain = Brain(store=SkillStore(tmp_path / "skills"), snapshot_fn=lambda _s: None)
+    assert brain._erp_live is False

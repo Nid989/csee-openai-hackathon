@@ -530,7 +530,9 @@ class Brain:
         # also lets the miner read it (off by default: the Chrome/Excel sensors already cover it)
         self.ax: AXSensor | None = None
         self._ax_live = live
-        self._erp_live = live
+        # the ERP check offers a whole batch without watching a round first; with the model recogniser
+        # (the demo) the recogniser alone offers the invoice workflow (decision @Duysburg 2026-12-13)
+        self._erp_live = live and os.getenv("PET_RECOGNISER") != "model"
         self._erp_poll_at = 0.0
         self._erp_offered: frozenset[str] = frozenset()  # the unbooked invoices last offered: same set, no new card
         self._erp_origin_fn: Callable[[str | None], str | None] = detect_erp_origin

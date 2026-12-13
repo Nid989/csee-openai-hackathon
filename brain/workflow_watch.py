@@ -372,7 +372,7 @@ class WorkflowWatch(RecipeWatch):
         elif self.declined:
             keys = [w for w in self.declined_keys if w not in self.answered]  # fixed at the X: recognition itself started again from zero
         else:
-            keys = lv.candidates()[:3] if self._stage()[0] == "candidates" else []  # top 3 with their odds, until the offer
+            keys = lv.candidates()[:2] if self._stage()[0] == "candidates" else []  # top 2 with their odds, until the offer (@Duysburg 2026-12-13)
         p = self.declined_p if self.declined else lv.p
         sig = tuple((w, round(p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
         if sig == self.sent_cands and not open_list:
