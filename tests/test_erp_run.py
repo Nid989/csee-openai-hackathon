@@ -108,3 +108,43 @@ def test_brain_proposes_and_executes_erp_workflow(tmp_path, monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_erp_check_offers_the_same_unbooked_invoices_once(tmp_path, monkeypatch):
+    """Live bug: one unbookable invoice (all flagged) was offered every 1.5 s; a cancelled set came straight back."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("brain.server._front_bundle", lambda: "com.google.Chrome")
+    result = {"records": [SimpleNamespace(id="INV-77031")], "drafts": []}
+    monkeypatch.setattr(
+        "brain.server.prepare_erp_preflight",
+        lambda _o, _s: (result["records"], result["drafts"], [{"rowId": "INV-77031"}], {}),
+    )
+    sent: list[dict] = []
+
+    async def fake_send(msg: dict) -> None:
+        sent.append(msg)
+
+    brain = Brain(store=SkillStore(tmp_path / "skills"), sensor_factory=lambda *_a: None, snapshot_fn=lambda _s: None)
+    brain.send = fake_send  # type: ignore[method-assign]
+    brain._erp_live = True
+    brain._erp_origin_fn = lambda _b: "http://127.0.0.1:8792"
+
+    async def poll() -> int:
+        brain._erp_poll_at = 0.0
+        await brain._check_erp_app()
+        offers = [m for m in sent if m["type"] == "pet:suggest"]
+        sent.clear()
+        brain.offer, brain.watcher.busy = None, False  # the card was answered or cancelled
+        return len(offers)
+
+    async def scenario():
+        assert await poll() == 0  # nothing it could book: no card
+        result["drafts"] = [{"rowId": "INV-1"}]
+        result["records"] = [SimpleNamespace(id="INV-1")]
+        assert await poll() == 1
+        assert await poll() == 0  # same set again: no second card
+        result["records"] = [SimpleNamespace(id="INV-1"), SimpleNamespace(id="INV-2")]
+        assert await poll() == 1  # the set changed
+
+    asyncio.run(scenario())

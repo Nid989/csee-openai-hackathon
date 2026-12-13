@@ -532,6 +532,7 @@ class Brain:
         self._ax_live = live
         self._erp_live = live
         self._erp_poll_at = 0.0
+        self._erp_offered: frozenset[str] = frozenset()  # the unbooked invoices last offered: same set, no new card
         self._erp_origin_fn: Callable[[str | None], str | None] = detect_erp_origin
         self._loop: asyncio.AbstractEventLoop | None = None
         # Learning Mode (T0016): window frames per human action, live sensor only
@@ -648,6 +649,7 @@ class Brain:
         """The pet's demo restart: forget mutes (saved "never" stays)."""
         self.watcher.clear_mutes()
         self.recipe.reset_offers()  # the recogniser's open offer, "never" and mutes too
+        self._erp_offered = frozenset()
         log("demo:restart: mutes cleared")
         await self.send({"type": "watch:state", "watching": self.watching})
 
@@ -838,8 +840,12 @@ class Brain:
         except Exception as err:
             log(f"erp preflight check failed ({err!r})")
             return
-        if not records:
+        if not records or not drafts:  # nothing, or nothing it could book (every record flagged)
             return
+        ids = frozenset(r.id for r in records)
+        if ids == self._erp_offered:  # already offered (answered, cancelled or skipped): wait for a change
+            return
+        self._erp_offered = ids
         n = len(records)
         suggestion_id = f"sg-{uuid.uuid4().hex[:8]}"
         self.offer = {
