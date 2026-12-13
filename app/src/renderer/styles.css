@@ -342,6 +342,7 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .ear-stop:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .ear-stop:active { transform: scale(0.95); }
 .ear-stop:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+.ear-stop-icon { justify-content: center; padding: 0; } /* Stop Assist me: a round stop button, as small as the gear */
 .ear-stop-glyph, .ear-glyph-stop { width: 7px; height: 7px; border-radius: 2px; background: currentColor; }
 /* Run controls in the ear: Pause / Resume and Cancel, words beside a tiny glyph. */
 .ear-glyph { flex: none; display: inline-block; }

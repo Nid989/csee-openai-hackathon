@@ -3,7 +3,7 @@
 // Text stays to one short line per card; every decision is a labelled pair of capsules.
 // The pet has one seat, the notch's left ear; dragged away, it walks back there. While it works, the
 // island shows what it is doing; hovering it (or clicking the pet) unfolds every planned step.
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
 import { PET_BOX, Pet } from '../pets/Pet';
 import { nudgeMs } from '../pets/Sprite';
@@ -35,6 +35,7 @@ const ACT_H = 48;          // the live activity row under the menu bar
 const STEP_H = 30;         // one row of the unfolded step list
 /** Height of the message box in the activity: up to 4 lines of what is being sent. */
 const messageH = (text?: string) => !text ? 0 : 42 + 17 * Math.min(4, text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 60)), 0));
+const NOTCH_GAP = 6; // free black between the hardware notch and the first ear control
 const NEAR = 14; // T0031: px around the shut island that count as hovering it
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
 // The walk back to the seat after a drag.
@@ -193,7 +194,12 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // watchEars: the island must reach past the hardware notch, or the Stop button sits behind it, unseen.
   const ears = acting || phase === 'done' || !!learning || earPet || watchEars;
   const expandedW = Math.max(PANEL, NOTCH + EAR_OPEN * 2);
-  const islandW = card === 'offer' || card === 'forecast' || card === 'quiet' ? OFFER_W : card === 'maybe' ? MAYBE_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  const baseW = card === 'offer' || card === 'forecast' || card === 'quiet' ? OFFER_W : card === 'maybe' ? MAYBE_W : expanded ? expandedW : wide ? PANEL : ears ? NOTCH + EAR * 2 : NOTCH;
+  // The right ear's controls (marble ×N, gear, Stop, Pause / Cancel …) must clear the hardware notch, which
+  // hides every pixel under it: the island widens, both sides alike, until they fit beside it.
+  const earRight = useRef<HTMLDivElement>(null);
+  const earNeed = useEarNeed(earRight);
+  const islandW = Math.max(baseW, earNeed ? NOTCH + 2 * (earNeed + NOTCH_GAP) : 0);
   const islandH = head + panelH;
   // T0020: the island grows with a bounce but shrinks without one: a spring that overshoots while
   // shrinking makes it briefly narrower than its end size, and the cat hiding behind it shows.
@@ -328,7 +334,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               </button>
             </div>
           )}
-          <div className="ear ear-right" style={{ height: head }}>
+          <div className="ear ear-right" ref={earRight} style={{ height: head }}>
             {/* No clock or step count: only news. Routines it found wait here for the after-review. */}
             {learning && view.forecast && fcHidden === view.forecast.caseId && view.forecast.steps.length > 0 && (
               <button type="button" className="ear-pill" onClick={() => setFcHidden(null)} title="Show the forecast">{view.forecast.steps.length} ahead</button>
@@ -341,9 +347,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               <GlassButton size={small} icon="gear" label="Settings" pressed={petsOpen} onClick={gear} />
             )}
             {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
-              <button type="button" className="ear-stop" style={{ height: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
+              <button type="button" className="ear-stop ear-stop-icon" style={{ height: small, width: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
                 aria-label="Stop Assist me" title="Stop Assist me">
-                <span className={`ear-stop-glyph ${dozing ? '' : 'is-rec'}`} aria-hidden="true" />Stop
+                <span className={`ear-stop-glyph ${dozing ? '' : 'is-rec'}`} aria-hidden="true" />
               </button>
             )}
             {hidden && expanded && ( // T0031: the home's one action while off: start
@@ -687,6 +693,19 @@ function Activity({ run, plan, paused, pet, top, unfolded }: {
 }
 
 const SHRINK = 'cubic-bezier(0.32, 0.72, 0, 1)'; // T0020: eases out, never past the end size
+
+/** How far the right ear reaches in from the island's edge (its controls + its inset), or 0 when it is empty.
+ * Read after every render: the controls change with the state, the inset with the island's class. */
+function useEarNeed(ref: { current: HTMLElement | null }): number {
+  const [need, setNeed] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const w = el?.offsetWidth ?? 0;
+    const next = w ? Math.ceil(w + parseFloat(getComputedStyle(el!).right)) : 0;
+    if (next !== need) setNeed(next);
+  });
+  return need;
+}
 
 /** T0020: did `v` last grow (true) or shrink? Changes only when `v` does, so other re-renders keep it. */
 function useGrowing(v: number) {
