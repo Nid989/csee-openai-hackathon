@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pet: learnings and hypotheses</title>
-<meta name="claude:search" content="A hackathon handoff for the Marble Cognition track, in Marble's cobalt blue and orange with glossy marbles. The start view shows eight marbles; each opens a sub-page: the flow as two animated GIFs, the agent and tool workflow diagram (also raised on the start view), Langfuse trace excerpts, workflow decisions, six hypotheses, real versus mocked parts, privacy and next steps. Like a product brief or pitch deck as a web page.">
+<meta name="claude:search" content="A hackathon handoff for the Marble Cognition track, in Marble's cobalt blue and orange with glossy marbles. The start view shows eight marbles; each opens a sub-page: the flow as two animated GIFs, the agent and tool workflow diagram (also raised on the start view), Langfuse trace excerpts, workflow and UX decisions, six hypotheses, real versus mocked parts with the data sources the sensor sees, privacy and next steps. Like a product brief or pitch deck as a web page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet">
 <style>
@@ -257,10 +257,15 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
   <h2>Four UX rules</h2>
   <div class="fit">
    <div><b>Take part in the data set</b><p>Each step of a routine is an Action (the agent does it) or a Review (the user decides). Every accept, edit or "not now" is a label.</p></div>
-   <div><b>Attention</b><p>The pet lives in the notch's left ear. It jumps out only to offer or to work. No pop-ups, no sound.</p></div>
+   <div><b>Attention</b><p>The pet lives in the notch's left ear and stays there. No pop-ups, no sound.</p></div>
    <div><b>Speed</b><p>The offer comes while the task is still in the user's head: recognition in code within milliseconds.</p></div>
    <div><b>Predictions, not replays</b><p>The recruiting workspace forecasts several steps ahead and asks for an OK per visible step.</p></div>
   </div>
+ </div></section>
+ <section class="band"><div class="w">
+  <p class="lab">UX decisions we made</p>
+  <h2>Quiet, in one place, honest</h2>
+  <div class="scroll"><table class="stack"><thead><tr><th>Decision</th><th>What</th><th>Why</th></tr></thead><tbody><tr><td data-l="Decision"><b>One seat for the pet</b></td><td data-l="What">The notch's left ear. It stays there while the agent works; only its animations play. Dragged away, it walks back.</td><td data-l="Why">One place to look. A roaming pet pulls the eye off the work and covers what the agent clicks.</td></tr><tr><td data-l="Decision"><b>Grey off, colour on</b></td><td data-l="What">The pet is in colour while anything is recorded.</td><td data-l="Why">Capture is never hidden: the camera-light rule.</td></tr><tr><td data-l="Decision"><b>Everything grows out of the notch</b></td><td data-l="What">Offers, questions, progress, the maybe list. No pop-ups, no sound.</td><td data-l="Why">The eye already goes there for status; a window mid-screen breaks the task.</td></tr><tr><td data-l="Decision"><b>Offer only at 95&nbsp;%</b></td><td data-l="What">Below that, a quiet maybe marble with a list and a search.</td><td data-l="Why">A wrong offer costs more trust than a late one.</td></tr><tr><td data-l="Decision"><b>X returns to the maybe list</b></td><td data-l="What">The declined workflow is not offered again this session.</td><td data-l="Why">&ldquo;Not now&rdquo; is a label, not an annoyance to repeat.</td></tr><tr><td data-l="Decision"><b>Action or Review</b></td><td data-l="What">Every step is one of the two; users see &ldquo;User Routine&rdquo;, never &ldquo;SOP&rdquo;.</td><td data-l="Why">Users take part in the data set in their own words.</td></tr><tr><td data-l="Decision"><b>Honest about gaps</b></td><td data-l="What">&ldquo;I can't do this one yet&rdquo; with Show me once.</td><td data-l="Why">A fake run breaks trust the first time it fails.</td></tr><tr><td data-l="Decision"><b>Prepare, never commit</b></td><td data-l="What">The agent may fill the form; the user clicks Book.</td><td data-l="Why">Opening is not intent, and a payment cannot be undone.</td></tr><tr><td data-l="Decision"><b>One pet on screen</b></td><td data-l="What">The offer card shows the marble, not a second pet.</td><td data-l="Why">One pet, one voice.</td></tr><tr><td data-l="Decision"><b>Stop and Esc always work</b></td><td data-l="What">Stop is a dark glass pill in every state.</td><td data-l="Why">Control must be visible and the same everywhere.</td></tr><tr><td data-l="Decision"><b>No allowlist in the demo</b></td><td data-l="What">Every app except the deny list is observed.</td><td data-l="Why">&ldquo;Paused&rdquo; read as &ldquo;Assist me stopped&rdquo;.</td></tr></tbody></table></div>
  </div></section>
  <section class="band"><div class="w pager"><a href="#">← All pages</a><a href="#agent"><i class="mb m-bl"></i>Next: agent and tools →</a></div></section>
 </div>
@@ -492,6 +497,13 @@ footer{padding:26px 0 34px;color:var(--soft);font-size:14px;border-top:1px solid
  <section class="band"><div class="w two">
   <div class="how"><i class="mb m-or"></i><p><b>The test of generality:</b> a routine the code has never seen must work without a code change. Flow B (posting ideas from Apple Notes) passed it. The next test is Marble's real sensor data.</p></div>
   <div><h3>Where we could still be hard-coding</h3><ul class="plain"><li>A table of known sites in the miner</li><li>A recruiting-specific forecast</li><li>Hand-extracted step screenshots</li></ul><p class="cap">Fine for a demo; each is a place to check before calling the system general.</p></div>
+ </div></section>
+ <section class="band"><div class="w">
+  <p class="lab">Marble's sample data</p>
+  <h2>Which sources we see</h2>
+  <p>Marble's two sample chunks show Chrome (LinkedIn, Gmail, Google search, a clinic website), the Claude desktop app, Slack and Notion.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Source</th><th>Seen?</th></tr></thead><tbody><tr><td data-l="Source"><b>Chrome, any website</b></td><td data-l="Seen?"><b>Yes.</b> The element (role and label) and the URL, not only the mouse position.</td></tr><tr><td data-l="Source"><b>Claude app, Slack, Notion</b></td><td data-l="Seen?"><b>Seen, not learned from by default.</b> The AX sensor records focus, clicks on elements and typed values (shape and length) and sends them to Langfuse. The miner uses them only with <code>AX_FEED_MINER=on</code>; they are labelled <code>other</code>. Needs the Accessibility permission.</td></tr><tr><td data-l="Source"><b>Copy and paste</b></td><td data-l="Seen?">Yes, as an HMAC hash of the content.</td></tr><tr><td data-l="Source"><b>Password managers</b></td><td data-l="Seen?">Blocked completely (<code>sensor/deny.py</code>).</td></tr></tbody></table></div>
+  <p class="cap"><b>Beyond Marble's data:</b> Excel cells, Apple Notes, PDF invoices in Preview, and the element behind every click (Marble has a screen position only). <b>Not built:</b> an importer for Marble's JSONL files; the mapping is in <code>docs/marble-sensor-format.md</code>.</p>
  </div></section>
  <section class="band"><div class="w pager"><a href="#hypotheses"><i class="mb m-wh"></i>← Hypotheses</a><a href="#privacy"><i class="mb m-pe"></i>Next: privacy →</a></div></section>
 </div>

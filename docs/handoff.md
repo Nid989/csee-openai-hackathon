@@ -223,6 +223,19 @@ Our rule: **mock the world, never the intelligence.** The enterprise apps are th
 
 **The test of generality:** a routine the code has never seen must work without a code change. Flow B (posting ideas from Apple Notes) passed it. The next test is Marble's real sensor data.
 
+### Marble's sample data: which sources we see
+Marble's two sample chunks (`docs/marble-sensor-format.md`) show Chrome (LinkedIn, Gmail, Google search, a clinic website), the Claude desktop app, Slack and Notion. Our sensor against that:
+
+| Source | Seen? |
+|---|---|
+| Chrome, any website | **Yes.** We get the element (role and label) and the URL, not only the mouse position. |
+| Claude app, Slack, Notion | **Seen, but not learned from by default.** The AX sensor records focus, clicks on elements and typed values (as shape and length), and sends them to Langfuse. The miner uses them only with `AX_FEED_MINER=on` (off). They are labelled `other`, not `chat` or `docs`. The AX sensor needs the Accessibility permission for the process that starts the brain. |
+| Copy and paste | Yes, as an HMAC hash of the content |
+| Password managers | Blocked completely (`sensor/deny.py`) |
+
+**What we see that Marble's data does not:** Excel cells, Apple Notes, PDF invoices in Preview, and the element behind every click. Marble's clicks have a screen position only.
+**Not built:** an importer that reads Marble's JSONL files directly. The mapping is in `docs/marble-sensor-format.md`.
+
 **Where we could still be hard-coding:** a table of known sites in the miner, a recruiting-specific forecast, hand-extracted step screenshots. Each is fine for a demo, and each is a place to check before calling the system general.
 
 ## 9. Privacy
@@ -233,9 +246,24 @@ Our rule: **mock the world, never the intelligence.** The enterprise apps are th
 
 ## 10. The UX problem we care about most
 1. **Taking part in the data set.** Show me once and the review card: each step is an **Action** (the agent does it) or a **Review** (the user decides), editable and saved as a **User Routine**. Every accept, edit or "not now" is a label.
-2. **Attention.** The pet lives in the notch's left ear. It jumps out only to offer or to work, and walks back in when done. No pop-ups, no sound.
+2. **Attention.** The pet lives in the notch's left ear and stays there. No pop-ups, no sound.
 3. **Speed.** The offer must come while the task is still in the user's head: recognition in code within milliseconds, a model only when unsure.
 4. **Predictions, not replays.** The recruiting workspace forecasts several steps ahead and asks for an OK per visible step.
+
+### UX decisions we made, and why
+| Decision | Why |
+|---|---|
+| **One seat for the pet:** the notch's left ear. It stays there, also while the agent works; only its animations play. Dragged away, it walks back. (2026-12-13) | One place to look. A pet that roams the screen pulls the eye off the work and covers what the agent clicks. Walking back, not jumping, shows it is the same pet. |
+| **Grey when off, in colour when anything is recorded.** | The camera-light rule: capture is never hidden (section 9). |
+| **Everything grows out of the notch:** offers, questions, progress, the maybe list. No pop-ups, no sound. | The notch is where the eye already goes for status; a window in the middle of the screen breaks the task. |
+| **Offer only at 95 %;** below that a quiet "maybe" marble with a list and a search. | A wrong offer costs more trust than a late one (H3). |
+| **X on an offer goes back to the maybe list,** and the declined workflow is not offered again this session. | "Not now" is a label, not an annoyance to repeat. |
+| **Every step is an Action or a Review;** users see "User Routine", never "SOP". | Users take part in the data set in their own words. |
+| **Honest about gaps:** "I can't do this one yet" with Show me once. | A fake run would break trust the first time it fails. |
+| **Prepare automatically, never commit automatically.** | Section 6: opening is not intent, and a booked payment cannot be undone. |
+| **The offer card shows the marble, not a second pet.** | One pet on screen, one voice. |
+| **Stop and Esc always work;** Stop is a dark glass pill. | Control must be visible and the same in every state. |
+| **No per-app allowlist in the demo.** | "Paused" read as "Assist me stopped" (section 9). |
 
 ## 11. What we would do next
 1. Replay Marble's sensor data through the fast lane and measure H1 and H2; tune the 95 % threshold on it.
