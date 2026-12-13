@@ -104,7 +104,27 @@ def front_window_title() -> str:
         return ""
     import Quartz
     wins = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID)
-    return next((w.get("kCGWindowName") or "" for w in wins or [] if w.get("kCGWindowLayer") == 0), "")
+    title = next((w.get("kCGWindowName") or "" for w in wins or [] if w.get("kCGWindowLayer") == 0), "")
+    return title or chrome_front_title()
+
+
+def chrome_front_title() -> str:
+    """Without Screen Recording permission macOS hides every window title (empty above). Chrome itself still says which
+    tab its front window shows; without this the brain stayed on the first site it saw (read recruit.demo while the
+    person typed in the ERP)."""
+    script = 'if application "Google Chrome" is running then tell application "Google Chrome" to get title of active tab of front window'
+    try:
+        return subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=2).stdout.strip()
+    except Exception:
+        return ""
+
+
+def can_read_window_titles() -> bool:
+    try:
+        import Quartz
+        return bool(Quartz.CGPreflightScreenCaptureAccess())
+    except Exception:
+        return True  # cannot tell: no warning
 
 
 def preview_doc() -> str:
@@ -180,6 +200,9 @@ class WorkflowWatch(RecipeWatch):
         say(f"{len(self.M.wfs)} stored workflows: " + ", ".join(self.M.wfs))
         say(f"background rates: {'measured' if bg.get('measured') else 'defaults'} · decision model: {'on' if self.decide else 'off'} · "
             f"candidates from {self.M.par['show_at']:.0%}, definitive at {self.M.par['offer_at']:.0%} · accept starts an agent for: {', '.join(AGENTS)}")
+        if not FRONT_FILE and not can_read_window_titles():
+            say("no Screen Recording permission for this terminal: window titles are hidden, the front Chrome tab is asked from Chrome instead "
+                "(System Settings → Privacy & Security → Screen Recording)")
 
     def _fresh(self) -> None:
         self.live = wm.Live(self.M, seq_gate=True, decider=SafeDecider(self.M) if self.decide else None)

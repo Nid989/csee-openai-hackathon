@@ -28,7 +28,7 @@ PARAMS = dict(interrupt_share=0.2,      # share of events inside a workflow that
               other_form_work=0.3,      # form work that is no stored workflow, relative to all stored workflows
               stay_factor=4,            # a workflow hypothesis fades with time constant stay_factor x typical duration
               recent_s=300, paste_link_s=10,
-              show_at=0.69, candidate_at=0.10, offer_at=0.95, hours_per_week=40)  # list every match once a workflow is likely; one answer at 95 % (was 90 %, @Duysburg 12.12). T0035: show_at 0.5 -> 0.69 (the notch's marble ×N)
+              show_at=0.10, candidate_at=0.10, offer_at=0.80, hours_per_week=40)  # @Duysburg 13.12: Assist me on = the person wants suggestions: the list shows as soon as a workflow is a candidate (was 0.69), the offer card from 80 % (was 95 %; a wrong offer costs one X)
 BG_DEFAULT = dict(measured=False, revisit=0.7, n_new=60, new_class={}, n_text=60, shape={}, n_paste=8, paste_src={}, tab=5, enter=20, tokens_per_hour=250)
 
 
@@ -484,6 +484,7 @@ class Live:
             self.shown = (t, self.candidates())
         top_p, top = ranked[0]
         # a workflow that is offered only after one round by hand: the person's own finish click is the confirmation, 90 % is enough
+        # (min with offer_at: since offer_at is 80 %, this is 80 % too)
         # (the outreach without a typed message ends just under 95 %)
         need = min(M.par["offer_at"], 0.90) if top in self.after_finish else M.par["offer_at"]
         # the latest definitive workflow, not only the first: after X on one offer, another can still become definitive
