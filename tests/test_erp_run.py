@@ -82,7 +82,7 @@ def test_brain_proposes_and_executes_erp_workflow(tmp_path, monkeypatch):
         await brain._check_erp_app()
         suggest = next(m for m in sent if m["type"] == "pet:suggest")
         assert suggest["workflowName"] == "Invoices → ERP"
-        assert suggest["eligibleCount"] == 4
+        assert suggest["eligibleCount"] == 3  # bookable only: INV-77031 (no total) is shown in the preflight
 
         await brain.handle({"type": "pet:choice", "suggestionId": suggest["suggestionId"], "choice": "accept"})
         pf = next(m for m in sent if m["type"] == "run:preflight")
@@ -147,3 +147,42 @@ def test_erp_check_offers_the_same_unbooked_invoices_once(tmp_path, monkeypatch)
         assert await poll() == 1  # the set changed
 
     asyncio.run(scenario())
+
+
+def test_erp_check_yields_to_an_offer_made_while_it_looked(tmp_path, monkeypatch):
+    """One card at a time: the recogniser offered during the ERP check's awaits, so the ERP card stays away."""
+    from types import SimpleNamespace
+
+    brain = Brain(store=SkillStore(tmp_path / "skills"), sensor_factory=lambda *_a: None, snapshot_fn=lambda _s: None)
+    sent: list[dict] = []
+
+    async def fake_send(msg: dict) -> None:
+        sent.append(msg)
+
+    def preflight(_o, _s):
+        brain.recipe.offer = {"id": "rc-1"}  # the recogniser's card arrives meanwhile
+        return [SimpleNamespace(id="INV-1")], [{"rowId": "INV-1"}], [], {}
+
+    monkeypatch.setattr("brain.server._front_bundle", lambda: "com.google.Chrome")
+    monkeypatch.setattr("brain.server.prepare_erp_preflight", preflight)
+    brain.send = fake_send  # type: ignore[method-assign]
+    brain._erp_live = True
+    brain._erp_origin_fn = lambda _b: "http://127.0.0.1:8792"
+    brain._erp_poll_at = 0.0
+    asyncio.run(brain._check_erp_app())
+    assert not [m for m in sent if m["type"] == "pet:suggest"] and brain.offer is None
+
+
+def test_a_reconnect_forgets_the_brains_own_card(tmp_path):
+    """watch:state clears the pet's card; the brain's offer and preflight must go too, or the recogniser stays quiet."""
+    brain = Brain(store=SkillStore(tmp_path / "skills"), sensor_factory=lambda *_a: None, snapshot_fn=lambda _s: None)
+    brain.offer, brain.watcher.busy = {"suggestion_id": "sg-1", "key": "pdf|erp"}, True
+    assert brain.recipe.other_busy()
+    brain._forget_cards()
+    assert brain.offer is None and not brain.watcher.busy and not brain.recipe.other_busy()
+    brain.run = {"run_id": "run-1", "phase": "preflight"}
+    brain._forget_cards()
+    assert brain.run is None
+    brain.run = {"run_id": "run-2", "phase": "running"}
+    brain._forget_cards()
+    assert brain.run is not None  # a running run is not a card: it stays

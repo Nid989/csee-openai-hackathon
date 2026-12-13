@@ -570,6 +570,7 @@ class Brain:
     async def handler(self, ws: ServerConnection) -> None:
         self.clients.add(ws)
         self.recipe.forget_offer()  # watch:state clears the pet's card: the recogniser may offer again
+        self._forget_cards()  # the same for this brain's own offer, preflight or save card
         await ws.send(json.dumps({"type": "watch:state", "watching": self.watching}))
         await ws.send(json.dumps(self.home_state()))  # T0021
         if self.forecast.case or self.forecast.batch:  # T0030: a pet that reconnects sees it
@@ -649,6 +650,7 @@ class Brain:
         """The pet's demo restart: forget mutes (saved "never" stays)."""
         self.watcher.clear_mutes()
         self.recipe.reset_offers()  # the recogniser's open offer, "never" and mutes too
+        self._forget_cards()
         self._erp_offered = frozenset()
         log("demo:restart: mutes cleared")
         await self.send({"type": "watch:state", "watching": self.watching})
@@ -841,12 +843,16 @@ class Brain:
             log(f"erp preflight check failed ({err!r})")
             return
         ids = frozenset(r.id for r in records)
-        if not ids - {f["rowId"] for f in flagged}:  # nothing, or nothing it could book (every record flagged)
+        bookable = ids - {f["rowId"] for f in flagged}
+        if not bookable:  # nothing, or nothing it could book (every record flagged)
             return
         if ids == self._erp_offered:  # already offered (answered, cancelled or skipped): wait for a change
             return
+        # the awaits above take a moment: a card or run may have started meanwhile (one card at a time)
+        if self.offer or self.run or self.watcher.busy or self.recipe.offer or self.recipe.run:
+            return
         self._erp_offered = ids
-        n = len(records)
+        n = len(bookable)  # flagged invoices are shown in the preflight, not counted here
         suggestion_id = f"sg-{uuid.uuid4().hex[:8]}"
         self.offer = {
             "kind": "erp",
@@ -1078,7 +1084,10 @@ class Brain:
             until = self.watcher.mute(offer["key"], self.clock(), _minutes(msg.get("muteMinutes")))
             log(f"not now: {offer['key']} muted until {until}")
             self._end_offer()
-            await self.send({"type": "pet:muted", "untilMs": until})
+            if offer.get("kind") == "erp":  # the ERP card's X: back to watching (nothing unmutes the pet later)
+                await self.send({"type": "watch:state", "watching": self.watching})
+            else:
+                await self.send({"type": "pet:muted", "untilMs": until})
         elif choice == "never":
             self.store.suppress(offer["key"], offer.get("skill_id"))
             self._end_offer()
@@ -1089,6 +1098,15 @@ class Brain:
     def _end_offer(self) -> None:
         self.offer = None
         self.watcher.busy = False
+
+    def _forget_cards(self) -> None:
+        """watch:state clears the pet's card. An offer, a preflight or a save card it showed is gone
+        with it; left set, it would keep the recogniser quiet (other_busy). A running run stays."""
+        if self.offer:
+            self._end_offer()
+        if self.run and (self.run["phase"] == "preflight" or self.run is self.done):
+            self.done = None
+            self._back_to_watching()
 
     async def _preflight(self, offer: dict) -> None:
         if offer.get("kind") == "erp":

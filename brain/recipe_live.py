@@ -336,7 +336,7 @@ class RecipeWatch:
         stop_now = bool(self.run and self.run.get("cancel"))  # Stop came while it was starting
         self.run = {"id": run_id, "proc": proc, "steps_sent": False}
         if stop_now:
-            proc.send_signal(signal.SIGINT)
+            self._stop(proc)
         self.agent_active(True)
         log(f"takeover {run_id} started (pid {proc.pid})")
         last: dict = {}
@@ -347,7 +347,11 @@ class RecipeWatch:
                 if not line.startswith("@@ "):
                     log("  " + line)
                     continue
-                ev = json.loads(line[3:])
+                try:
+                    ev = json.loads(line[3:])
+                except ValueError:
+                    log("  (unreadable event) " + line[:200])
+                    continue
                 last = ev
                 if ev.get("end"):
                     break
@@ -360,6 +364,8 @@ class RecipeWatch:
                 await self.send(frame)
             await proc.wait()
         finally:
+            if proc.returncode is None:  # the loop broke off (e.g. a line over the limit): never leave the agent unsupervised
+                proc.terminate()
             self.agent_active(False)
             results = last.get("results") or []
             booked = sum(1 for r in results if r["result"].startswith(("booked", "continued: booked", "already booked", "contacted")))
@@ -379,7 +385,11 @@ class RecipeWatch:
         if proc is None:  # still starting: _run stops it as soon as it exists
             run["cancel"] = True
             return True
+        self._stop(proc)
+        return True
+
+    @staticmethod
+    def _stop(proc) -> None:
         if proc.returncode is None:
             proc.send_signal(signal.SIGINT)  # the runner stops between actions and reports what is booked
             asyncio.get_running_loop().call_later(8, lambda: proc.returncode is None and proc.terminate())
-        return True

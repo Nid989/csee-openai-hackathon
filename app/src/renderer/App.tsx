@@ -35,6 +35,7 @@ export function App() {
       const v = viewRef.current;
       if (v.run && v.phase === 'working') b.send({ type: 'run:pause', runId: v.run.id, reason: 'esc' });
       else if (v.phase === 'offer' && v.suggestion && !v.preparing) b.send({ type: 'pet:choice', suggestionId: v.suggestion.id, traceId: v.suggestion.traceId, choice: 'not_now' });
+      else if (v.phase === 'offer' && v.suggestion?.id.startsWith('rc-') && v.preparing) b.send({ type: 'run:cancel', runId: v.suggestion.id }); // the agent is starting
       else if (v.phase === 'preflight' && v.preflight) b.send({ type: 'run:cancel', runId: v.preflight.runId });
     };
     const offs = [

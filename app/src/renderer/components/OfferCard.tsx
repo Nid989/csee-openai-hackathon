@@ -30,11 +30,12 @@ export function offerH(menuBar: number, hasSteps: boolean): number {
 
 type Suggestion = NonNullable<View['suggestion']>;
 
-export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onSteer, onLearn, sub, busyText }: {
+export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onSteer, onLearn, onStop, sub, busyText }: {
   s: Suggestion; pet: PetKind; menuBar: number; preparing?: boolean;
   /** T0030: the HR offer says who is next instead of the count and estimate */ sub?: ReactNode; busyText?: string;
   onAccept: () => void; onDiscard: () => void; /** the steer field: how to change this offer, in the person's words */ onSteer?: (text: string) => void;
   /** no agent for this workflow: "Show me once" (the person does it by hand while the pet watches) */ onLearn?: () => void;
+  /** an agent takeover that is starting: stop it before it acts */ onStop?: () => void;
 }) {
   const [text, setText] = useState('');
   const [steering, setSteering] = useState(false); // sent; waiting for the adjusted offer
@@ -50,6 +51,8 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
   const ends = steps.length ? { from: steps[0].app, to: steps[steps.length - 1].app } : workflowEnds(s.workflowName ?? '');
   const headTop = menuBar + 4;
   const fills = /crm|erp|form/i.test(s.workflowName ?? ''); // fills records rather than sending messages
+  const agent = s.id.startsWith('rc-'); // the recogniser's offer: a CUA agent runs it, from stored steps, with no preview
+  const estimate = s.estimate ? <>about {s.estimate.byHandMin} min by hand, <b>{s.estimate.petMin} min for me</b></> : null;
 
   return (
     <div className="offer" style={{ animationDelay: '0.05s' }}>
@@ -64,18 +67,21 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
         )}
         <span className="offer-title">{s.message}</span>
         <span className="offer-sub">
-          {s.learnOnly ? 'Show me once: do it by hand while I watch, and I’ll learn the steps.' : sub ?? <>{s.eligible} left{s.estimate ? <> · about {s.estimate.byHandMin} min by hand, <b>{s.estimate.petMin} min for me</b></> : null}</>}
+          {s.learnOnly ? 'Show me once: do it by hand while I watch, and I’ll learn the steps.' : sub ?? (s.eligible > 1 ? <>{s.eligible} left{estimate && <> · {estimate}</>}</> : estimate)}
         </span>
       </div>
 
       {steps.length > 0 && (
         <OfferStrip steps={steps} frames={s.frames} top={stripTop(menuBar)} title={s.learnOnly ? 'The steps, as stored' : 'Steps I’ll take'}
-          note={`${steps.length} steps${s.learnOnly ? '' : ' · from your recording'}`} />
+          note={`${steps.length} steps${s.learnOnly || agent ? '' : ' · from your recording'}`} />
       )}
 
       <div className="offer-foot">
         {preparing ? (
-          <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />{busyText ?? (fills ? `Writing ${s.eligible} entries… nothing is saved yet` : `Drafting ${s.eligible} messages… nothing is sent yet`)}</span>
+          <>
+            <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />{busyText ?? (agent ? 'Starting… Stop cancels before anything is done' : fills ? `Writing ${s.eligible} entries… nothing is saved yet` : `Drafting ${s.eligible} messages… nothing is sent yet`)}</span>
+            {onStop && <GlassButton icon="x" label="Stop" tone="stop" onClick={onStop} />}
+          </>
         ) : steering ? (
           <span className="offer-busy" role="status"><Marble size={22} theme={pet} spinning />Adjusting the steps… nothing runs yet</span>
         ) : (

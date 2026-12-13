@@ -30,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import uuid
 from pathlib import Path
@@ -431,6 +432,18 @@ def erp(path: str, origin: str, method: str = "GET") -> Any:
         return json.loads(r.read() or b"null")
 
 
+def as_expected(no: str, got: dict | None) -> bool:
+    """Is this invoice in the ERP as the run should leave it? Unknown invoices count as fine."""
+    if no not in EXPECT:
+        return True
+    want, vendor, total = EXPECT[no]
+    if want == "book":
+        return bool(got) and got.get("vendor_id") == vendor and float(got.get("total", 0)) == float(total)
+    if want == "ask":
+        return got is None or got.get("vendor_id") == vendor  # parked, or booked after the human named the right twin
+    return got is None
+
+
 def check(origin: str) -> int:
     """Surface the state: what the ERP holds now, next to what the run should have done."""
     rows = erp("/api/invoices", origin)
@@ -438,14 +451,9 @@ def check(origin: str) -> int:
     by_no = {str(r.get("invoice_no", "")).lower(): r for r in rows}
     bad = 0
     print("\n=== ERP now vs expected")
-    for no, (want, vendor, total) in EXPECT.items():
+    for no, (want, vendor, _total) in EXPECT.items():
         got = by_no.get(no.lower())
-        if want == "book":
-            ok = bool(got) and got.get("vendor_id") == vendor and float(got.get("total", 0)) == float(total)
-        elif want == "ask":
-            ok = got is None or got.get("vendor_id") == vendor  # parked, or booked after the human named the right twin
-        else:
-            ok = got is None
+        ok = as_expected(no, got)
         bad += not ok
         seen = f"booked {got.get('vendor_id')} {got.get('total')}" if got else "not in ERP"
         print(f"  {'ok ' if ok else 'BAD'} {no:13} expected {want:4} {vendor or '':5} -> {seen}")
@@ -503,14 +511,19 @@ def run(args) -> int:
         except (KeyboardInterrupt, ca.Stopped):
             island.stop.set()
             print("\nstopped by you")
-    final = graph.get_state(config).values
+        except Exception:  # model, driver or step limit: still report what is booked, so the pet gets a result
+            island.stop.set()
+            traceback.print_exc()
+            print("\nthe agent failed: reporting what is booked so far")
+    try:
+        final = graph.get_state(config).values
+    except Exception:
+        final = {}
     print("\n=== agent summary:", final.get("summary") or "(no finish)")
     for q in final.get("answered") or []:
         print(f"  asked: {q['question']} -> {q['answer']}")
     for q in final.get("queue") or []:
         print(f"  not asked: {q['question']}")
-    if tracing.TRACING:
-        tracing.get_client().flush()
     bad = check(args.erp)
     if args.events:
         rows = erp("/api/invoices", args.erp)
@@ -520,8 +533,12 @@ def run(args) -> int:
             no = next((k for k in EXPECT if k.lower() in f.lower()), f)
             got = now.get(no.lower())
             res = ("already booked" if no.lower() in before else f"booked {got.get('vendor_id')} {got.get('total')}") if got else "skipped"
+            if got and no.lower() not in before and not as_expected(no, got):  # a wrong booking: the pet counts it as failed
+                res = f"wrong: {res}, expected {EXPECT[no][0]} {EXPECT[no][1] or ''}".rstrip()
             results.append({"file": f, "invoice_no": no, "result": res})
         emit({"end": True, "results": results, "summary": final.get("summary") or ""})
+    if tracing.TRACING:  # after the end line: the upload can outlast the 8 s Stop grace, the result must not
+        tracing.get_client().flush()
     return 1 if bad else 0
 
 

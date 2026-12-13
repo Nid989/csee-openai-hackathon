@@ -24,6 +24,7 @@ import os
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import uuid
 from pathlib import Path
@@ -279,10 +280,15 @@ def run(args) -> int:
         except (KeyboardInterrupt, ca.Stopped):
             island.stop.set()
             print("\nstopped by you")
-    final = graph.get_state(config).values
+        except Exception:  # model, driver or step limit: still report who was contacted, so the pet gets a result
+            island.stop.set()
+            traceback.print_exc()
+            print("\nthe agent failed: reporting who is contacted so far")
+    try:
+        final = graph.get_state(config).values
+    except Exception:
+        final = {}
     print("\n=== agent summary:", final.get("summary") or "(no finish)")
-    if tracing.TRACING:
-        tracing.get_client().flush()
     sent = {e["case"] for e in site("/api/state", args.origin)["log"] if e["action"] == "send_connection"}
     twice = [c for c in targets if sum(e["case"] == c and e["action"] == "send_connection" for e in site("/api/state", args.origin)["log"]) > 1]
     results = [{"file": name, "id": i, "result": ("sent TWICE" if i in twice else "contacted") if i in sent else "skipped: not contacted"} for i, name in targets.items()]
@@ -291,6 +297,8 @@ def run(args) -> int:
         print(f"  {r['id']:5} {r['file']:24} {r['result']}")
     if args.events:
         inv.emit({"end": True, "results": results, "summary": final.get("summary") or ""})
+    if tracing.TRACING:  # after the end line: the upload can outlast the 8 s Stop grace, the result must not
+        tracing.get_client().flush()
     return 1 if twice or any(r["result"].startswith("skipped") for r in results) else 0
 
 

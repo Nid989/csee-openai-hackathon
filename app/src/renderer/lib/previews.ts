@@ -87,6 +87,8 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Maybe nothing', view: { phase: 'watching', learning, candidates, searchText: 'refund a double payment', search: { query: 'refund a double payment', hits: [] } } },
   { label: 'Preflight CRM', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: CRM_SCENARIO.drafts, flagged: CRM_SCENARIO.flagged } } },
   { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
+  { label: 'Agent starting', view: { phase: 'offer', preparing: true, suggestion: { id: 'rc-preview', message: 'This looks like: Invoice into the ERP. Step 2 of 5. Shall I finish it?', eligible: 1, workflowName: 'Invoices → ERP',
+    steps: [{ label: 'Open the invoice PDF', app: 'pdf' }, { label: 'Fill the invoice form', app: 'browser' }, { label: 'Book it', app: 'browser' }] } } }, // takeover starting: Stop cancels it
   { label: 'Preflight', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: SCENARIO.drafts, flagged: SCENARIO.flagged } } },
   { label: 'Working', view: { phase: 'working', sent, run: { ...run, done: 2, label: 'Copy Name · Lena Fischer', stepId: 's1', target: { fx: 0.12, fy: 0.30 } } } },
   { label: 'Agent', view: { phase: 'working', sent, run: { ...run, id: 'rc-run-preview', done: 2, label: 'Copy Name · Lena Fischer', stepId: 's1', target: { fx: 0.12, fy: 0.30 } } } }, // takeover: Stop · Esc, no Pause

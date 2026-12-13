@@ -385,7 +385,7 @@ class WorkflowWatch(RecipeWatch):
     async def pick(self, msg: dict) -> None:
         """T0035: the user picked a workflow in the maybe list or its search: offer it now, even if muted."""
         w = msg.get("key")
-        if w not in self.M.wfs or self.run or self.offer:
+        if w not in self.M.wfs or self.run or self.offer or self.other_busy():
             say(f"   >>> PICK {w!r} ignored" + (" (not a stored workflow)" if w not in self.M.wfs else " (busy)"))
             return
         say(f"   >>> PICKED from the {msg.get('from', 'list')}: {self.M.wfs[w]['name']}")
@@ -402,12 +402,13 @@ class WorkflowWatch(RecipeWatch):
         return [{"label": label, "app": ends["source"] if i == 0 else ends["target"]} for i, label in enumerate(labels)]
 
     async def _offer(self, w: str) -> None:
+        d, lv = self.M.wfs[w], self.live
+        self.declined = None
+        # set before the first await: the brain's ERP check looks at self.offer meanwhile (one card at a time)
+        self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w, "steps": [label for _sid, label, _irr in d["steps"]], "said": []}
         if self.sent_cands:  # T0035: sure now (or picked): the guesses go
             self.sent_cands = ()
             await self.send({"type": "pet:candidates", "candidates": []})
-        d, lv = self.M.wfs[w], self.live
-        self.declined = None
-        self.offer = {"id": f"rc-{uuid.uuid4().hex[:8]}", "item": w, "steps": [label for _sid, label, _irr in d["steps"]], "said": []}
         if w not in AGENTS:  # recognised, but nothing can run it: no "Shall I finish it?" and no Accept
             msg = f"This looks like: {d['name']}. I can't do this one yet."  # the card adds how to show it once
         elif w in lv.finished:  # the person did one round by hand (one applicant, one invoice): offer the others

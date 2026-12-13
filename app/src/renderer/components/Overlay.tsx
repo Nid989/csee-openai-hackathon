@@ -360,7 +360,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck('not_now'); }}
               onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }}
               onSteer={(text) => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'steer', editedText: text })}
-              onLearn={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'learn' }); setAck('learn'); }} />
+              onLearn={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'learn' }); setAck('learn'); }}
+              onStop={suggestion.id.startsWith('rc-') ? () => send({ type: 'run:cancel', runId: suggestion.id }) : undefined} />
           )}
 
           {card === 'maybe' && ( // T0035
