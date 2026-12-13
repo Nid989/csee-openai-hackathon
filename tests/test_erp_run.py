@@ -115,10 +115,10 @@ def test_erp_check_offers_the_same_unbooked_invoices_once(tmp_path, monkeypatch)
     from types import SimpleNamespace
 
     monkeypatch.setattr("brain.server._front_bundle", lambda: "com.google.Chrome")
-    result = {"records": [SimpleNamespace(id="INV-77031")], "drafts": []}
-    monkeypatch.setattr(
+    result = {"records": [SimpleNamespace(id="INV-77031")]}
+    monkeypatch.setattr(  # drafts hold every record, flagged ones too (as prepare_erp_preflight does)
         "brain.server.prepare_erp_preflight",
-        lambda _o, _s: (result["records"], result["drafts"], [{"rowId": "INV-77031"}], {}),
+        lambda _o, _s: (result["records"], [{"rowId": r.id} for r in result["records"]], [{"rowId": "INV-77031"}], {}),
     )
     sent: list[dict] = []
 
@@ -140,7 +140,6 @@ def test_erp_check_offers_the_same_unbooked_invoices_once(tmp_path, monkeypatch)
 
     async def scenario():
         assert await poll() == 0  # nothing it could book: no card
-        result["drafts"] = [{"rowId": "INV-1"}]
         result["records"] = [SimpleNamespace(id="INV-1")]
         assert await poll() == 1
         assert await poll() == 0  # same set again: no second card

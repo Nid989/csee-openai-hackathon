@@ -30,7 +30,8 @@ export function App() {
     const b = connectBrain((msg) => dispatch({ kind: 'msg', msg }), setSource, launch.useBrain);
     brain.current = b;
     const cancel = () => {
-      // Esc: pause a run, decline an offer, cancel a preflight. Never ends a paused run by accident.
+      // Esc: pause a run (an agent takeover stops: Esc is its emergency stop), decline an offer, cancel a preflight.
+      // Never ends a paused run by accident.
       const v = viewRef.current;
       if (v.run && v.phase === 'working') b.send({ type: 'run:pause', runId: v.run.id, reason: 'esc' });
       else if (v.phase === 'offer' && v.suggestion && !v.preparing) b.send({ type: 'pet:choice', suggestionId: v.suggestion.id, traceId: v.suggestion.traceId, choice: 'not_now' });

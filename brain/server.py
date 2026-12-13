@@ -840,9 +840,9 @@ class Brain:
         except Exception as err:
             log(f"erp preflight check failed ({err!r})")
             return
-        if not records or not drafts:  # nothing, or nothing it could book (every record flagged)
-            return
         ids = frozenset(r.id for r in records)
+        if not ids - {f["rowId"] for f in flagged}:  # nothing, or nothing it could book (every record flagged)
+            return
         if ids == self._erp_offered:  # already offered (answered, cancelled or skipped): wait for a change
             return
         self._erp_offered = ids

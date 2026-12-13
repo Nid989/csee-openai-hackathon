@@ -345,7 +345,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
                   : phase === 'working'
                   ? <EarButton height={small} glyph="pause" label="Pause" title="Pause (Esc)" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
                   : <EarButton height={small} glyph="play" label="Resume" tone="go" onClick={() => { send({ type: 'run:resume', runId: run.id }); onAnswered('resume'); }} />}
-                <EarButton height={small} glyph="stop" label="Cancel" title="Cancel the run: stops now, nothing more is sent" tone="stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
+                {run.id.startsWith('rc-run-') // the agent takeover: Esc is the emergency stop, and the button says so
+                  ? <EarButton height={small} glyph="stop" label="Stop · Esc" title="Emergency stop (Esc): the agent stops now" tone="stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
+                  : <EarButton height={small} glyph="stop" label="Cancel" title="Cancel the run: stops now, nothing more is sent" tone="stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />}
               </>
             )}
             {phase === 'done' && result && result.verified > 0 && !card && (

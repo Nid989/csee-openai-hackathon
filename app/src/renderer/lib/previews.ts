@@ -89,6 +89,7 @@ export const PREVIEWS: { label: string; view: View }[] = [
   { label: 'Preparing', view: { phase: 'offer', preparing: true, suggestion: { id: 'preview', message: SCENARIO.message, eligible: 8 } } },
   { label: 'Preflight', view: { phase: 'preflight', preflight: { runId: 'preview', draftVersion: 1, drafts: SCENARIO.drafts, flagged: SCENARIO.flagged } } },
   { label: 'Working', view: { phase: 'working', sent, run: { ...run, done: 2, label: 'Copy Name · Lena Fischer', stepId: 's1', target: { fx: 0.12, fy: 0.30 } } } },
+  { label: 'Agent', view: { phase: 'working', sent, run: { ...run, id: 'rc-run-preview', done: 2, label: 'Copy Name · Lena Fischer', stepId: 's1', target: { fx: 0.12, fy: 0.30 } } } }, // takeover: Stop · Esc, no Pause
   { label: 'Parked', view: { phase: 'working', sent, run: { ...run, done: 2, parked: 1, label: 'Click Message · Tom Becker', stepId: 's4', target: { fx: 0.80, fy: 0.68 } },
     question: { id: 'preview', rowId: SCENARIO.park.rowId, prompt: SCENARIO.park.prompt, options: SCENARIO.park.options } } },
   { label: 'Rule', view: { phase: 'working', sent, run: { ...run, done: 3, label: 'Click Send · Jan Weber', stepId: 's6', target: { fx: 0.96, fy: 0.74 } }, rule: { id: 'preview', text: SCENARIO.park.rule } } },
