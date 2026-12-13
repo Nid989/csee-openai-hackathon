@@ -3,7 +3,8 @@
 #   demo/start_invoice_demo.sh
 # 1. stops an old brain / pet / takeover, 2. empties the ERP and copies the 6 PDFs fresh to ~/Desktop/Invoices, 3. closes every PDF and
 # Finder window, 4. leaves the demo Chrome with ONE tab (ERP invoice list, right half), 5. opens Finder on
-# ~/Desktop/Invoices (left half), 6. starts the pet (background, log in recordings/pet.log) and the brain (here).
+# ~/Desktop/Invoices (left half), 6. starts the pet (background, log in recordings/pet.log) and the brain (here) with
+# PET_RECOGNISER=model: the notch lists the top 3 workflows with their odds, the terminal prints every probability.
 # Ctrl-C stops the brain; the pet is stopped on exit too.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -76,4 +77,4 @@ echo
 echo "Ready: open a PDF from Finder, click '+ Neue Rechnung' and start typing. The pet offers once it knows the invoice."
 echo "Recognition log below. Ctrl-C stops the brain and the pet."
 echo
-uv run python -m brain 2>&1 | grep --line-buffered -v "^\[langfuse\]"
+PET_RECOGNISER=model uv run python -m brain 2>&1 | grep --line-buffered -v "^\[langfuse\]"

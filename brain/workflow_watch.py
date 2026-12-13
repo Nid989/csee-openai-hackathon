@@ -334,15 +334,20 @@ class WorkflowWatch(RecipeWatch):
                     say(f"could not read the screen: {err!r:.160}")
                     continue
                 self._print()
-                lv = self.live
-                await self._candidates()
-                if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until):
-                    await self._offer(lv.offered[1])
-                if lv.finished and not self.reset_at:
-                    self.reset_at = time.time() + 4
-                if self.reset_at and time.time() >= self.reset_at and not self.offer:
-                    say("   the workflow was finished by hand: starting a fresh session")
-                    self._fresh()
+                await self._react()
+
+    async def _react(self) -> None:
+        """After each look: update the list, offer a definitive workflow, start fresh after a workflow finished by hand."""
+        lv = self.live
+        await self._candidates()
+        if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until):
+            await self._offer(lv.offered[1])
+        if lv.finished and not self.reset_at:
+            self.reset_at = time.time() + 4
+        # not while the list after X is open: a fresh session would empty it at once (HR: X right after the first Connect)
+        if self.reset_at and time.time() >= self.reset_at and not self.offer and not self.declined:
+            say("   the workflow was finished by hand: starting a fresh session")
+            self._fresh()
 
     async def _candidates(self, open_list: bool = False) -> None:
         """T0035: the likely workflows while it is not sure (stage 'candidates'), at most 2 (+ the search, "Other"); [] clears them.

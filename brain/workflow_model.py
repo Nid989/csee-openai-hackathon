@@ -9,7 +9,7 @@ recipes/workflows/*.json (sources, targets, fields, steps). Nothing here knows a
     live.feed({"t": 3.2, "kind": "window", "bundle": ..., "title": ..., "url": ...})   # also ax_tree, ax_value, ax_click, os_*
     live.p            -> {"none": .., "other": .., "<workflow id>": ..}   probabilities, sum 1
     live.candidates() -> every stored workflow that still matches
-    live.offered      -> (t, workflow id) once one workflow passes offer_at and the required steps happened in order
+    live.offered      -> (t, workflow id) of the latest workflow that passed offer_at with the required steps in order
 
 hypotheses: none | other (form work that is no stored workflow) | each stored workflow. Each event is one token;
 P(token | hypothesis) comes from the workflow records and from background rates measured in a real recording.
@@ -486,7 +486,8 @@ class Live:
         # a workflow that is offered only after one round by hand: the person's own finish click is the confirmation, 90 % is enough
         # (the outreach without a typed message ends just under 95 %)
         need = min(M.par["offer_at"], 0.90) if top in self.after_finish else M.par["offer_at"]
-        if (self.offered is None and top_p >= need and self.fills[top] >= 1 and (not self.seq_gate or self.ready[top] >= 1)
+        # the latest definitive workflow, not only the first: after X on one offer, another can still become definitive
+        if ((self.offered is None or self.offered[1] != top) and top_p >= need and self.fills[top] >= 1 and (not self.seq_gate or self.ready[top] >= 1)
                 and (top not in self.after_finish or top in self.finished)):
             self.offered = (t, top)
         self.trace.append((t, what, ranked[:3], self.p["none"], self.p["other"]))
