@@ -1,7 +1,7 @@
 // Everything the pet draws: the island growing out of the notch, the cat beside it,
 // the screen-edge glow while it acts, and the marble that works as its cursor.
 // Text stays to one short line per card; every decision is a labelled pair of capsules.
-// The pet can be dragged anywhere; dropped near the notch it docks again. While it works, the
+// The pet has one seat, the notch's left ear; dragged away, it walks back there. While it works, the
 // island shows what it is doing; hovering it (or clicking the pet) unfolds every planned step.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { PetKind, PetMsg } from '../../shared/protocol';
@@ -31,19 +31,14 @@ const EAR = 62;              // visible black beside the notch, kept narrow to l
 const PANEL = 460;
 const EAR_OPEN = 130;        // T0032: hovered, the ears widen for the bigger pet and Assist me
 const CHIN = 14;             // T0032: hovered, the island hangs a little below the menu bar, so the pet can grow
-const DOCK_SNAP = 70;      // dropped this close to its notch seat, the pet docks again
 const ACT_H = 48;          // the live activity row under the menu bar
 const STEP_H = 30;         // one row of the unfolded step list
 /** Height of the message box in the activity: up to 4 lines of what is being sent. */
 const messageH = (text?: string) => !text ? 0 : 42 + 17 * Math.min(4, text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 60)), 0));
-const POS_KEY = 'pet-position';
-const SIDE_KEY = 'pet-side'; // T0020: which side of the notch the docked pet sits on
 const NEAR = 14; // T0031: px around the shut island that count as hovering it
 const NO_RECT = [-1e6, -1e6, 0, 0]; // T0020: keeps rect indices stable when a slot is empty
-// Roaming while a run works: walking speed, how far one walk goes, the rests between walks.
+// The walk back to the seat after a drag.
 const ROAM_SPEED = 140; // px per second
-const ROAM_REACH = 420; // px: the next spot is near the last one, so it wanders instead of jumping
-const ROAM_MARGIN = 24;
 const ROAM_EASE = 'cubic-bezier(0.37, 0, 0.63, 1)'; // ease-in-out: sets off and arrives softly
 const REDUCED_MOTION = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -181,7 +176,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // T0036: off, the pet sleeps grey and small in the island's left ear (hovering wakes it; now and then it
   // wakes by itself and points at the notch). Assist me on, it is the full-size pet (draggable): over the
   // island's left ear, on the black, while the island is shut; beside the island's edge as soon as the island
-  // opens a card (it slides out as the island grows); roaming while it works.
+  // opens a card (it slides out as the island grows). It stays there, also while it works: only its
+  // animations play. Dragged away, it walks back to that seat.
   const earPet = hidden;
   const asleep = hidden && earPet && !expanded;
   const nudging = useNudge(asleep, nudgeMs(pet), !!view.nudge);
@@ -204,34 +200,23 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const inIsland = hidden; // the offer card holds no pet: it waits beside the card
   const dozing = phase === 'muted';
 
-  // Dragging: `free` is where the user put the pet (top-left, window px), null = docked by the notch.
-  const [free, setFree] = useState<{ x: number; y: number } | null>(() => loadPos());
+  // One seat: the island's left ear. `free` is where the pointer holds the pet during a drag (top-left,
+  // window px); on release it walks back to the seat.
+  const [free, setFree] = useState<{ x: number; y: number } | null>(null);
   const grab = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
-  // T0020: two seats, either side of the notch; a dropped pet docks on the nearer one.
-  const [side, setSide] = useState<'left' | 'right'>(() => (localStorage.getItem(SIDE_KEY) === 'right' ? 'right' : 'left'));
-  // On the right the Stop button sits in the ear: there the watching pet stays clear of it.
   // T0036: shut island: as far onto the black ear as it goes without reaching the hardware notch; a card: beside it.
-  const tuck = (s: 'left' | 'right') => wide || !ears || (s === 'right' && watchEars) ? 0 : Math.min(petW, EAR - 4);
-  const seatX = (s: 'left' | 'right') => s === 'left' ? left + tuck(s) - petW : left + islandW - tuck(s);
-  // The pet never sits on the island: a pet over it docks on the side its centre is on. This also
-  // moves a pet parked near the notch aside while the island grows into a card or the settings panel.
-  const freePos = free && { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) };
-  const onIsland = (p: { x: number; y: number }) => p.x < left + islandW && p.x + petW > left && p.y < islandH;
-  const sideOf = (p: { x: number; y: number }): 'left' | 'right' => (p.x + petW / 2 < width / 2 ? 'left' : 'right');
-  const bumped = !dragging && freePos && onIsland(freePos) ? sideOf(freePos) : null;
-  const dockX = seatX(bumped ?? side);
-  const pos = freePos && !bumped ? freePos : { x: dockX, y: 2 };
+  const tuck = wide || !ears ? 0 : Math.min(petW, EAR - 4);
+  const seat = { x: left + tuck - petW, y: 2 };
+  const pos = free ? { x: clamp(free.x, 0, width - petW), y: clamp(free.y, 0, height - petH) } : seat;
 
   // Esc is global only while it does something, so it keeps working in Chrome and Excel during a pause.
   useEffect(() => { host.setRunActive(phase === 'working' || phase === 'offer' || phase === 'preflight'); }, [phase]);
   // Clickable: the island and the cat (index 0 and 1). The marble never blocks the desktop.
   const seated = !catHidden && !inIsland;
-  // Roaming while it works: the cat leaves the notch and wanders the screen, so you see the work is
-  // happening and that the pet is doing it. When the run pauses, asks or ends it walks back to its
-  // seat, at walking speed, and only then tucks into the notch: it never jumps or vanishes far away.
-  const roaming = phase === 'working' && !card && !question && !dragging && seated && !REDUCED_MOTION;
-  const roam = useRoam(roaming, pos, { width, height, petW, petH, top: islandH + ROAM_MARGIN });
-  const petShown = seated || !!roam; // out roaming (or walking home): stays visible until it is back
+  // Dropped after a drag, the cat walks back to its seat at walking speed: it never jumps there.
+  const walk = useWalkBack(seat);
+  const roam = walk.roam;
+  const petShown = seated || !!roam; // walking home: stays visible until it is back
   const at = roam ?? pos; // where the cat is drawn (and where the marble flies out of)
   // The marble cursor comes out of the pet and rolls back into it: from the ear while the pet sits there.
   const marbleHome = petShown ? { x: at.x + petW * 0.3, y: at.y + petH * 0.8 } : { x: left + 28, y: menuBar * 0.6 };
@@ -266,7 +251,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const onDown = (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    grab.current = { px: e.clientX, py: e.clientY, x: pos.x, y: pos.y, moved: false };
+    const from = roam ?? pos; // grabbed on its walk home: it stops where it is
+    walk.stop();
+    grab.current = { px: e.clientX, py: e.clientY, x: from.x, y: from.y, moved: false };
   };
   const onMove = (e: { clientX: number; clientY: number }) => {
     const g = grab.current;
@@ -282,13 +269,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
     if (!g) return;
     if (!g.moved) return onPetClick();
     setDragging(false);
-    const nearest = (['left', 'right'] as const).reduce((a, b) => Math.hypot(pos.x - seatX(a), pos.y - 2) <= Math.hypot(pos.x - seatX(b), pos.y - 2) ? a : b);
-    const over = onIsland(pos);
-    const near = over || Math.hypot(pos.x - seatX(nearest), pos.y - 2) < DOCK_SNAP;
-    const dockSide = over ? sideOf(pos) : nearest;
-    if (near) { setSide(dockSide); try { localStorage.setItem(SIDE_KEY, dockSide); } catch { /* lasts until restart */ } }
-    setFree(near ? null : pos);
-    savePos(near ? null : pos);
+    setFree(null);
+    walk.from(pos); // from where it was dropped back to the seat
   };
 
   // The ear pet grows 1.3x from its left edge when the island opens; a transform does not push
@@ -568,7 +550,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
       <div className={`pet-seat ${petShown ? '' : 'pet-hidden'} ${dozing && !card ? 'is-dozing' : ''} ${dragging ? 'is-dragging' : ''} ${roam ? 'is-roaming' : ''} ${roam?.walking ? 'is-walking' : ''} ${roam?.faceLeft ? 'face-left' : ''}`} aria-hidden={!petShown}
         style={{
           left: at.x, top: at.y, width: petW, height: petH,
-          ...(roam && { transition: `left ${roam.ms}ms ${ROAM_EASE}, top ${roam.ms}ms ${ROAM_EASE}, opacity 0.4s` }), ['--hide-x' as string]: `${Math.round((free ? 24 : petW) * (side === 'right' && !free ? -1 : 1))}px`,
+          ...(roam && { transition: `left ${roam.ms}ms ${ROAM_EASE}, top ${roam.ms}ms ${ROAM_EASE}, opacity 0.4s` }), ['--hide-x' as string]: `${Math.round(petW)}px`,
         }}
         role="button" aria-label={parked ? 'Open the parked question' : acting ? 'Show all steps (drag to move)' : dozing ? 'Assist me is paused (drag to move)' : 'Assist me is on (drag to move)'}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
@@ -576,7 +558,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
         <span className="pet-face"><span className="pet-body"><span className="boop" ref={seatBoop}><Pet kind={pet} mood={seatMood} height={petH}>{studying && <StudyProps kind={pet} />}</Pet></span></span></span>
         {parked && <span className="badge" aria-hidden="true">{run?.parked || 1}</span>}
         {studying && front && frontShown && ( // the app in front, for a moment: on the pet's outer side, away from the notch
-          <span key={front.name} className={`study-app ${!free && (bumped ?? side) === 'right' ? 'is-right' : ''}`} aria-hidden="true">
+          <span key={front.name} className="study-app" aria-hidden="true">
             {front.icon ? <img src={front.icon} alt="" draggable={false} /> : <AppGlyph app="browser" />}
           </span>
         )}
@@ -729,76 +711,34 @@ function useFlash(key: string | undefined, ms: number): boolean {
 
 type Roam = { x: number; y: number; ms: number; walking: boolean; faceLeft: boolean };
 
-/** While `on`: the cat steps out from `from` (its seat), then walks to a random nearby spot, rests,
- * and walks on. When `on` ends it walks back to `from` at the same speed; null once it is there.
- * Every move is a walk (a CSS transition from wherever it is), so it never teleports. */
-function useRoam(on: boolean, from: { x: number; y: number },
-  area: { width: number; height: number; petW: number; petH: number; top: number }): Roam | null {
+/** After a drag the cat walks from where it was dropped back to `seat`: every move is a CSS
+ * transition, so it never teleports. If the seat moves meanwhile (a card opens), it walks on.
+ * `roam` is null once it sits there again. */
+function useWalkBack(seat: { x: number; y: number }) {
   const [roam, setRoam] = useState<Roam | null>(null);
-  const live = useRef({ from, area });
-  live.current = { from, area };
-  const cur = useRef<{ x: number; y: number } | null>(null); // where the last walk ends (null = seated)
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const go = (next: { x: number; y: number }, then: () => void) => {
-      const here = cur.current ?? live.current.from;
-      const ms = clamp((Math.hypot(next.x - here.x, next.y - here.y) / ROAM_SPEED) * 1000, 500, 6000);
-      setRoam({ ...next, ms, walking: true, faceLeft: next.x < here.x - 1 });
-      cur.current = next;
-      timer = setTimeout(then, ms);
+  const live = useRef(seat);
+  live.current = seat;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const stop = () => { clearTimeout(timer.current); setRoam(null); };
+  const from = (start: { x: number; y: number }) => {
+    clearTimeout(timer.current);
+    const step = (here: { x: number; y: number }) => {
+      const to = live.current;
+      const d = Math.hypot(to.x - here.x, to.y - here.y);
+      if (d <= 2) return setRoam(null); // drawn at the seat now, exactly where the walk ended
+      const ms = clamp((d / ROAM_SPEED) * 1000, 400, 6000);
+      setRoam({ ...to, ms, walking: true, faceLeft: to.x < here.x - 1 });
+      timer.current = setTimeout(() => step(to), ms);
     };
-    if (!on) {
-      if (!cur.current) return; // already home
-      const home = () => {
-        const seat = live.current.from;
-        const c = cur.current!;
-        if (Math.hypot(seat.x - c.x, seat.y - c.y) > 2) return go(seat, home); // the seat moved: walk on
-        cur.current = null;
-        setRoam(null); // drawn at the seat now, exactly where the walk ended
-      };
-      go(live.current.from, home);
-      return () => clearTimeout(timer);
-    }
-    let first = !cur.current; // coming out of the seat (not resuming mid-screen)
-    const wander = () => {
-      const a = live.current.area, c = cur.current ?? live.current.from;
-      const maxX = Math.max(ROAM_MARGIN, a.width - a.petW - ROAM_MARGIN);
-      const minY = Math.min(a.top, a.height - a.petH - ROAM_MARGIN), maxY = a.height - a.petH - ROAM_MARGIN;
-      const angle = Math.random() * Math.PI * 2, dist = ROAM_REACH * (0.4 + Math.random() * 0.6);
-      // First a hop straight down, clear of the island; every spot after that is below it too, so
-      // no walk ever crosses the notch.
-      const next = first ? { x: c.x, y: minY + Math.random() * 40 }
-        : { x: clamp(c.x + Math.cos(angle) * dist, ROAM_MARGIN, maxX), y: clamp(c.y + Math.sin(angle) * dist, minY, maxY) };
-      first = false;
-      go(next, () => {
-        setRoam((r) => r && { ...r, walking: false });
-        timer = setTimeout(wander, 800 + Math.random() * 2200); // sits a moment, then walks on
-      });
-    };
-    timer = setTimeout(wander, cur.current ? 300 : 600); // first it pops out beside the notch
-    return () => clearTimeout(timer);
-  }, [on]);
-  return roam;
+    setRoam({ ...start, ms: 0, walking: false, faceLeft: false }); // one frame at the drop point first
+    timer.current = setTimeout(() => step(start), 50);
+  };
+  return { roam, from, stop };
 }
 
 function clamp(v: number, lo: number, hi: number) {
   return Math.min(Math.max(v, lo), Math.max(lo, hi));
-}
-
-function loadPos(): { x: number; y: number } | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null');
-    return v && typeof v.x === 'number' && typeof v.y === 'number' ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function savePos(p: { x: number; y: number } | null) {
-  try {
-    if (p) localStorage.setItem(POS_KEY, JSON.stringify(p));
-    else localStorage.removeItem(POS_KEY);
-  } catch { /* storage off: the position lasts until restart */ }
 }
 
 function Check() {

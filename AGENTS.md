@@ -2,6 +2,12 @@
 
 Read this first. Then read `PROGRESS.md` (team state) and the task file you work on in `tasks/`.
 
+## A person wants to start or try the app
+Before you start anything, tell the person to read these, and point them to the paths:
+1. **Handoff docs:** `docs/handoff.md` (or `docs/handoff.html`) for the product and how it works, and `docs/langfuse-handoff.md` for tracing and evals.
+2. **Demo scripts:** `demo/start_invoice_demo.sh` (ERP × PDF invoices) and `demo/start_hr_demo.sh` (HR outreach, mock LinkedIn). `demo/start_both_demo.sh` runs both with one pet and one brain: it is the flow we demo.
+Each script's header comment says what it resets and starts. One-time setup first: `./setup.sh` (see `README.md`).
+
 ## The project
 - **Challenge:** _(fill in at kickoff: partner + problem statement, link)_
 - **Our pitch in one sentence:** _(fill in)_
