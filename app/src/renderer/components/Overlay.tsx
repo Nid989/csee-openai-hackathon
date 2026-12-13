@@ -79,7 +79,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // 4 s after the pointer is away (or on a pick or Esc).
   const [listPinned, setListPinned] = useState(false);
   useEffect(() => { if (view.listOpened) setListPinned(true); }, [view.listOpened]);
-  const maybeOpen = maybeAvail && (maybeHover || listPinned || !!query.trim() || !!view.maybeOpen);
+  // The gear in the right ear pins the settings panel open, over the maybe list too; cards still win.
+  const [gearPinned, setGearPinned] = useState(false);
+  const maybeOpen = maybeAvail && !gearPinned && (maybeHover || listPinned || !!query.trim() || !!view.maybeOpen);
 
   // Which card the island shows, most urgent first. A parked question rides on top of the running work.
   const card =
@@ -142,10 +144,17 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   // while Marble writes or sends for the forecast, the one Stop stops that first; pressed again it ends Assist me
   const stopAssist = () => { if (card === 'forecast' && view.forecast?.status === 'acting') send({ type: 'forecast:stop' }); else onWatch(false); };
   // T0032: hover only widens the island (pet, Assist me); a click on the sleeping pet opens the pet picker below.
-  const expanded = !!settings && ((panelOK && panelOpen) || (!card && !!(view.settingsOpen || view.peek)));
+  const expanded = !!settings && ((panelOK && (panelOpen || gearPinned)) || (!card && !!(view.settingsOpen || view.peek)));
   const [gearOn, setGearOn] = useState(false);
   useEffect(() => { if (!expanded) setGearOn(false); }, [expanded]);
-  const petsOpen = expanded && (gearOn || !!view.settingsOpen);
+  const petsOpen = expanded && (gearOn || gearPinned || !!view.settingsOpen);
+  useEffect(() => { if (!panelOK) setGearPinned(false); }, [panelOK]);
+  useEffect(() => { // closes like the panel does: a little after the pointer has left the island
+    if (!gearPinned || overIsland) return;
+    const t = setTimeout(() => setGearPinned(false), 700);
+    return () => clearTimeout(t);
+  }, [gearPinned, overIsland]);
+  const gear = () => { if (petsOpen) { setGearPinned(false); setGearOn(false); } else setGearPinned(true); };
   const head = menuBar + (expanded ? CHIN : 0); // the row of the pet and the ear controls
 
   // While it acts the island is a live activity: the step being done, the lead, the progress.
@@ -327,6 +336,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               <span className="count count-news" aria-label={`${review.length} skills found`}>{review.length} found</span>
             )}
             {phase === 'watching' && !!view.candidates?.length && (!card || card === 'maybe') && <MaybeEar n={view.candidates.length} pet={pet} open={card === 'maybe'} />}
+            {settings && (expanded || card === 'maybe') && (
+              <GlassButton size={small} icon="gear" label="Settings" pressed={petsOpen} onClick={gear} />
+            )}
             {watchEars && ( // T0031: Assist me can always be cancelled here, cards or not
               <button type="button" className="ear-stop" style={{ height: small }} onClick={stopAssist} onPointerEnter={() => host.setHit(true)}
                 aria-label="Stop Assist me" title="Stop Assist me">
