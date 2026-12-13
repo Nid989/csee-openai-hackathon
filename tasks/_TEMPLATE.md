@@ -12,6 +12,8 @@ and the code under `paths`. Everyone may read it.
 status: next | doing | blocked | done      priority: critical | high | medium | low
 critical = 🚨 lane, max one open at a time, only for a broken demo or a 2+ person blocker (AGENTS.md)
 paths: folders/files this task owns, e.g. [app/upload/, ai/prompts/upload.md]
+keep: optional, files the audit flags as an old version that you keep on purpose, e.g. [docs/handoff-v2.html]
+Claim with `uv run board.py claim T####` (max 2 in doing). Idle 12 h (no commit naming T####): anyone may claim it.
 Copy to tasks/T####-short-slug.md, take the next free number (four digits: T0006, T0042, T1200).
 -->
 

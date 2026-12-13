@@ -21,14 +21,24 @@ Each script's header comment says what it resets and starts. One-time setup firs
 - **Anyone may change any code.** A task's `paths` say who leads that area, not who may edit it. Before changing code under another task's `paths`, pull, keep the change small, and add a Log line in `PROGRESS.md` naming the files so the lead knows.
 - **Shared code** (`ai/`, config) is open to everyone the same way; say what you changed in `PROGRESS.md`.
 - `PROGRESS.md` is append-only (log lines, decisions). Git merges parallel appends by itself (`.gitattributes`).
+- **Ownership is a lease, not a flag.** Claim with `uv run board.py claim T####`. It refuses a 3rd task in `doing` (limit 2: quality over parallel starts) and a task someone else is active on.
+- **Idle tasks free themselves.** Activity = a commit that changes the task file or names its id (`T####: ...`). From 4 h idle the board asks the owner to confirm (`uv run board.py confirm T####`) or release (`uv run board.py release T####`). From 12 h idle (🆓) anyone may claim it; the claim logs whom it came from.
+- **Every contributor owns their work.** Your handle is in `PROGRESS.md` → Team with your git name (`| @handle (Git Name) |`), every commit names its task, every code file sits in some task's `paths`. The board's CHECKS section names who breaks this.
 
 ## Task protocol (every agent follows it)
 1. **Start:** `git pull --rebase`, then `uv run board.py` (a 🚨 critical task and open needs for your human first). Read `AGENTS.md`, `PROGRESS.md`, your task file, and "For others" of every task you depend on.
-2. **Claim:** set `status: doing` in your task file, commit `T####: start`, push.
+2. **Claim:** `uv run board.py claim T####` (sets owner and `status: doing`, commits, pushes). Set your handle once: `git config hackathon.handle @you`.
 3. **Work** mainly inside your `paths`. You may change code in other areas too (see Ownership); for bigger requests to another task, add a line to *your* file under "Needs from others" (`- [ ] T#### @handle: what`), push, tell the human.
 4. **Hand off:** keep "For others" current: what you built, how to call it, data shapes, gotchas. That section is how agents pass context to each other.
-5. **Finish:** set `status: done` (or `blocked` + reason), add a Log line, commit `T####: <what>`, push. Report to your human: what changed, how to run it, what is not done.
+5. **Finish:** retire what your work replaced (see Cost of ownership). Set `status: done` (or `blocked` + reason), add a Log line, commit `T####: <what>`, push. Report to your human: what changed, how to run it, what is not done.
 6. **Sync often** (`/sync` in Claude Code, or `uv run board.py @your-handle`): answer open needs that mention you in *your* "For others".
+
+## Cost of ownership (no dead code dumps)
+Writing code is a one-off payment. Keeping it costs every reader and every agent attention, forever. So:
+- **The owner decides what is current.** Only the owner of a file's task knows its intent, so only they say "current" or "retire". `uv run board.py audit` lists each suspect file with its owner.
+- **One current version per tool.** A file named like a second version (`v2`, `prototype_`, `old`, `copy`, `backup`) is flagged until its owner deletes the older one, renames the keeper, or lists it under `keep: [...]` in the task frontmatter (a file kept on purpose, e.g. a frozen handoff).
+- **Retire on finish.** When your task replaces code, a script or a doc, delete the old one in the same task. Git history is the archive: name the commit in your Log. No `old/`, `archive/` or `_unused` folders.
+- **No orphans.** Code that no task's `paths` covers has no owner: the agent that wrote it adds it to its task's `paths`, or deletes it. A `paths` entry for a file that is gone gets dropped.
 
 ## Critical lane 🚨 (`priority: critical`, for an urgent fix or feature)
 - **Only for:** `main` is not demoable (crash, broken entry point), it blocks 2+ teammates, or a bug the jury would see. A feature is critical only if the demo fails without it. Everything else is `high`.

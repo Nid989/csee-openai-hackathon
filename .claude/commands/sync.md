@@ -11,4 +11,5 @@ Sync me with the team. My handle: $ARGUMENTS (ask once if empty).
    - **Changed for me:** new or changed "For others" sections of tasks my tasks depend on.
    - **Team decisions:** new lines in `PROGRESS.md` → Decisions.
    - **Board:** what is doing, blocked, done.
+   - **Checks for me:** the CHECKS lines marked 👉 (idle tasks to confirm or release, limit 2 in doing, orphan or old-version files I own).
 4. Suggest which open need to answer first. Do not edit files of other owners.
