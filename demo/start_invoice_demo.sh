@@ -8,6 +8,7 @@
 # Ctrl-C stops the brain; the pet is stopped on exit too.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+source demo/lib.sh
 ROOT="$(pwd)"
 ERP="http://127.0.0.1:8792"
 mkdir -p recordings
@@ -15,13 +16,14 @@ mkdir -p recordings
 echo "1/6 stopping an old brain, pet and takeover"
 pkill -f "python -m brain" 2>/dev/null
 pkill -f "executor.prototype_scripted_invoices" 2>/dev/null
+pkill -f "executor.prototype_cua_" 2>/dev/null
 pkill -f "electron . --mode=overlay" 2>/dev/null
 sleep 1
 
 echo "2/6 ERP and the invoices folder on the Desktop"
 if ! curl -s -m 2 "$ERP/api/invoices" >/dev/null; then
   nohup npm --prefix demo/erp run dev > recordings/erp-dev.log 2>&1 &
-  until curl -s -m 2 "$ERP/api/invoices" >/dev/null; do sleep 1; done
+  wait_up "$ERP/api/invoices" recordings/erp-dev.log
 fi
 curl -s -m 5 -X POST "$ERP/__reset" >/dev/null && echo "    emptied"
 INV="${INVOICES_DIR:-$HOME/Desktop/Invoices}"
@@ -35,7 +37,7 @@ osascript -e 'tell application "Finder" to close every window' 2>/dev/null
 echo "4/6 Chrome: one tab, the ERP, right half"
 if ! curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null; then
   nohup demo/chrome.sh "$ERP/invoices" > recordings/chrome.log 2>&1 &
-  until curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null; do sleep 1; done
+  wait_up http://127.0.0.1:9222/json/version recordings/chrome.log
 fi
 uv run python - <<'EOF'
 import Quartz

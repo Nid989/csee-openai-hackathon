@@ -9,6 +9,7 @@
 # brain (here) with PET_RECOGNISER=model and PET_FORECAST=0 (the T0030 forecast stays quiet: one offer per task, ours). Ctrl-C stops the brain; the pet is stopped on exit too.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+source demo/lib.sh
 ERP="http://127.0.0.1:8792"
 HR="http://127.0.0.1:8793"
 mkdir -p recordings
@@ -22,7 +23,7 @@ sleep 1
 echo "2/6 ERP and the invoices folder on the Desktop"
 if ! curl -s -m 2 "$ERP/api/invoices" >/dev/null; then
   nohup npm --prefix demo/erp run dev > recordings/erp-dev.log 2>&1 &
-  until curl -s -m 2 "$ERP/api/invoices" >/dev/null; do sleep 1; done
+  wait_up "$ERP/api/invoices" recordings/erp-dev.log
 fi
 curl -s -m 5 -X POST "$ERP/__reset" >/dev/null && echo "    emptied"
 INV="${INVOICES_DIR:-$HOME/Desktop/Invoices}"
@@ -30,16 +31,13 @@ mkdir -p "$INV" && rm -f "$INV"/*.pdf "$INV"/status.json && cp demo/invoices/0*.
 echo "    $(ls "$INV"/*.pdf | wc -l | tr -d ' ') invoice PDFs fresh in $INV"
 
 echo "3/6 recruit.demo"
-if ! curl -s -m 2 "$HR/api/cases" >/dev/null; then
-  nohup uv run python -m demo.hr.site > recordings/hr-site.log 2>&1 &
-  until curl -s -m 2 "$HR/api/cases" >/dev/null; do sleep 1; done
-fi
+restart_hr_site
 curl -s -m 5 -X POST "$HR/__reset" >/dev/null && echo "    reset"
 
 echo "4/6 Chrome: two windows (ERP, recruit.demo), right half"
 if ! curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null; then
   nohup demo/chrome.sh "$ERP/invoices" > recordings/chrome.log 2>&1 &
-  until curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null; do sleep 1; done
+  wait_up http://127.0.0.1:9222/json/version recordings/chrome.log
 fi
 if ! curl -s -m 2 http://127.0.0.1:9222/json | grep -q '"type": "page"'; then  # Chrome runs without a window: open one
   curl -s -m 5 -X PUT "http://127.0.0.1:9222/json/new?$ERP/invoices" >/dev/null; sleep 1
@@ -68,7 +66,11 @@ with sync_playwright() as pw:
             break
         erp.wait_for_timeout(200)
     # both on the right half; the outreach window sits a little lower, so the ERP window's title bar stays reachable
+    if not hr:
+        print("    the recruit.demo window did not open: open http://127.0.0.1:8793/messages by hand")
     for page, top in ((erp, 33), (hr, 93)):
+        if not page:
+            continue
         cdp = page.context.new_cdp_session(page)
         win = cdp.send("Browser.getWindowForTarget")["windowId"]
         cdp.send("Browser.setWindowBounds", {"windowId": win, "bounds": {"windowState": "normal"}})
@@ -81,7 +83,8 @@ echo "5/6 Finder on $INV (left half) and the applicant sheet in Excel"
 osascript -e 'tell application "Preview" to close every window' 2>/dev/null
 osascript -e 'tell application "Finder" to close every window' 2>/dev/null
 osascript -e 'tell application "Microsoft Excel" to close workbook "applicants.xlsx" saving no' >/dev/null 2>&1
-until [ -f demo/applicants.xlsx ]; do sleep 1; done
+for _ in $(seq 1 30); do [ -f demo/applicants.xlsx ] && break; sleep 1; done
+[ -f demo/applicants.xlsx ] || { echo "    demo/applicants.xlsx is missing (DEMO_HR_SHEET=off?): see recordings/hr-site.log"; exit 1; }
 sleep 3  # the reset writes the sheet first
 uv run python -m demo.seed_applicants
 for _ in $(seq 1 15); do

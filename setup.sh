@@ -20,6 +20,7 @@ if [[ -f app/package.json ]]; then
   step "Pet app packages (npm install in app/)"
   if command -v npm >/dev/null; then
     npm install --prefix app --no-fund --no-audit
+    npm install --prefix demo/erp --no-fund --no-audit  # the ERP the demo scripts start
   else
     echo "npm is missing: install Node.js (brew install node) if you run the pet app."
   fi
