@@ -130,3 +130,52 @@ def test_x_after_a_round_by_hand_keeps_the_list_open():
         asyncio.run(w._react())
     assert not [m for m in sent if m["type"] == "pet:candidates" and not m["candidates"]]
     assert w.declined == key
+
+
+def test_the_list_after_x_keeps_the_odds_of_the_moment_of_the_x():
+    w, sent = _watch()
+    keys = ["invoice_to_erp", *[k for k in w.M.wfs if k != "invoice_to_erp"][:2]]
+    w.live.p.update({keys[0]: 0.90, keys[1]: 0.06, keys[2]: 0.04})
+    asyncio.run(w._offer(keys[0]))
+    asyncio.run(w.choice({"suggestionId": sent[-1]["suggestionId"], "choice": "not_now"}))
+    assert [c["p"] for c in sent[-1]["candidates"]] == [0.06, 0.04]  # not the 0 % of the fresh session
+    sent.clear()
+    asyncio.run(w._candidates())  # the next look: same list, same odds, nothing new to send
+    assert sent == []
+
+
+def test_no_recogniser_offer_while_the_server_shows_its_own_card():
+    w, sent = _watch()
+    w.other_busy = lambda: True
+    w.live.offered = (1.0, "invoice_to_erp")
+    asyncio.run(w._react())
+    assert not [m for m in sent if m["type"] == "pet:suggest"] and w.offer is None
+
+
+def test_a_dropped_card_does_not_keep_recognition_quiet():
+    w, _sent = _watch()
+    asyncio.run(w._offer("invoice_to_erp"))
+    w.forget_offer()  # the pet reconnected: its card is gone
+    assert w.offer is None and w.sent_cands == ()
+    w.off = True
+    w.reset_offers()  # demo restart: "never" is forgotten too
+    assert not w.off and not w.answered
+
+
+def test_stop_while_the_agent_starts_does_not_crash_and_stops_it():
+    w, _sent = _watch()
+    w.run = {"id": "starting"}
+    assert asyncio.run(w.cancel_run("cancel")) is True
+    assert w.run["cancel"] is True
+
+
+def test_after_the_agent_the_pet_goes_back_to_watching(monkeypatch):
+    from brain import recipe_live, workflow_watch
+    w, sent = _watch()
+
+    async def takeover(self):
+        await self.send({"type": "run:done", "runId": "rc-run-x"})
+    monkeypatch.setattr(recipe_live.RecipeWatch, "_run", takeover)
+    monkeypatch.setattr(workflow_watch, "DONE_HOLD_S", 0)
+    asyncio.run(w._run())
+    assert [m["type"] for m in sent] == ["run:done", "watch:state"]

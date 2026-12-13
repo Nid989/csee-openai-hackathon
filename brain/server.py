@@ -518,6 +518,8 @@ class Brain:
             self.recipe = WorkflowWatch(self.send, agent_active=self._agent_active)
         else:
             self.recipe = RecipeWatch(self.send, agent_active=self._agent_active)  # T0032
+        # one card at a time: no recogniser offer over the ERP check's offer or a run
+        self.recipe.other_busy = lambda: bool(self.offer or self.run)
         # sensor stream as capture-stream traces (T0021: + screenshots, mouse, dataset; live only)
         # (restored: merge 008d1f4 dropped these lines)
         live = sensor_factory is default_sensor
@@ -566,6 +568,7 @@ class Brain:
 
     async def handler(self, ws: ServerConnection) -> None:
         self.clients.add(ws)
+        self.recipe.forget_offer()  # watch:state clears the pet's card: the recogniser may offer again
         await ws.send(json.dumps({"type": "watch:state", "watching": self.watching}))
         await ws.send(json.dumps(self.home_state()))  # T0021
         if self.forecast.case or self.forecast.batch:  # T0030: a pet that reconnects sees it
@@ -644,6 +647,7 @@ class Brain:
     async def _demo_restart(self, _msg: dict) -> None:
         """The pet's demo restart: forget mutes (saved "never" stays)."""
         self.watcher.clear_mutes()
+        self.recipe.reset_offers()  # the recogniser's open offer, "never" and mutes too
         log("demo:restart: mutes cleared")
         await self.send({"type": "watch:state", "watching": self.watching})
 
@@ -810,6 +814,8 @@ class Brain:
         """Detect when the user is in ACME Finanzen (:8792 / :3792) and propose taking over
         the invoice booking workflow."""
         if not self._erp_live or self.replay or self.watcher.busy or self.offer or self.run:
+            return
+        if self.recipe.offer or self.recipe.run:  # the recogniser's card or agent is on screen
             return
         now_m = time.monotonic()
         if now_m - self._erp_poll_at < 1.5:

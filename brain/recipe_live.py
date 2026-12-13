@@ -165,6 +165,7 @@ class RecipeWatch:
         self.takeover_module: str | None = None  # T0034: another agent than the invoice one (workflow_watch sets it per offer)
         self.takeover_steps: list[dict] | None = None
         self.takeover_steer: str | None = None  # the person's words from the offer's steer field (workflow_watch), env PET_STEER for the agent
+        self.other_busy: Callable[[], bool] = lambda: False  # the server's own offer or run is open: no second card over it
 
     # ---- watching ----
 
@@ -173,7 +174,17 @@ class RecipeWatch:
             self.off, self.offer, self.muted_until, self.armed = False, None, 0.0, False
             self.muted_items, self.bar_add = {}, 0.0
             self.task = asyncio.create_task(self._loop())
+            self.task.add_done_callback(lambda t: t.cancelled() or not t.exception() or log(f"recognition stopped: {t.exception()!r}"))
             log("watching for the invoice workflow")
+
+    def forget_offer(self) -> None:
+        """The pet dropped the card (reconnect, demo restart): an offer nobody can answer must not keep recognition quiet."""
+        self.offer = None
+
+    def reset_offers(self) -> None:
+        """Demo restart: forget the open offer, "never" and the mutes of this session."""
+        self.forget_offer()
+        self.off, self.muted_until, self.muted_items, self.bar_add = False, 0.0, {}, 0.0
 
     async def stop(self) -> None:
         if self.task:
@@ -188,7 +199,7 @@ class RecipeWatch:
             browser = None
             while True:
                 await asyncio.sleep(POLL_S)
-                if self.run or self.offer or self.off or time.monotonic() < self.muted_until:
+                if self.run or self.offer or self.off or time.monotonic() < self.muted_until or self.other_busy():
                     continue
                 try:
                     if browser is None or not browser.is_connected():
@@ -312,11 +323,20 @@ class RecipeWatch:
     async def _run(self) -> None:
         run_id = f"rc-run-{uuid.uuid4().hex[:6]}"
         module = self.takeover_module or ("executor.prototype_scripted_invoices" if TAKEOVER == "scripted" else "executor.prototype_cua_invoices")
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-u", "-m", module, "--events", cwd=str(ROOT),
-            env={**os.environ, "PET_STEER": self.takeover_steer or ""},
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, limit=1 << 22)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-u", "-m", module, "--events", cwd=str(ROOT),
+                env={**os.environ, "PET_STEER": self.takeover_steer or ""},
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, limit=1 << 22)
+        except Exception as err:
+            log(f"takeover {run_id} could not start: {err!r}")
+            self.run = None
+            await self.send({"type": "run:done", "runId": run_id, "verified": 0, "failed": 0, "skipped": 0, "handedBack": 0, "canSave": False})
+            return
+        stop_now = bool(self.run and self.run.get("cancel"))  # Stop came while it was starting
         self.run = {"id": run_id, "proc": proc, "steps_sent": False}
+        if stop_now:
+            proc.send_signal(signal.SIGINT)
         self.agent_active(True)
         log(f"takeover {run_id} started (pid {proc.pid})")
         last: dict = {}
@@ -355,7 +375,10 @@ class RecipeWatch:
         if not run:
             return False
         log(f"{why}: stopping takeover {run['id']}")
-        proc = run["proc"]
+        proc = run.get("proc")
+        if proc is None:  # still starting: _run stops it as soon as it exists
+            run["cancel"] = True
+            return True
         if proc.returncode is None:
             proc.send_signal(signal.SIGINT)  # the runner stops between actions and reports what is booked
             asyncio.get_running_loop().call_later(8, lambda: proc.returncode is None and proc.terminate())

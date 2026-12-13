@@ -59,8 +59,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   const fillDraft = fillDrafts[Math.min(fieldAt, fillDrafts.length - 1)];
   const acting = phase === 'working' || phase === 'paused';
   // After "not now" on an offer the island says so for a moment, so the dismissal is not silent.
-  const [ack, setAck] = useState(false);
-  useEffect(() => { if (!ack) return; const t = setTimeout(() => setAck(false), 2400); return () => clearTimeout(t); }, [ack]);
+  const [ack, setAck] = useState<'not_now' | 'learn' | null>(null); // the short card after X or "Show me once"
+  useEffect(() => { if (!ack) return; const t = setTimeout(() => setAck(null), 2400); return () => clearTimeout(t); }, [ack]);
   const [fcHidden, setFcHidden] = useState<string | null>(null); // T0030: hidden for this applicant; the ear brings it back
   const forecasting = view.forecast?.status === 'acting' || view.forecast?.status === 'ask';
   // T0035: unsure which process it is: the ear shows a marble ×N, hovering opens the list (with a search).
@@ -341,7 +341,8 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
             {card === 'offer' && suggestion && !view.preparing && <span className="ear-pill ear-pill-news">{suggestion.learnOnly ? 'Not automated yet' : 'Found a skill'}</span>}
             {acting && run && ( // pause to look (Esc does the same), or cancel the whole run: nothing more is sent
               <>
-                {phase === 'working'
+                {run.id.startsWith('rc-run-') ? null // an agent takeover cannot pause: the brain would stop it, so only Cancel
+                  : phase === 'working'
                   ? <EarButton height={small} glyph="pause" label="Pause" title="Pause (Esc)" onClick={() => send({ type: 'run:pause', runId: run.id, reason: 'stop' })} />
                   : <EarButton height={small} glyph="play" label="Resume" tone="go" onClick={() => { send({ type: 'run:resume', runId: run.id }); onAnswered('resume'); }} />}
                 <EarButton height={small} glyph="stop" label="Cancel" title="Cancel the run: stops now, nothing more is sent" tone="stop" onClick={() => send({ type: 'run:cancel', runId: run.id })} />
@@ -354,10 +355,10 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
 
           {card === 'offer' && suggestion && ( // T0031
             <OfferCard s={suggestion} pet={pet} menuBar={menuBar} preparing={view.preparing}
-              onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck(true); }}
+              onDiscard={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'not_now' }); setAck('not_now'); }}
               onAccept={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'accept' }); onAnswered('accept'); }}
               onSteer={(text) => send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'steer', editedText: text })}
-              onLearn={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'learn' }); setAck(true); }} />
+              onLearn={() => { send({ type: 'pet:choice', suggestionId: suggestion.id, traceId: suggestion.traceId, choice: 'learn' }); setAck('learn'); }} />
           )}
 
           {card === 'maybe' && ( // T0035
@@ -520,7 +521,9 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
           })()}
 
           {card === 'ack' && (
-            <Card><Line title="Okay, not now" sub="I’ll keep watching and ask another time" small /></Card>
+            <Card>{ack === 'learn'
+              ? <Line title="Go ahead, I’m watching" sub="Do it once by hand and I’ll learn the steps" small />
+              : <Line title="Okay, not now" sub="I’ll keep watching and ask another time" small />}</Card>
           )}
 
           {card === 'review' && routine && (

@@ -64,7 +64,7 @@ export function OfferCard({ s, pet, menuBar, preparing, onAccept, onDiscard, onS
         )}
         <span className="offer-title">{s.message}</span>
         <span className="offer-sub">
-          {s.learnOnly ? 'Show me once: do it by hand while I watch, then save it under Routines.' : sub ?? <>{s.eligible} left{s.estimate ? <> · about {s.estimate.byHandMin} min by hand, <b>{s.estimate.petMin} min for me</b></> : null}</>}
+          {s.learnOnly ? 'Show me once: do it by hand while I watch, and I’ll learn the steps.' : sub ?? <>{s.eligible} left{s.estimate ? <> · about {s.estimate.byHandMin} min by hand, <b>{s.estimate.petMin} min for me</b></> : null}</>}
         </span>
       </div>
 

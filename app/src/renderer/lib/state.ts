@@ -106,6 +106,7 @@ function step(view: View, msg: BrainMsg): View {
       const fresh = msg.rowId && !isParkNote(msg.note) ? dropQuestions(view, (q) => q.rowId === msg.rowId) : view;
       return {
         ...fresh,
+        preparing: undefined, // the run has started: the accepted offer is no longer "preparing"
         // A frame already in flight must not un-pause the pet; resume is set locally when the user presses ▶.
         phase: view.phase === 'paused' ? 'paused' : 'working',
         run: {
@@ -135,7 +136,7 @@ function step(view: View, msg: BrainMsg): View {
       if (msg.reason === 'guard') return { ...view, held: (view.held ?? 0) + (msg.guard?.length ?? 1) };
       return { ...view, phase: 'paused' };
     case 'run:done':
-      return { ...view, phase: 'done', question: undefined, queue: undefined, ask: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave, removed: msg.removed, refused: msg.saveRefused } };
+      return { ...view, phase: 'done', preparing: undefined, question: undefined, queue: undefined, ask: undefined, rule: undefined, result: { runId: msg.runId, verified: msg.verified, failed: msg.failed, skipped: msg.skipped, handedBack: msg.handedBack, canSave: msg.canSave, removed: msg.removed, refused: msg.saveRefused } };
     case 'pet:muted':
       return { phase: 'muted' };
     case 'review:list':

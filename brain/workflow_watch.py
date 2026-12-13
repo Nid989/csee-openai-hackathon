@@ -161,6 +161,7 @@ class SafeDecider:
 
 # workflows with an agent: the module recipe_live's takeover starts (None = its invoice agent). Each follows its SOP with the same CUA graph.
 AGAIN_QUIET_S = 15  # after an answer or a run: no new offer for this long
+DONE_HOLD_S = 6  # the result card stays this long after a run
 AGENTS: dict[str, str | None] = {"invoice_to_erp": None, "hr_linkedin_outreach": "executor.prototype_cua_hr_outreach"}
 AFTER_ONE_BY_HAND = {"hr_linkedin_outreach"}  # offered only after the first Connect by hand, even when a typed message already makes it certain
 
@@ -193,7 +194,16 @@ class WorkflowWatch(RecipeWatch):
         self.answered: set[str] = set()             # workflows the human already answered an offer for, this session
         self.declined: str | None = None            # X on this offer: the list shows the two best others until the next offer
         self.declined_keys: list[str] = []
+        self.declined_p: dict[str, float] = {}      # their odds at the X: the fresh session starts at 0 for every workflow
         self.reset_at = 0.0
+
+    def forget_offer(self) -> None:
+        super().forget_offer()
+        self.sent_cands = ()  # the pet lost its list too: send it again
+
+    def reset_offers(self) -> None:
+        super().reset_offers()
+        self._fresh()
 
     # ---- one look at the screen (runs in a thread: Quartz, AppleScript and the decision model may block) ----
 
@@ -333,14 +343,17 @@ class WorkflowWatch(RecipeWatch):
                 except Exception as err:
                     say(f"could not read the screen: {err!r:.160}")
                     continue
-                self._print()
-                await self._react()
+                try:
+                    self._print()
+                    await self._react()
+                except Exception as err:  # one bad look must not end recognition for the session
+                    say(f"could not react to the screen: {err!r:.160}")
 
     async def _react(self) -> None:
         """After each look: update the list, offer a definitive workflow, start fresh after a workflow finished by hand."""
         lv = self.live
         await self._candidates()
-        if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until):
+        if lv.offered and lv.offered[1] not in self.answered and not (self.run or self.offer or self.off or time.monotonic() < self.muted_until or self.other_busy()):
             await self._offer(lv.offered[1])
         if lv.finished and not self.reset_at:
             self.reset_at = time.time() + 4
@@ -353,20 +366,21 @@ class WorkflowWatch(RecipeWatch):
         """T0035: the likely workflows while it is not sure (stage 'candidates'), at most 2 (+ the search, "Other"); [] clears them.
         After X on an offer: the two best workflows not answered yet, whatever their odds, so the list is never empty."""
         lv, M = self.live, self.M
-        quiet = self.run or self.offer or self.off or time.monotonic() < self.muted_until
+        quiet = self.run or self.offer or self.off or time.monotonic() < self.muted_until or self.other_busy()
         if quiet:
             keys = []
         elif self.declined:
             keys = [w for w in self.declined_keys if w not in self.answered]  # fixed at the X: recognition itself started again from zero
         else:
             keys = lv.candidates()[:3] if self._stage()[0] == "candidates" else []  # top 3 with their odds, until the offer
-        sig = tuple((w, round(lv.p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
+        p = self.declined_p if self.declined else lv.p
+        sig = tuple((w, round(p[w] * 20)) for w in keys)  # 5 % steps: small wobbles are not news
         if sig == self.sent_cands and not open_list:
             return
         open_list = open_list or bool(keys)  # the list shows itself whenever it changes (5 % steps), not only on hover
         self.sent_cands = sig
         await self.send({"type": "pet:candidates", "open": open_list, "candidates": [
-            {"key": w, "name": M.wfs[w]["name"], "p": round(lv.p[w], 2), "apps": self.items[w].apps if w in self.items else ["browser"]} for w in keys]})
+            {"key": w, "name": M.wfs[w]["name"], "p": round(p[w], 2), "apps": self.items[w].apps if w in self.items else ["browser"]} for w in keys]})
 
     async def pick(self, msg: dict) -> None:
         """T0035: the user picked a workflow in the maybe list or its search: offer it now, even if muted."""
@@ -429,6 +443,9 @@ class WorkflowWatch(RecipeWatch):
         await super()._run()  # the takeover of recipe_live: the CUA agent books the open invoices
         say("   the agent is done")
         self._again()
+        await asyncio.sleep(DONE_HOLD_S)  # the pet shows the result, then goes back to watching (as the demo engine does)
+        if not (self.offer or self.run):
+            await self.send({"type": "watch:state", "watching": True})
 
     def _again(self, pause: float = AGAIN_QUIET_S) -> None:
         """The loop: an offer was answered or a run ended. Recognition starts from zero for the next workflow; the
@@ -469,10 +486,12 @@ class WorkflowWatch(RecipeWatch):
             self.off = True
             say("   >>> NEVER: no more offers in this session")
         else:  # X (not now): back to the list, the two best other workflows and the search; recognition starts again from zero
-            others = [k for _p, k in sorted(((self.live.p[k], k) for k in self.M.wfs), reverse=True) if k != w][:2]
+            odds = dict(self.live.p)
+            others = [k for _p, k in sorted(((odds[k], k) for k in self.M.wfs), reverse=True) if k != w][:2]
             say("   >>> NOT NOW: back to the list of likely workflows")
             self._again(pause=0)  # the loop: the same workflow can be recognised and offered again when the person starts it again
             self.declined, self.declined_keys = w, others
+            self.declined_p = {k: odds[k] for k in others}
         await self.send({"type": "watch:state", "watching": True})
         if self.declined:
             await self._candidates(open_list=True)

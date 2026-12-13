@@ -42,7 +42,7 @@ export function MaybeList({ view, pet, query, onType, onPick, onClose }: {
   const { rows, from, busy } = maybeRows(view, query);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => () => host.setFocus(false), []); // never leave the overlay holding the keyboard
-  const empty = !query.trim() ? 'Not sure yet: describe what you are doing' : busy ? 'Looking…' : `Nothing stored matches “${clip(query.trim())}”. Show me once: do it by hand while I watch, then save it under Routines.`;
+  const empty = !query.trim() ? 'Not sure yet: describe what you are doing' : busy ? 'Looking…' : `Nothing stored matches “${clip(query.trim())}”. Show me once: do it by hand while I watch, and I’ll learn the steps.`;
 
   return (
     <div className="maybe">
