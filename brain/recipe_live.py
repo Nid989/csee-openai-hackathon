@@ -344,6 +344,12 @@ class RecipeWatch:
             self._stop(proc)
         self.agent_active(True)
         log(f"takeover {run_id} started (pid {proc.pid})")
+        from brain.server import screen_size  # lazy: the server imports this module
+        sw, sh = screen_size()
+        # the pet goes to "working" at once (edge glow, Stop), not only after the agent's first step
+        await self.send({"type": "run:progress", "runId": run_id, "rowId": None, "done": 0, "total": 0, "label": "Starting the agent",
+                         "parked": 0, "steps": self.takeover_steps or STEPS})
+        self.run["steps_sent"] = True
         last: dict = {}
         try:
             assert proc.stdout
@@ -363,6 +369,8 @@ class RecipeWatch:
                 frame = {"type": "run:progress", "runId": run_id, "rowId": ev.get("row"), "done": ev.get("done", 0),
                          "total": ev.get("total", 0), "label": f"{ev.get('label', '')} · {ev.get('row', '')}", "parked": 0,
                          "stepId": ev.get("step") or step_id(ev.get("label", ""))}
+                if ev.get("x") is not None and ev.get("y") is not None:  # where the agent clicks: the pet's marble goes there
+                    frame["target"] = {"fx": round(min(1.0, max(0.0, ev["x"] / sw)), 4), "fy": round(min(1.0, max(0.0, ev["y"] / sh)), 4)}
                 if not self.run["steps_sent"]:
                     self.run["steps_sent"] = True
                     frame["steps"] = self.takeover_steps or STEPS

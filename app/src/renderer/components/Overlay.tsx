@@ -291,6 +291,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
   return (
     <div className="overlay" style={{ width, height }}>
       {acting && <div className="edge-glow" aria-hidden="true" />}
+      {phase === 'done' && result && result.verified > 0 && <Party key={result.runId} pet={pet} n={result.verified} />}
 
       <div className={`island-wrap ${wide || expanded ? 'island-wide' : ''} ${petsOpen && !card ? 'island-settings' : ''} ${expanded ? 'island-open' : ''}`} style={{
         // Centred by transform, so only width animates and the centre never drifts.
@@ -562,7 +563,7 @@ export function Overlay({ view, pet, width, height, menuBar, send, onWatch, onAn
               home={view.home} tab={view.settingsTab} />
           )}
 
-          {acting && run && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}
+          {acting && run && run.total > 0 && <div className="progress" style={{ width: `${(run.done / run.total) * 100}%` }} />}
         </div>
       </div>
 
@@ -659,7 +660,7 @@ function Activity({ run, plan, paused, pet, top, unfolded }: {
             ? <span className="act-sub act-sub-ok"><Check />{note}</span>
             : plan.name && <span className="act-sub">{paused && current ? `${current} · ` : ''}{plan.name}</span>)}
         </span>
-        {run && <span className="act-lead">{run.lead ?? Math.min(run.done + 1, run.total)}<span className="act-of"> of {run.total}</span></span>}
+        {run && run.total > 0 && <span className="act-lead">{run.lead ?? Math.min(run.done + 1, run.total)}<span className="act-of"> of {run.total}</span></span>}
       </div>
       {run?.message && (
         <div className="act-message">
@@ -758,6 +759,27 @@ function useWalkBack(seat: { x: number; y: number }) {
 
 function clamp(v: number, lo: number, hi: number) {
   return Math.min(Math.max(v, lo), Math.max(lo, hi));
+}
+
+/** The finish of a run: confetti over the whole screen and the pet cheering in the middle, for about 3.6 s. */
+const CONFETTI = ['#ff5a5f', '#ffb400', '#34c759', '#0a84ff', '#bf5af2', '#ff9f0a'];
+function Party({ pet, n }: { pet: PetKind; n: number }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setOn(false), 3600); return () => clearTimeout(t); }, []);
+  const [bits] = useState(() => Array.from({ length: 90 }, (_, i) => ({
+    left: Math.random() * 100, delay: Math.random() * 0.6, dur: 2.2 + Math.random() * 1.2, w: 6 + Math.random() * 6,
+    drift: (Math.random() - 0.5) * 160, spin: (Math.random() - 0.5) * 1080, color: CONFETTI[i % CONFETTI.length],
+  })));
+  if (!on) return null;
+  return (
+    <div className="party" aria-hidden="true">
+      {bits.map((b, i) => (
+        <i key={i} style={{ left: `${b.left}%`, width: b.w, height: b.w * 0.45, background: b.color, animationDelay: `${b.delay}s`,
+          animationDuration: `${b.dur}s`, ['--drift' as string]: `${b.drift}px`, ['--spin' as string]: `${b.spin}deg` }} />
+      ))}
+      <div className="party-pet"><Pet kind={pet} mood="done" height={160} /><span className="party-say">🎉 {n} done</span></div>
+    </div>
+  );
 }
 
 function Check() {

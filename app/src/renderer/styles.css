@@ -170,11 +170,27 @@ button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .step-app { display: inline-flex; color: #48484a; }
 .step-now .step-app { color: var(--muted); }
 
+/* The finish of a run (Party): confetti and the pet cheering, over everything and never in the way. */
+.overlay > .party { pointer-events: none; }
+.party { position: absolute; inset: 0; z-index: 30; overflow: hidden; }
+.party i { position: absolute; top: -20px; border-radius: 2px; animation: confetti-fall linear both; }
+.party-pet { position: absolute; left: 50%; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 10px; animation: party-in 3.6s ease-out both; }
+.party-say { padding: 8px 16px; border-radius: 999px; background: rgba(0, 0, 0, 0.82); color: #fff; font-size: 18px; font-weight: 700; }
+@keyframes confetti-fall { to { transform: translate(var(--drift), 105vh) rotate(var(--spin)); } }
+@keyframes party-in {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.5); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+  20%, 85% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.92); }
+}
+
 @keyframes breathe { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @keyframes hover-bob { 0%, 100% { margin-top: 0; } 50% { margin-top: -4px; } }
 @media (prefers-reduced-motion: reduce) {
   .edge-glow, .dot-rec, .marble-cursor.is-paused, .panel, .act-steps, .step-live, .marble-ripple, .marble-morph { animation: none; }
+  .party i { display: none; }
+  .party-pet { animation: none; transform: translate(-50%, -50%); }
   .island, .island-wrap, .pet-seat, .marble-cursor { transition-duration: 0.01s; }
   .pet-seat.is-walking .pet-body { animation: none; }
   .island-wrap { --island-t: 0.01s; }
