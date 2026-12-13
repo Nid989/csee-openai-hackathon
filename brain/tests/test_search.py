@@ -41,8 +41,9 @@ def test_model_scores_unknown_keys_dropped(monkeypatch):
 
 def test_stored_workflows_become_search_items():
     items = {i.key: i for i in RecipeWatch(lambda _m: None).search_items()}
-    assert "invoice_to_erp" in items and "lead_to_crm" in items
-    assert items["lead_to_crm"].apps[0] == "sheet"
+    assert "invoice_to_erp" in items and "hr_linkedin_outreach" in items
+    assert items["hr_linkedin_outreach"].apps[0] == "sheet"
+    assert "lead_to_crm" not in items  # status "wip": not recognised, not searchable
 
 
 def _watch():

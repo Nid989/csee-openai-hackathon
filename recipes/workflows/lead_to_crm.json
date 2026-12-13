@@ -1,7 +1,7 @@
 {
   "id": "lead_to_crm",
   "name": "Lead into the CRM",
-  "status": "live",
+  "status": "wip",
   "kind": "CRM demo",
   "per_week": 20,
   "typical_s": 50,
