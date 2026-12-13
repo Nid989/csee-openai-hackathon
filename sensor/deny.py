@@ -20,6 +20,8 @@ NEVER_BUNDLE_IDS = frozenset(
 
 # Web vaults of the same managers; a host matches itself and its subdomains.
 NEVER_HOSTS = ("bitwarden.com", "bitwarden.eu", "1password.com", "1password.eu")
+# Browsers often give AX no URL for a tab; the window title names the vault instead.
+NEVER_TITLE_WORDS = ("bitwarden", "1password")
 
 
 def never_app(bundle_id: str | None) -> bool:
@@ -29,3 +31,8 @@ def never_app(bundle_id: str | None) -> bool:
 def never_url(url: str | None) -> bool:
     host = (urlsplit(url or "").hostname or "").lower()
     return any(host == h or host.endswith("." + h) for h in NEVER_HOSTS)
+
+
+def never_title(title: str | None) -> bool:
+    t = (title or "").lower()
+    return any(w in t for w in NEVER_TITLE_WORDS)

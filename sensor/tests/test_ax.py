@@ -219,6 +219,19 @@ def test_every_app_but_the_deny_list_is_observed(monkeypatch):
     assert not any(sensor.in_scope(b) for b in ("com.bitwarden.desktop", "com.1password.1password"))
 
 
+def test_a_vault_tab_in_the_browser_gives_no_event(rig):
+    sensor, backend, _clock, events = rig
+    sensor.step()
+    before = len(events)
+    vault_url = button("Copy", window="Vault")
+    vault_url.url = "https://vault.bitwarden.com/#/vault"
+    backend.notify("AXMenuItemSelected", vault_url)  # by URL
+    backend.notify("AXMenuItemSelected", button("Copy", window="1Password"))  # by title
+    assert len(events) == before
+    backend.notify("AXMenuItemSelected", button("Copy", window="Inbox"))
+    assert len(events) == before + 1
+
+
 def test_label_cleaning_redacts_sensitive_words_and_truncates():
     assert ax.clean_label("  Enter   your password ") == "[redacted]"
     assert ax.clean_label("x" * 200).endswith("…") and len(ax.clean_label("x" * 200)) == 80

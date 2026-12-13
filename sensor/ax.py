@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import uuid4
 
-from sensor.deny import never_app
+from sensor.deny import never_app, never_title, never_url
 from sensor.schema import AppRef, Observation, Target
 
 DEFAULT_APPS = {"com.google.Chrome", "com.microsoft.Excel", "com.apple.Notes"}
@@ -611,6 +611,8 @@ class AXSensor:
         front = self._front
         if not front or not self._in_scope:
             return
+        if node is not None and (never_url(node.url) or never_title(node.window)):
+            return  # a password vault in a browser tab: no event, as for the vault apps
         if node is not None and node.secure:
             node = Node(
                 role=node.role,

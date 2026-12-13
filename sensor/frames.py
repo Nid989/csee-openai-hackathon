@@ -29,7 +29,7 @@ from typing import Any
 from uuid import uuid4
 
 from brain.mining import is_password_observation
-from sensor.deny import never_app
+from sensor.deny import never_app, never_url
 from sensor.schema import Observation
 
 FRAME_KINDS = {"click", "submit", "text_commit", "copy"}
@@ -145,6 +145,7 @@ class FrameRecorder:
             and obs.kind in FRAME_KINDS
             and not is_password_observation(obs)
             and not never_app(obs.app.bundle_id)
+            and not never_url(obs.url)
         )
 
     def wrap(self, emit: Callable[[Observation], Any]) -> Callable[[Observation], Any]:
