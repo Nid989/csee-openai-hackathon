@@ -1,12 +1,12 @@
 """Deterministic routine mining (rules 1-3, 5, 8): zero LLM calls.
 
-    event_token(o)                      -> semantic token "app_class|kind|role:label"
-    sessionize(observations, gap_ms)    -> list[Session]
-    prefixspan(sequences, ...)          -> list[Pattern] (closed frequent patterns)
-    extract_params(pattern, sessions)   -> list[Param]
-    rank(patterns, sessions)            -> list[RoutineCandidate]
-    match_prefix(live_tokens, known)    -> PrefixMatch | None
-    to_candidate(rc, snapshot)          -> brain.schema.Candidate
+event_token(o)                      -> semantic token "app_class|kind|role:label"
+sessionize(observations, gap_ms)    -> list[Session]
+prefixspan(sequences, ...)          -> list[Pattern] (closed frequent patterns)
+extract_params(pattern, sessions)   -> list[Param]
+rank(patterns, sessions)            -> list[RoutineCandidate]
+match_prefix(live_tokens, known)    -> PrefixMatch | None
+to_candidate(rc, snapshot)          -> brain.schema.Candidate
 """
 
 import hashlib
@@ -20,8 +20,9 @@ from sensor.schema import Observation, SourceSnapshot
 
 NOISE_KINDS = frozenset({"focus", "idle", "selection", "navigate"})
 DEFAULT_ALLOWED_APPS = frozenset({"browser", "spreadsheet", "mail", "chat", "docs"})
-DONE_STATUSES = frozenset({"sent", "done", "pending", "in progress",
-                           "added", "booked", "posted"})  # T0025: CRM, ERP sidecar, notes
+DONE_STATUSES = frozenset(
+    {"sent", "done", "pending", "in progress", "added", "booked", "posted"}
+)  # T0025: CRM, ERP sidecar, notes
 
 # T0025: browser tokens carry the site (`browser@crm|…`), so routines on different sites stay
 # apart. Local mock apps by port; any other origin is named host:port.
@@ -209,7 +210,7 @@ def canon_tokens(tokens: list[str]) -> list[str]:
     for t in tokens:
         app, _, rest = t.partition("|")
         if token_app(app) != "spreadsheet" and rest.startswith("paste|"):
-            t = f"{app}|text_commit|{rest[len('paste|'):]}"
+            t = f"{app}|text_commit|{rest[len('paste|') :]}"
         if not out or out[-1] != t:
             out.append(t)
     return out
@@ -239,8 +240,12 @@ def _submit_triggers(obs: list[Observation]) -> set[str]:
 
 def _same_value_entry(prev: Observation, o: Observation) -> bool:
     """A paste fires its own commit on blur: the same field, the same value, one step."""
-    return (prev.kind == "paste" and o.kind == "text_commit" and prev.app == o.app
-            and prev.target == o.target)
+    return (
+        prev.kind == "paste"
+        and o.kind == "text_commit"
+        and prev.app == o.app
+        and prev.target == o.target
+    )
 
 
 def event_token(o: Observation, site: str | None = None) -> str:
@@ -292,8 +297,13 @@ def _commit_before_click(obs: list[Observation]) -> list[Observation]:
     out = list(obs)
     for i in range(len(out) - 1):
         a, b = out[i], out[i + 1]
-        if (a.kind == "click" and b.kind == "text_commit" and a.app.app_class == b.app.app_class
-                and 0 <= b.ts - a.ts <= BLUR_MS and a.target != b.target):
+        if (
+            a.kind == "click"
+            and b.kind == "text_commit"
+            and a.app.app_class == b.app.app_class
+            and 0 <= b.ts - a.ts <= BLUR_MS
+            and a.target != b.target
+        ):
             out[i], out[i + 1] = b, a
     return out
 
@@ -317,7 +327,6 @@ def sessionize(
     allowed_apps: set[str] | frozenset[str] | None = None,
 ) -> list[Session]:
     """Segment an observation stream into sessions at idle gaps and app-switch boundaries."""
-    allow = DEFAULT_ALLOWED_APPS if allowed_apps is None else frozenset(allowed_apps)
     kept = [
         o
         for o in observations
@@ -441,8 +450,10 @@ def prefixspan(
         # it is contained in one that takes it, with the same sessions (not closed). Expand only
         # with that step: two identical 17-step form rounds no longer enumerate 2^17 subsequences.
         if max_gap is None and len(proj_db) == support:
-            nexts = {sequences[sid][pos[-1] + 1] if pos[-1] + 1 < len(sequences[sid]) else None
-                     for sid, pos in proj_db}
+            nexts = {
+                sequences[sid][pos[-1] + 1] if pos[-1] + 1 < len(sequences[sid]) else None
+                for sid, pos in proj_db
+            }
             if len(nexts) == 1 and (only := nexts.pop()) is not None:
                 expand((*prefix, only), [(sid, (*pos, pos[-1] + 1)) for sid, pos in proj_db])
                 return
@@ -740,9 +751,9 @@ def _source_of(source_id: str | None) -> tuple[str, str]:
     """(kind, display name) of a record source: excel:leads.xlsx!Leads -> (sheet, Leads)."""
     sid = source_id or ""
     if sid.startswith("notes:"):
-        return "notes", sid[len("notes:"):] or "Notes"
+        return "notes", sid[len("notes:") :] or "Notes"
     if sid.startswith("pdf:"):
-        base = sid[len("pdf:"):].rstrip("/").rsplit("/", 1)[-1] or "invoices"
+        base = sid[len("pdf:") :].rstrip("/").rsplit("/", 1)[-1] or "invoices"
         return "pdf", base.replace("_", " ").replace("-", " ").title()
     if "!" in sid:
         return "sheet", sid.split("!", 1)[1]
@@ -774,8 +785,14 @@ def workflow_identity(rc: RoutineCandidate, sessions: list[Session] | None = Non
     source_id = None
     for i in rc.session_indices:
         if 0 <= i < len(sessions):
-            source_id = next((str(o.record_ref["source_id"]) for o in sessions[i].observations
-                              if (o.record_ref or {}).get("source_id")), None)
+            source_id = next(
+                (
+                    str(o.record_ref["source_id"])
+                    for o in sessions[i].observations
+                    if (o.record_ref or {}).get("source_id")
+                ),
+                None,
+            )
             if source_id:
                 break
     kind, source_name = _source_of(source_id)
@@ -810,8 +827,12 @@ def workflow_identity(rc: RoutineCandidate, sessions: list[Session] | None = Non
     if site:
         key = f"{kind}|{site}|{action or 'outcome'}"
         name = f"{source_name} → {_site_display(site)}"
-    return {"workflow_key": key, "workflow_name": name,
-            "status_field": status_field, "status_value": status_value}
+    return {
+        "workflow_key": key,
+        "workflow_name": name,
+        "status_field": status_field,
+        "status_value": status_value,
+    }
 
 
 def _eligible_records(
@@ -831,7 +852,8 @@ def _eligible_records(
             value = next((v for k, v in r.fields.items() if k.strip().lower() == want), "")
         else:
             value = r.status or next(
-                (v for k, v in r.fields.items() if k.strip().lower() == "status"), "")
+                (v for k, v in r.fields.items() if k.strip().lower() == "status"), ""
+            )
         if r.id in exclude or is_done(value, status_value):
             continue
         out.append(r.id)
@@ -869,7 +891,8 @@ def to_candidate(
         evidence_instance_ids=evidence_ids,
         params=[{"name": p.name, "source": p.source or "observed"} for p in rc.params],
         remaining_entities=_eligible_records(
-            snapshot, seen_records, ident["status_field"], ident["status_value"]),
+            snapshot, seen_records, ident["status_field"], ident["status_value"]
+        ),
         matched_skill_id=matched_skill_id,
         match_score=match_score,
         **ident,

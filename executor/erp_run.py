@@ -120,7 +120,9 @@ def detect_erp_origin(front_bundle: str | None) -> str | None:
     return erp_origin_from_url(url, title)
 
 
-def _http_json(url: str, method: str = "GET", payload: dict | None = None, timeout: float = 4.0) -> tuple[int, dict]:
+def _http_json(
+    url: str, method: str = "GET", payload: dict | None = None, timeout: float = 4.0
+) -> tuple[int, dict]:
     data = json.dumps(payload).encode() if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
@@ -212,7 +214,8 @@ def _match_vendor(name: str, iban: str, vendors: list[dict]) -> dict | None:
         if exact:
             return exact[0]
         partial = [
-            v for v in vendors
+            v
+            for v in vendors
             if low in str(v.get("name") or "").lower() or str(v.get("name") or "").lower() in low
         ]
         if partial:
@@ -220,7 +223,9 @@ def _match_vendor(name: str, iban: str, vendors: list[dict]) -> dict | None:
     return None
 
 
-def build_erp_form(record: SourceRecord, vendors: list[dict], folder: Path) -> tuple[dict[str, str], str | None]:
+def build_erp_form(
+    record: SourceRecord, vendors: list[dict], folder: Path
+) -> tuple[dict[str, str], str | None]:
     """Map one PDF `SourceRecord` into the ERP `POST /api/invoices` payload + optional flag reason."""
     f = record.fields
     vendor = _match_vendor(f.get("Vendor", ""), f.get("IBAN", ""), vendors)
@@ -285,7 +290,10 @@ def erp_sop(origin: str) -> Sop:
         trigger_apps=["pdf", "browser"],
         trigger_prefix=["pdf|copy", "browser@erp|submit"],
         required_columns=["InvoiceNo", "Vendor", "Total"],
-        params=[{"name": k} for k in ("InvoiceNo", "Vendor", "Date", "Due", "Net", "VAT", "Total", "IBAN")],
+        params=[
+            {"name": k}
+            for k in ("InvoiceNo", "Vendor", "Date", "Due", "Net", "VAT", "Total", "IBAN")
+        ],
         message_template="",
         workflow_key="pdf|erp",
         workflow_name="Invoices → ERP",
@@ -296,8 +304,16 @@ def erp_sop(origin: str) -> Sop:
                 id="sg-erp",
                 name="Book invoice in ACME Finanzen",
                 nodes=[
-                    SopNode(id="n-read", type="EXECUTE", verb="read_field", goal="Read invoice PDF"),
-                    SopNode(id="n-book", type="EXECUTE", verb="submit", goal=f"Book invoice in {origin}", risk="irreversible"),
+                    SopNode(
+                        id="n-read", type="EXECUTE", verb="read_field", goal="Read invoice PDF"
+                    ),
+                    SopNode(
+                        id="n-book",
+                        type="EXECUTE",
+                        verb="submit",
+                        goal=f"Book invoice in {origin}",
+                        risk="irreversible",
+                    ),
                 ],
             )
         ],
@@ -339,12 +355,14 @@ def prepare_erp_preflight(
             "Method": payload["method"],
             "IBAN": payload["iban"],
         }
-        drafts.append({
-            "rowId": rec.id,
-            "name": f"{payload['invoice_no']} · {payload['vendor']}",
-            "text": json.dumps(ui_fields),
-            "fields": ui_fields,
-        })
+        drafts.append(
+            {
+                "rowId": rec.id,
+                "name": f"{payload['invoice_no']} · {payload['vendor']}",
+                "text": json.dumps(ui_fields),
+                "fields": ui_fields,
+            }
+        )
         if flag:
             flagged.append({"rowId": rec.id, "issue": flag})
     return records, drafts, flagged, payloads
@@ -434,8 +452,11 @@ class ErpBookRun:
         skipped: list[str] = []
         handed_back: list[str] = []
         results: list[dict[str, Any]] = []
-        total = len(self.plan.records)
-        folder = folder_of(self.plan.source_id) if is_pdf_source(self.plan.source_id) else os.getenv("PET_INVOICES", "demo/invoices")
+        folder = (
+            folder_of(self.plan.source_id)
+            if is_pdf_source(self.plan.source_id)
+            else os.getenv("PET_INVOICES", "demo/invoices")
+        )
 
         for idx, rec in enumerate(self.plan.records):
             if not await self._wait_gate():
@@ -460,7 +481,9 @@ class ErpBookRun:
                         name=f"{inv_no} · {vendor}",
                         node_id=step_id,
                         label=step_label,
-                        message=f"{vendor} · {payload.get('total', '')} {payload.get('currency', '')}".strip(" ·"),
+                        message=f"{vendor} · {payload.get('total', '')} {payload.get('currency', '')}".strip(
+                            " ·"
+                        ),
                     )
                 )
                 await asyncio.sleep(0.35)
@@ -484,16 +507,39 @@ class ErpBookRun:
                     with contextlib.suppress(Exception):
                         write_status(folder, inv_no, "Booked")
                     verified.append(rec.id)
-                    results.append({"record_id": rec.id, "ok": True, "via": "api", "message": body.get("message")})
+                    results.append(
+                        {
+                            "record_id": rec.id,
+                            "ok": True,
+                            "via": "api",
+                            "message": body.get("message"),
+                        }
+                    )
                 else:
                     failed.append(rec.id)
-                    results.append({"record_id": rec.id, "ok": False, "via": "api", "error": "not found after booking"})
+                    results.append(
+                        {
+                            "record_id": rec.id,
+                            "ok": False,
+                            "via": "api",
+                            "error": "not found after booking",
+                        }
+                    )
             elif status == 409:
                 skipped.append(rec.id)
-                results.append({"record_id": rec.id, "ok": True, "via": "api", "note": "already booked"})
+                results.append(
+                    {"record_id": rec.id, "ok": True, "via": "api", "note": "already booked"}
+                )
             else:
                 failed.append(rec.id)
-                results.append({"record_id": rec.id, "ok": False, "via": "api", "error": body.get("error", f"HTTP {status}")})
+                results.append(
+                    {
+                        "record_id": rec.id,
+                        "ok": False,
+                        "via": "api",
+                        "error": body.get("error", f"HTTP {status}"),
+                    }
+                )
 
             await self._emit_progress(
                 Progress(
