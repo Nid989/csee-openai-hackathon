@@ -5,6 +5,10 @@ For the Langfuse team and judges. Full evidence with numbers: `docs/langfuse-rev
 ## The story in one line
 We thought we had built an AI agent. Langfuse showed us that **1 of 62 steps** used a model. Every big design change after that came from reading a trace.
 
+## In our own words
+- **"Sweet."** Our filler word for the whole hackathon. We said it every time the pet did something for us: "Sweet, it noticed." "Sweet, 8 drafts."
+- **"Langfuse was SO DOPE for us!"** What we said when the first trace showed that 1 of 62 steps used a model.
+
 ## The moment: our coding agent said "agentic", the trace said "script"
 1. **Friday night:** we built the demo in one long session with coding agents.
 2. **Saturday morning:** we asked our coding agent how the workflow runs. Its answer: heavily agentic, the model adapts to each lead.
