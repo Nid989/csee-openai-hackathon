@@ -1,12 +1,34 @@
 # Demo video storyline
 
 > Owner: T0017 (@Duysburg).
-> **This file is the main storyline for the demo video we must make.** It has the latest updates (decided 2026-12-12 12:00, @Duysburg).
+> **This file is the main storyline for the demo video we must make.** Latest update 2026-12-13 (@Duysburg): the story follows the flow the code runs, `demo/start_both_demo.sh`. Where an older section below differs, "Current flow" wins.
 > `DEMO.md` (T0005) overlaps with it and is older. Where they differ, this file wins. Revise the video story here, together with @Duysburg; `DEMO.md` follows it.
 > Length target: **2:30** (main video). The 1-minute Langfuse video is T0011 and reuses scene 2b.
 
-## Current plan: 5-minute showcase, two workflows (ERP, then HR)
-Added 2026-12-12 (for the team). **This section is the current plan.** The scene table further down is the earlier outreach version, kept as the fallback cut. Length cap: 5:00, target 4:50.
+## Current flow (2026-12-13): what the demo runs
+Start: `demo/start_both_demo.sh` (ERP :8792 with 6 invoice PDFs in `~/Desktop/Invoices`, recruit.demo :8793 with `demo/applicants.xlsx`, one pet, one brain with `PET_RECOGNISER=model PET_FORECAST=0`). Every shot is the real app.
+
+How the pet decides (the same for every workflow, nothing scripted per demo):
+- **From the moment Assist me is on**, every screen event updates a probability per stored workflow (`recipes/workflows/*.json`, `brain/workflow_model.py`).
+- **Maybe list from 69 %:** once the stored workflows together are likely (`show_at` 0.69), the notch shows the most probable ones (marble ×N in the right ear, hover opens the list with name, apps and %). Natural-language search below it ("Other").
+- **One offer at 95 %:** when one workflow is definitive (`offer_at` 0.95, 90 % after one round by hand for the outreach), the offer card shows its steps as screenshots. Accept starts the agent; X goes back to the list; the steer field changes the steps in words.
+- **No agent yet:** a workflow without an agent says "I can't do this one yet" and offers "Show me once".
+- **Esc is the emergency stop** of a running agent; the ear shows "Stop · Esc".
+
+| Beat | Lea does | The pet shows |
+|---|---|---|
+| Watch | Turns on Assist me | Pet sits in the notch's left ear, in colour = watching |
+| Invoices, notice | Opens an invoice PDF, switches to the ERP | Maybe list: the likely invoice workflows with their odds |
+| Invoices, offer | Clicks "+ Neue Rechnung", starts typing the supplier | "This looks like: Supplier invoice into the ERP …" with the steps; one OK |
+| Invoices, agent | Accepts | The CUA agent books the open invoices in the ERP; it skips the one with no total and checks the IBAN for the two "Nordlicht GmbH" suppliers. Result card, then back to watching |
+| Applicants, notice | Takes a "Not contacted" name from Excel: People → search → profile → Connect | After that first Connect: "LinkedIn outreach from the applicant sheet. You did one by hand. Shall I do the others the same way?" |
+| Applicants, agent | Accepts | The agent connects the other people and fills Status, Last contact and Notes in Excel |
+| Langfuse | | The traces: what was a model call, what was code |
+
+Not in the demo: the CRM workflow (`lead_to_crm`, work in progress), the HR forecast (`PET_FORECAST=0`).
+
+## Superseded: 5-minute plan of 2026-12-12
+Kept for reference. It describes the forecast HR beat and an offer after two invoices by hand; the code does neither (see "Current flow").
 
 Per `docs/multi-workflow.md`, the pet shows one workflow after another, never mixed. Outreach and CRM are not in this video. Every shot is the real app running, no mockups.
 
@@ -44,13 +66,13 @@ Added 2026-12-12 (@nikibecky), confirmed by the team 2026-12-12. It gives the tw
 | Beat | On screen | Voice-over (draft) |
 |---|---|---|
 | Meet Lea | Her staff badge on the HR site: "Lea Brandt, Office Manager" | "This is Lea. She runs the office at ACME. That means invoices. And hiring. And everything in between." |
-| Morning: invoices | Invoice PDFs and the ERP (:8792). Lea starts booking, Marble recognises the routine and offers the rest | "Invoices first. Two by hand, and Marble knows the routine. Sweet." |
-| Afternoon: applicants | HR site (:8793). Jonas picks a time; the notch shows the next steps and the text. "Yes, go ahead": the invite goes out, the slot turns to "booked" | "New app, new task, same Lea. Jonas can do Tuesday at ten. Marble already knows what comes next. Lea says yes, once." |
+| Morning: invoices | Invoice PDFs and the ERP (:8792). Lea opens a PDF and starts the first invoice; Marble recognises the routine while she types and offers the rest | "Invoices first. She starts one, and Marble knows the routine. Sweet." |
+| Afternoon: applicants | HR site (:8793) and Excel. Lea sends one connection request by hand; Marble offers the others and fills the sheet | "New app, new task, same Lea. One by hand, and Marble does the rest. Lea says yes, once." |
 | Close | Both results: the booked invoices, the booked interview | "Two jobs, one Marble. It notices, it asks, it finishes. Lea goes home on time." |
 
 Before recording:
 - [x] HR site: Lea is "Office Manager", the company is ACME, as on the invoice PDFs.
-- [ ] ERP badge (`demo/erp/app/shell.tsx`, @nidhirbhavsar): still "Klaus Weber, Kreditorenbuchhaltung", change to "Lea Brandt, Office Manager".
+- [x] ERP badge (`demo/erp/app/shell.tsx`): "Lea Brandt, Office Manager".
 - [ ] One language: the HR site is English, the ERP in the repo is German.
 - [x] Marble offers and books only free calendar slots. Reset between takes, else Jonas may find Tuesday taken.
 
@@ -77,7 +99,7 @@ Say "User Routine", never "SOP", on screen and in the voice-over. Code and older
 - **Many data points.** Marble ingests Excel cells (Flow A), notes (Flow B), browser DOM, clicks and typed values. The video shows at least two sources.
 - **Irreversible actions are tagged.** Sending a message and publishing a post are tagged `irreversible` and run only after approval.
 - **Deny list, not allowlist (since 2026-12-12 20:02).** The allowlist and the "Paused" state were removed (@erik): every app is observed while Assist me is on. Password managers never are (`sensor/deny.py`): no events, no screenshot, not even their name. Old text: Marble only sees and automates apps on the allowlist. Everything else: grey dot "Paused", nothing recorded.
-- **App in the video:** our LinkedIn mock (`demo/mock-linkedin`, :8790) + Excel (`demo/leads.xlsx`).
+- **Apps in the video (2026-12-13):** the ERP "ACME Finanzen" (:8792) with invoice PDFs in Preview, and recruit.demo (:8793) with `demo/applicants.xlsx` in Excel. Old: our LinkedIn mock (`demo/mock-linkedin`, :8790) + Excel (`demo/leads.xlsx`).
 - **Flow A, outreach (main):** send messages to leads from the Excel sheet. Exists end to end (`DEMO.md` live script).
 - **Flow B, post content (second test case, T0018):** post ideas from **Apple Notes** (folder "Post ideas", data ingestion beyond spreadsheets) → feed → "Start a post" → paste → "Post" → "Posted". Decided 2026-12-12 09:20 (@Duysburg), replaces the teaser. Built: mock feed, Notes source, tagging, executor; full live run still to rehearse.
 

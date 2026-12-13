@@ -2,13 +2,13 @@
 
 Built at the CSEE × OpenAI hackathon (Munich, 11–12 Dec 2026) for the **Marble Cognition** track ("Task autocomplete for knowledge work"), with a **Langfuse** side track (observability and evals).
 
-**What it does.** A small cat sits beside the MacBook notch. While watching is on, it observes your work in allowlisted apps with plain code (no LLM tokens), notices when you repeat a routine, and asks whether it should do the rest. Demo: after you message two leads by hand (copy the name from Excel, search, open the profile, send a message, write "Sent"), the cat offers to do the other eight in your real Chrome and Excel.
+**What it does.** A small pet sits in the MacBook notch. While Assist me is on, it watches your work (never in a password manager, `sensor/deny.py`) and turns every screen event into a probability per stored workflow (`recipes/workflows/`). From 69 % it lists the most likely workflows in the notch; at 95 % it offers to finish one, and an agent does the rest in your real apps. Demo: Lea, office manager at ACME, opens an invoice PDF and starts typing it into the ERP: the pet offers to book the other invoices. Then she sends one connection request to an applicant by hand: the pet offers to contact the others and fill the Excel sheet.
 
-- **You stay in control:** you approve a preflight card of drafts, every send is verified in the page before Excel says "Sent", unsure rows (e.g. two people with the same name) are parked as a question, and Esc stops it at any time.
-- **It remembers:** a routine is saved as a skill only if you say so, and is recalled later even on a sheet with reordered columns.
+- **You stay in control:** one OK per offer, X shows the other likely workflows, a steer field changes the steps in words, and Esc is the emergency stop of a running agent.
+- **It is honest:** a workflow without an agent says "I can't do this one yet" and asks to be shown once.
 - **It is observable:** every LLM call is traced in Langfuse, with evals and scores per suggestion and run.
 
-Details: [DEMO.md](DEMO.md) (pitch and live script), [PLAN_Reconciled_V2.md](PLAN_Reconciled_V2.md) (design), [docs/demo-video-storyline.md](docs/demo-video-storyline.md), [evals/README.md](evals/README.md).
+Details: [docs/handoff.md](docs/handoff.md) (product and how it works), [DEMO.md](DEMO.md) (pitch and live script), [docs/demo-video-storyline.md](docs/demo-video-storyline.md), [docs/langfuse-handoff.md](docs/langfuse-handoff.md), [evals/README.md](evals/README.md).
 
 ## How it fits together
 | Part | Folder | Role |
@@ -18,7 +18,7 @@ Details: [DEMO.md](DEMO.md) (pitch and live script), [PLAN_Reconciled_V2.md](PLA
 | Sensor / Executor | `sensor/`, `executor/` | Observe Excel and Chrome; run the routine (API → selector → vision fallback) and verify each step. |
 | Review | `review/` | After a run: explain it, refine the SOP, suggest new routines. |
 | LLM layer | `ai/` | The only place that talks to a model: `ask()` / `ask_json()`, with demo cache, guard against prompt injection, Langfuse tracing. |
-| Demo data | `demo/` | Mock "network" website (:8790), demo workbooks, reset and end-to-end scripts. |
+| Demo data | `demo/` | ERP "ACME Finanzen" (Next.js, :8792) with invoice PDFs, recruiting site recruit.demo (:8793) with `demo/applicants.xlsx`, start scripts. |
 | Evals | `evals/` | Langfuse evaluators, 50-lead dataset, prompt experiment. |
 
 ## Run it (macOS with a notch, Excel and Google Chrome installed)
@@ -29,70 +29,45 @@ Details: [DEMO.md](DEMO.md) (pitch and live script), [PLAN_Reconciled_V2.md](PLA
    ```bash
    ./setup.sh                # or: ./setup.sh @your-github-username
    ```
-   It runs `uv sync` and `npm install` in `app/`, sets your handle (`git config hackathon.handle`), installs the hooks (gitleaks + ruff before each commit, task board after each pull), creates `.env` from `.env.example`, runs `uv run smoke.py` once a key is set, and prints the board.
+   It runs `uv sync` and `npm install` in `app/` and `demo/erp/`, sets your handle (`git config hackathon.handle`), installs the hooks (gitleaks + ruff before each commit, task board after each pull), creates `.env` from `.env.example`, runs `uv run smoke.py` once a key is set, and prints the board.
 3. Put your keys in `.env` (never commit it): set `OPENAI_API_KEY`, leave `LLM_MODEL` empty. The `LANGFUSE_*` keys are optional (empty = tracing off). Then check: `uv run pytest -q` (offline) and `uv run smoke.py` (expect `[openai] ok`).
 4. macOS will ask for permissions on first run (Automation for Excel, Accessibility and Screen Recording for the terminal and Electron). Allow them.
 
-### Every time: start the demo in dev mode with hot reload (steps 2, 3, 5 and 6 each keep running, so use a separate terminal tab for each; run everything from the repo root, `app/` for step 6)
-1. **Reset to a clean state** (nobody done yet, no saved skills, so the first routine is a discovery):
-   ```bash
-   uv run python -m demo.reset --clean
-   ```
-2. **Mock website** (port 8790):
-   ```bash
-   uv run python dev.py site
-   ```
-3. **Chrome** with remote debugging (port 9222), opened on the mock site:
-   ```bash
-   demo/chrome.sh
-   ```
-4. **Excel:** open `demo/leads.xlsx`. Put Excel on the left half of the screen and Chrome on the right half.
-5. **Brain** (WebSocket on port 8787):
-   ```bash
-   uv run python dev.py brain
-   ```
-6. **Pet:**
-   ```bash
-   cd app && npm run dev
-   ```
-   The cat appears next to the notch.
+### Every time: start the demo (one command)
+```bash
+demo/start_both_demo.sh
+```
+It stops an old brain, pet and agent, starts the ERP (:8792) and recruit.demo (:8793) and resets both, copies the 6 invoice PDFs fresh to `~/Desktop/Invoices`, seeds four "Not contacted" people in `demo/applicants.xlsx`, arranges Chrome (two windows, right half), Finder (left half) and Excel, starts the pet (log: `recordings/pet.log`) and runs the brain in the terminal. Ctrl-C stops the brain and the pet. If a server does not come up in 60 s, the script prints the end of its log (`recordings/*.log`).
 
-**Hot reload:** save a file and the matching process picks it up, no manual restart.
-
-| Terminal | What reloads | How |
-|---|---|---|
-| `dev.py brain` | `ai/`, `brain/`, `executor/`, `sensor/`, `review/` (`.py` files and `ai/prompts/*.md`) | Restarts the brain (about 1 s). A running routine ends, the pet reconnects by itself. |
-| `dev.py site` | `demo/*.py`, `demo/mock-linkedin/people.json` | Restarts the mock site. Its state is kept in `demo/.site-state.json`. HTML, CSS and JS of the mock are read per request: just reload the Chrome tab. |
-| `npm run dev` | `app/src/renderer` (React, CSS) | The pet window reloads. |
-| `npm run dev` | `app/src/main`, `app/src/preload` | Electron restarts. |
-
-For the stage or a plain run without reload, use `uv run python -m brain`, `uv run python -m demo.site` and `npm start` instead.
+One workflow only: `demo/start_invoice_demo.sh` (ERP) or `demo/start_hr_demo.sh` (recruiting). Each script's header says what it resets and starts.
 
 ### Use it
-1. Do leads 1 and 2 by hand: copy the name, search, open the profile, "Message", send, write "Sent" in Excel.
-2. The cat offers to do the other 8. Accept, review the preflight card, approve.
-3. Answer the parked question if one appears (namesake), then save the routine when asked.
-4. Optional recall test: open `demo/leads-fresh-reordered.xlsx` and start the first lead by hand. The cat offers the saved routine.
+1. Turn on Assist me: hover the notch and click "Assist me" (or press `Cmd+Shift+.`).
+2. **Invoices:** open a PDF from Finder, in the ERP window click "+ Neue Rechnung" and start typing. The notch lists the likely workflows; once it is sure, it offers "Supplier invoice into the ERP". Accept: the agent books the open invoices (it skips the one with no total).
+3. **Applicants:** take a "Not contacted" name from Excel, in recruit.demo go People → search → profile → Connect. The pet offers to do the others the same way. Accept: the agent connects them and fills Status, Last contact and Notes.
+4. After an answer or a run, recognition starts again from zero.
 
-Keys: `Cmd+Shift+.` toggles watching, `Esc` stops a run. Tray icon: watching on/off, choose pet, restart, quit.
+Keys: `Cmd+Shift+.` toggles watching, `Esc` stops a running agent (emergency stop). Tray icon: watching on/off, choose pet, restart, quit.
+
+**Earlier prototype:** the first flow (message 10 leads from `demo/leads.xlsx` on a mock network at :8790) still runs with `uv run python -m demo.reset --clean`, `uv run python dev.py site`, `demo/chrome.sh`, `uv run python dev.py brain` and `cd app && npm run dev` (hot reload). It is not what we demo.
 
 ### Rehearse and test
 | Command | What it does |
 |---|---|
-| `uv run python -m demo.e2e` | Full scripted demo against its own brain (needs nothing on port 8787). Must end with `31/31 checks passed`. |
-| `LLM_CACHE=on uv run python dev.py brain` | Replays recorded LLM answers from `.llm-cache/`: the stage demo then runs offline and identically. Rehearse once with it on. |
-| `uv run python -m demo.reset` | Reset with leads 1 and 2 already done (rehearsal state). `--clean` for nobody done. |
+| `uv run python -m demo.check_hr_recogniser` | Scripted check of the workflow recogniser on the real recruiting site (stop the HR site first: it needs :8793). Exit code 1 if a workflow is offered wrongly. |
+| `uv run python -m demo.e2e` | Earlier prototype (leads flow): full scripted run against its own brain. Must end with `31/31 checks passed`. |
+| `LLM_CACHE=on demo/start_both_demo.sh` | Replays recorded LLM answers from `.llm-cache/` (the agent's own CUA calls are not cached). Rehearse once with it on. |
 | `uv run pytest -q` | Python tests (offline). |
 | `cd app && npm test` | Pet UI engine tests. |
 | `cd app && npm run fake-brain` | Scripted fake brain on ws://127.0.0.1:8787/pet for UI work. |
 | `uv run ruff check . && uv run ruff format --check .` | Lint (also run by CI). |
 
 ### Troubleshooting
-- **Port 8787, 8790 or 9222 already in use:** a previous brain, site or Chrome is still running. Stop it, then start again.
-- **Edit not picked up:** the brain restarts on `.py` files and prompts only; data files such as `skills/` or the ledger never trigger a restart.
-- **Cat does not react:** the brain must be running before or after the app; check the tray icon says "Watching".
+- **Port 8787, 8792, 8793 or 9222 already in use:** the start scripts stop an old brain, pet and agent and restart recruit.demo; the ERP and Chrome are reused. If something still hangs, stop it by hand and start again.
+- **Edit or pull not picked up:** the start scripts do not hot-reload. A running brain keeps the code it started with: run the script again. (Hot reload is `dev.py` of the earlier prototype.)
+- **Pet does not react:** the brain must be running before or after the app; check the tray icon says "Watching".
 - **No keys / offline:** set `BRAIN_LLM=off` to run without LLM calls, or use `LLM_CACHE=on` after one rehearsal.
-- **A step is stuck:** press `Esc`, then `uv run python -m demo.reset --clean`.
+- **An agent is stuck:** press `Esc` (emergency stop), then run the start script again: it resets the ERP, the PDFs and the applicant sheet.
 
 ## The LLM layer
 ```python
